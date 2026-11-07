@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jervis-v5",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-08",
+  "observability": {
+    "enabled": true
+  }
+}
