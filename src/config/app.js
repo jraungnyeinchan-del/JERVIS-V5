@@ -10,7 +10,10 @@ export function getConfig(env = {}) {
   return {
     name: env.APP_NAME || "JERVIS V5",
     version: env.APP_VERSION || "5.0.0",
-    environment: env.ENVIRONMENT || "development",
+    // `unset` rather than `development`: a deployment with no ENVIRONMENT must
+    // not present itself as a local environment. Auth already fails closed in
+    // that case (see resolveAuthPolicy); this keeps health consistent with it.
+    environment: String(env.ENVIRONMENT || "").toLowerCase().trim() || "unset",
   };
 }
 

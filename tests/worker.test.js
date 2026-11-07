@@ -49,11 +49,11 @@ test("uptime_ms is a sane non-negative number (regression: frozen module-scope c
 });
 
 test("health reports unconfigured secrets as false, never values", async () => {
-  const { body } = await call("/api/health", { env: {} });
+  const { body } = await call("/api/health", { env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" } });
   assert.equal(body.capabilities.ai_primary.configured, false);
 
   const { body: configured } = await call("/api/health", {
-    env: { GEMINI_API_KEY: "test-key-do-not-leak" },
+    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "test-key-do-not-leak" },
   });
   assert.equal(configured.capabilities.ai_primary.configured, true);
   assert.ok(

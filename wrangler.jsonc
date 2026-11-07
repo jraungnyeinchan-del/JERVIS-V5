@@ -21,6 +21,56 @@
 
     // CORS allowlist. Replace with your Pages domain once the frontend exists,
     // e.g. "https://jervis.pages.dev". Never "*" — these endpoints spend credits.
-    "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787"
+    "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
+
+    // Authentication policy. Missing JERVIS_API_TOKEN => 503 (fail-closed).
+    // Only the literal "false" can open endpoints, and only in a local
+    // environment (ENVIRONMENT = development|local). Production and staging
+    // are a hard floor and always fail closed. See src/http/auth.js.
+    "AUTH_FAIL_CLOSED": "true"
+  },
+
+  // ---------------------------------------------------------------------
+  // STAGING — deploys a SEPARATE Worker named "jervis-v5-staging".
+  // Wrangler derives the name as <name>-<env>, so `wrangler deploy` (no flag)
+  // targets production and `wrangler deploy --env staging` targets staging.
+  // Neither command can overwrite the other.
+  //
+  // IMPORTANT: `vars` and `secrets` are NOT inherited by environments.
+  // Every variable below is restated deliberately — omitting one makes staging
+  // silently fall back to code defaults, which would mean staging tests a
+  // different model than production. Wrangler warns about this; treat that
+  // warning as a build failure.
+  //
+  // Secrets are NOT here. Set them per environment:
+  //   npx wrangler secret put GEMINI_API_KEY --env staging
+  //   npx wrangler secret put GROQ_API_KEY   --env staging
+  //   npx wrangler secret put JERVIS_API_TOKEN --env staging
+  // A staging command without `--env staging` writes to PRODUCTION.
+  // ---------------------------------------------------------------------
+  "env": {
+    "staging": {
+      // Informational only: the derived name is authoritative.
+      "name": "jervis-v5-staging",
+
+      "vars": {
+        "APP_NAME": "JERVIS V5 (staging)",
+        "APP_VERSION": "5.0.0-staging",
+        "ENVIRONMENT": "staging",
+
+        "GEMINI_MODEL": "gemini-3.8-flash",
+        "GROQ_MODEL": "llama-3.3-70b-versatile",
+
+        // Tighter than production on purpose: surface real failures instead of
+        // hiding them behind a retry, and cap spend from a runaway test loop.
+        "AI_TIMEOUT_MS": "15000",
+        "AI_RETRIES": "0",
+        "AI_RATE_LIMIT": "10",
+
+        "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
+
+        "AUTH_FAIL_CLOSED": "true"
+      }
+    }
   }
 }

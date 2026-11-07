@@ -87,7 +87,7 @@ test("PATCH-2: /api/ai/usage accumulates across requests in the same isolate", a
   resetRateLimits();
   resetUsageTrackers();
 
-  const env = { GEMINI_API_KEY: "test-key" };
+  const env = { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "test-key" };
   const options = {
     fetchImpl: fakeFetch([geminiOk("a"), geminiOk("b"), geminiOk("c")]),
     sleep: async () => {},
@@ -112,7 +112,9 @@ test("PATCH-2: /api/ai/usage accumulates across requests in the same isolate", a
 });
 
 test("PATCH-2b: usage payload admits it is not durable or global", async () => {
-  const { body } = await callWorker("/api/ai/usage", { env: {} });
+  const { body } = await callWorker("/api/ai/usage", { env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false",} });
   assert.equal(body.durable, false);
   assert.equal(body.scope, "worker_isolate");
   assert.match(body.note, /isolate/i);
@@ -131,7 +133,9 @@ test("PATCH-3: streaming never emits thought text", async () => {
   const { text } = await callWorker("/api/ai/stream", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
-    env: { GEMINI_API_KEY: "k" },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "k" },
     options: { fetchImpl: async () => new Response(sse), sleep: async () => {} },
   });
 
@@ -189,18 +193,34 @@ test("PATCH-4b: a missing token in production never reaches a provider", async (
   assert.equal(called, 0, "SECURITY: unauthenticated request must not spend credits");
 });
 
-test("PATCH-4c: non-production stays open so first-run setup works", async () => {
+test("PATCH-4c: local dev opens only with an explicit AUTH_FAIL_CLOSED=false", async () => {
   resetRateLimits();
-  const { res } = await callWorker("/api/ai/generate", {
+  // SUPERSEDED: this test previously asserted that any non-production
+  // environment is open by default. That was the fail-open default the approved
+  // staging security design removed; an unset variable now means fail-closed.
+  // The documented local-only exception requires the opt-out to be explicit.
+  const open = await callWorker("/api/ai/generate", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "k" },
+    options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
+  });
+  assert.equal(open.res.status, 200, "explicit local opt-out stays usable");
+
+  const implicit = await callWorker("/api/ai/generate", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
     env: { ENVIRONMENT: "development", GEMINI_API_KEY: "k" },
     options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
   });
-  assert.equal(res.status, 200);
+  assert.equal(implicit.res.status, 503, "no implicit fail-open default");
+  assert.equal(implicit.body.code, "auth_not_configured");
 });
 
-test("PATCH-4d: health states the auth posture in both modes", async () => {
+test("PATCH-4d: health states the auth posture in every mode", async () => {
+  // SUPERSEDED: development without the flag previously reported "open".
+  // Under the approved policy it reports "disabled" unless the local opt-out is
+  // explicit, so the three modes below are the complete set.
   const prod = await callWorker("/api/health", {
     env: { ENVIRONMENT: "production" },
   });
@@ -208,9 +228,18 @@ test("PATCH-4d: health states the auth posture in both modes", async () => {
   assert.equal(prod.body.auth.fail_closed, true);
   assert.match(prod.body.auth.note, /DISABLED/);
 
+  const staging = await callWorker("/api/health", { env: { ENVIRONMENT: "staging" } });
+  assert.equal(staging.body.auth.state, "disabled");
+  assert.equal(staging.body.auth.fail_closed, true);
+
   const dev = await callWorker("/api/health", { env: { ENVIRONMENT: "development" } });
-  assert.equal(dev.body.auth.state, "open");
-  assert.match(dev.body.auth.note, /OPEN/);
+  assert.equal(dev.body.auth.state, "disabled", "unset flag must not mean open");
+
+  const devOpen = await callWorker("/api/health", {
+    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" },
+  });
+  assert.equal(devOpen.body.auth.state, "open");
+  assert.match(devOpen.body.auth.note, /local-only exception/);
 
   const secured = await callWorker("/api/health", {
     env: { ENVIRONMENT: "production", JERVIS_API_TOKEN: "t" },

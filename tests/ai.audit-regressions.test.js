@@ -185,7 +185,9 @@ test("AUDIT-4c: a user-supplied system prompt is preserved, not replaced", () =>
 test("AUDIT-5: preflight from an allowed origin returns 204 with CORS headers", async () => {
   const { res } = await callWorker("/api/ai/generate", {
     method: "OPTIONS",
-    env: { ALLOWED_ORIGINS: "https://jervis.pages.dev" },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false", ALLOWED_ORIGINS: "https://jervis.pages.dev" },
     headers: { origin: "https://jervis.pages.dev" },
   });
 
@@ -197,7 +199,9 @@ test("AUDIT-5: preflight from an allowed origin returns 204 with CORS headers", 
 test("AUDIT-5b: preflight from a disallowed origin is refused", async () => {
   const { res } = await callWorker("/api/ai/generate", {
     method: "OPTIONS",
-    env: { ALLOWED_ORIGINS: "https://jervis.pages.dev" },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false", ALLOWED_ORIGINS: "https://jervis.pages.dev" },
     headers: { origin: "https://evil.example" },
   });
   assert.equal(res.status, 403);
@@ -210,6 +214,8 @@ test("AUDIT-5c: actual responses echo an allowed origin, never a wildcard", asyn
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
     env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false",
       GEMINI_API_KEY: "k",
       ALLOWED_ORIGINS: "https://jervis.pages.dev",
     },
@@ -224,7 +230,9 @@ test("AUDIT-5c: actual responses echo an allowed origin, never a wildcard", asyn
 
 test("AUDIT-5d: no CORS headers for an origin that is not allowlisted", async () => {
   const { res } = await callWorker("/api/health", {
-    env: { ALLOWED_ORIGINS: "https://jervis.pages.dev" },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false", ALLOWED_ORIGINS: "https://jervis.pages.dev" },
     headers: { origin: "https://evil.example" },
   });
   assert.equal(res.headers.get("access-control-allow-origin"), null);
@@ -235,7 +243,9 @@ test("AUDIT-5e: streaming responses keep their body when CORS headers are added"
   const { res, text } = await callWorker("/api/ai/stream", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
-    env: { GEMINI_API_KEY: "k", ALLOWED_ORIGINS: "https://x.dev" },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "k", ALLOWED_ORIGINS: "https://x.dev" },
     headers: { origin: "https://x.dev" },
     options: { fetchImpl: async () => new Response(sse), sleep: async () => {} },
   });

@@ -19,7 +19,20 @@ import {
  * real router, real auth and real rate limiting. Only the network is faked.
  */
 
-const ENV = { GEMINI_API_KEY: FAKE_GEMINI_KEY, GROQ_API_KEY: FAKE_GROQ_KEY };
+/**
+ * Test environment.
+ *
+ * These suites exercise AI routing, not authentication, so they opt into the
+ * documented LOCAL-ONLY exception: ENVIRONMENT=development plus an explicit
+ * AUTH_FAIL_CLOSED=false. The policy tests in staging.security.test.js prove
+ * that neither production nor staging can ever be opened this way.
+ */
+const ENV = {
+  ENVIRONMENT: "development",
+  AUTH_FAIL_CLOSED: "false",
+  GEMINI_API_KEY: FAKE_GEMINI_KEY,
+  GROQ_API_KEY: FAKE_GROQ_KEY,
+};
 const AUTH = { authorization: `Bearer ${AUTH_TOKEN}` };
 const AUTH_ENV = { ...ENV, JERVIS_API_TOKEN: AUTH_TOKEN };
 const BODY = { messages: [{ role: "user", content: "Hello" }] };
@@ -69,10 +82,13 @@ test("falls back to Groq on a 429 and reports failover:true", async () => {
 
 test("returns 503 when no provider is configured", async () => {
   fresh();
+  // Auth is enforced before provider selection, so a valid token is supplied to
+  // reach the provider check this test is actually about.
   const { res, body } = await callWorker("/api/ai/generate", {
     method: "POST",
     body: BODY,
-    env: {},
+    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", JERVIS_API_TOKEN: AUTH_TOKEN },
+    headers: AUTH,
   });
   assert.equal(res.status, 503);
   assert.equal(body.code, "ai_not_configured");

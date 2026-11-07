@@ -2,7 +2,11 @@ node_modules/
 .wrangler/
 .wrangler-dryrun/
 dist/
+# Local secrets. Both the plain file and per-environment variants
+# (.dev.vars.staging, .dev.vars.production, ...) must never be committed.
+# Verified with: git check-ignore -v .dev.vars.staging
 .dev.vars
+.dev.vars.*
 .env
 .env.*
 !.dev.vars.example

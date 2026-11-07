@@ -14,16 +14,29 @@ import { fail } from "./response.js";
  *
  *     npx wrangler secret put JERVIS_API_TOKEN
  *
- * FAIL-CLOSED (production)
- * If the token is missing in production, every /api/ai/* request is refused with
- * 503 and an actionable message. A missing secret is a misconfiguration, and a
- * misconfiguration must not open a wallet. Earlier revisions failed OPEN here;
- * the Stage 6 audit flagged that as an unacceptable default.
+ * FAIL-CLOSED (default, everywhere)
+ * If the token is missing, every /api/ai/* request is refused with 503 and an
+ * actionable message. A missing secret is a misconfiguration, and a
+ * misconfiguration must not open a wallet. Earlier revisions failed OPEN in
+ * every non-production environment; the Stage 6 audit flagged that as an
+ * unacceptable default, and the approved staging security design closed it.
  *
- * FAIL-OPEN (development only)
- * When ENVIRONMENT is not "production", the endpoints stay open so first-run
- * setup and local testing need no secret. /api/health reports the state
- * explicitly, so this is never silent.
+ * POLICY — `AUTH_FAIL_CLOSED`
+ * The setting is explicit and defaults to TRUE. An UNSET variable never
+ * disables authentication; only the literal string "false" can, and only in an
+ * explicitly local environment (ENVIRONMENT = "development" or "local").
+ *
+ *   ENVIRONMENT        AUTH_FAIL_CLOSED   Result
+ *   -----------------  -----------------   -------------------------------
+ *   production         anything            FAIL CLOSED (no override exists)
+ *   staging            anything            FAIL CLOSED (no override exists)
+ *   development/local  "false"             open (documented local exception)
+ *   development/local  unset/true/junk     FAIL CLOSED
+ *   unset / anything   anything            FAIL CLOSED
+ *
+ * Production and staging are a hard floor: no variable, typo, or future edit
+ * can open them. That is deliberate — a mis-set variable must fail toward
+ * "locked", never toward "public".
  *
  * /api/health and / always remain public: they expose no credits and no secrets.
  */
@@ -46,11 +59,92 @@ export function extractBearer(request) {
 }
 
 /**
+ * Environments that may ever run with authentication disabled, and only when
+ * `AUTH_FAIL_CLOSED` is explicitly "false". Anything else — including an unset
+ * ENVIRONMENT — fails closed.
+ */
+const LOCAL_ENVIRONMENTS = new Set(["development", "local"]);
+
+/**
+ * Hard floor: environments that can NEVER be opened by a variable.
+ * A misconfiguration must fail toward locked, never toward public.
+ */
+const PROTECTED_ENVIRONMENTS = new Set(["production", "staging"]);
+
+/** @returns {string} lowercased ENVIRONMENT, or "" when unset. */
+export function getEnvironment(env = {}) {
+  return String(env.ENVIRONMENT || "").toLowerCase().trim();
+}
+
+/**
  * @returns {null} when the request may proceed
  * @returns {Response} when it must be rejected
  */
 export function isProduction(env = {}) {
-  return String(env.ENVIRONMENT || "").toLowerCase() === "production";
+  return getEnvironment(env) === "production";
+}
+
+export function isStaging(env = {}) {
+  return getEnvironment(env) === "staging";
+}
+
+/**
+ * Resolves the fail-closed policy for this deployment.
+ *
+ * Rule order matters: the protected-environment floor is evaluated FIRST, so
+ * `ENVIRONMENT=production` + `AUTH_FAIL_CLOSED=false` still fails closed. The
+ * only way to reach "open" is an explicit `AUTH_FAIL_CLOSED=false` in a local
+ * environment. An unset variable yields TRUE.
+ *
+ * @returns {{failClosed:boolean, openAllowed:boolean, environment:string, source:string}}
+ */
+export function resolveAuthPolicy(env = {}) {
+  const environment = getEnvironment(env);
+  const flag = typeof env.AUTH_FAIL_CLOSED === "string" ? env.AUTH_FAIL_CLOSED.toLowerCase().trim() : "";
+  const explicitOpen = flag === "false";
+
+  if (PROTECTED_ENVIRONMENTS.has(environment)) {
+    return {
+      failClosed: true,
+      openAllowed: false,
+      environment: environment || "unset",
+      source: "protected_environment",
+    };
+  }
+
+  if (environment === "") {
+    return {
+      failClosed: true,
+      openAllowed: false,
+      environment: "unset",
+      source: "environment_unset",
+    };
+  }
+
+  if (!LOCAL_ENVIRONMENTS.has(environment)) {
+    return {
+      failClosed: true,
+      openAllowed: false,
+      environment,
+      source: "unknown_environment_fails_closed",
+    };
+  }
+
+  if (explicitOpen) {
+    return {
+      failClosed: false,
+      openAllowed: true,
+      environment,
+      source: "explicit_local_opt_out",
+    };
+  }
+
+  return {
+    failClosed: true,
+    openAllowed: false,
+    environment,
+    source: flag === "true" ? "explicit_true" : "default_true",
+  };
 }
 
 /**
@@ -61,15 +155,15 @@ export function requireAuth(request, env = {}) {
   const expected = env.JERVIS_API_TOKEN;
 
   if (!expected) {
-    // FAIL CLOSED in production: a missing secret must never mean "public".
-    if (isProduction(env)) {
+    // FAIL CLOSED unless this is an explicitly-authorized local environment.
+    if (resolveAuthPolicy(env).failClosed) {
       return fail(
         "This deployment has no JERVIS_API_TOKEN configured, so AI endpoints are disabled. " +
           "Set the JERVIS_API_TOKEN secret in the Cloudflare dashboard to enable them.",
         { status: 503, code: "auth_not_configured" }
       );
     }
-    return null; // development only — see header note
+    return null; // explicit local-only exception — see header note
   }
 
   const provided = extractBearer(request);
@@ -85,26 +179,29 @@ export function requireAuth(request, env = {}) {
 
 export function authStatus(env = {}) {
   const configured = Boolean(env.JERVIS_API_TOKEN);
-  const production = isProduction(env);
+  const policy = resolveAuthPolicy(env);
 
   let note;
   if (configured) {
     note = "AI endpoints require an Authorization: Bearer token.";
-  } else if (production) {
+  } else if (policy.openAllowed) {
+    note =
+      "AI endpoints are OPEN because AUTH_FAIL_CLOSED=false was set explicitly in a " +
+      "local environment. This is a local-only exception; production and staging " +
+      "always fail closed.";
+  } else {
     note =
       "AI endpoints are DISABLED (fail-closed): JERVIS_API_TOKEN is not set. " +
       "All /api/ai/* requests return 503 until it is configured.";
-  } else {
-    note =
-      "AI endpoints are OPEN because this is a non-production environment. " +
-      "Set JERVIS_API_TOKEN before deploying.";
   }
 
   return {
     scheme: "bearer",
     required: configured,
-    fail_closed: production,
-    state: configured ? "enforced" : production ? "disabled" : "open",
+    fail_closed: policy.failClosed,
+    state: configured ? "enforced" : policy.openAllowed ? "open" : "disabled",
+    environment: policy.environment,
+    policy_source: policy.source,
     note,
   };
 }
