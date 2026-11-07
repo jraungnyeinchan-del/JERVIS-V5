@@ -2,8 +2,13 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "jervis-v5",
   "main": "src/index.js",
-  "compatibility_date": "2026-11-08",
+  "compatibility_date": "2026-11-01",
   "observability": {
     "enabled": true
+  },
+  "vars": {
+    "APP_NAME": "JERVIS V5",
+    "APP_VERSION": "5.0.0",
+    "ENVIRONMENT": "production"
   }
 }

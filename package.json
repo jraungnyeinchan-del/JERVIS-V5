@@ -1,11 +1,15 @@
 {
   "name": "jervis-v5",
-  "version": "1.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
+  "description": "JERVIS V5 — independent AI agent backend on Cloudflare Workers",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "deploy:dry": "wrangler deploy --dry-run --outdir=.wrangler-dryrun",
+    "test": "node --test tests/*.test.js",
+    "check": "node --check src/index.js && node --check src/http/router.js && node --check src/http/response.js && node --check src/config/app.js && node --check src/routes/system.js"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
