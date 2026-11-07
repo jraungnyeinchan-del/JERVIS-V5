@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import worker from "../src/index.js";
+import worker, { handleRequest } from "../src/index.js";
 
 /** Invokes the Worker exactly like the runtime would. */
 async function call(path, { method = "GET", env = {} } = {}) {
   const request = new Request(`https://jervis.example${path}`, { method });
-  const res = await worker.fetch(request, env, {});
+  const res = await handleRequest(request, env, {});
   const text = await res.text();
   let body;
   assert.doesNotThrow(() => {
@@ -79,4 +79,11 @@ test("responses are not cached and carry nosniff", async () => {
   const { res } = await call("/api/health");
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("the deployed fetch export exposes no injectable options parameter", () => {
+  // Regression guard: a test-only DI seam must never sit on the production
+  // entry point. Cloudflare calls fetch(request, env, ctx); a 4th parameter
+  // would be an undocumented surface that could be probed.
+  assert.equal(worker.fetch.length, 3);
 });

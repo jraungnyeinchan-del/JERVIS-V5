@@ -60,6 +60,17 @@ export function buildGeminiBody(request) {
   if (request.topP !== undefined) body.generationConfig.topP = request.topP;
   if (request.json) body.generationConfig.responseMimeType = "application/json";
   if (request.system) body.systemInstruction = { parts: [{ text: request.system }] };
+
+  /**
+   * Gemini 3.x Flash are thinking models with thinking ON by default. We pin an
+   * explicit level for two reasons: cost/latency predictability, and because
+   * thinking tokens are billed out of maxOutputTokens. includeThoughts stays
+   * false — raw chain-of-thought is not shown to the user.
+   */
+  body.generationConfig.thinkingConfig = {
+    thinkingLevel: (request.thinkingLevel || "low").toUpperCase(),
+    includeThoughts: false,
+  };
   return body;
 }
 
@@ -72,7 +83,25 @@ export function buildGeminiBody(request) {
 export function parseGeminiResponse(data) {
   const candidate = data?.candidates?.[0];
   const parts = candidate?.content?.parts || [];
-  const text = parts
+
+  /**
+   * A part marked `thought: true` is the model's raw reasoning, NOT the answer.
+   *
+   * These must be filtered out. Thinking models (all gemini-3.x Flash) can
+   * return thought text in the same `parts` array as the answer, so naive
+   * concatenation leaks internal reasoning into the user-facing reply — and,
+   * when the budget runs out mid-thought, produces a reply that is nothing but
+   * reasoning. Losing a thought part is harmless; leaking one is not.
+   */
+  const answerParts = parts.filter((part) => part && part.thought !== true);
+  const thoughtParts = parts.filter((part) => part && part.thought === true);
+
+  const text = answerParts
+    .filter((part) => typeof part.text === "string")
+    .map((part) => part.text)
+    .join("");
+
+  const thoughtText = thoughtParts
     .filter((part) => typeof part.text === "string")
     .map((part) => part.text)
     .join("");
@@ -84,11 +113,17 @@ export function parseGeminiResponse(data) {
   const usage = data?.usageMetadata || {};
   return {
     text,
+    thoughtText,
     finishReason: finishReason || (blockedReason ? "BLOCKED" : undefined),
     blockedReason,
     usage: {
       inputTokens: usage.promptTokenCount ?? null,
-      outputTokens: usage.candidatesTokenCount ?? null,
+      // Thinking tokens are billed as output. Reporting only
+      // candidatesTokenCount understates the real cost of a thinking model.
+      outputTokens:
+        (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0) || null,
+      candidateTokens: usage.candidatesTokenCount ?? null,
+      thoughtTokens: usage.thoughtsTokenCount ?? null,
       totalTokens: usage.totalTokenCount ?? null,
     },
   };
@@ -164,6 +199,21 @@ export function createGeminiProvider(options = {}) {
           { provider: "gemini", model }
         );
       }
+
+      /**
+       * MAX_TOKENS with nothing but thought output means the reasoning budget
+       * consumed the whole allowance before the answer started. This is a
+       * distinct, actionable failure — reporting it as "empty response" sends
+       * the user looking for a bug that is actually a budget setting.
+       */
+      if (parsed.finishReason === "MAX_TOKENS") {
+        throw new AiError(
+          AiErrorCode.TRUNCATED,
+          `Gemini ran out of output budget before answering (${parsed.usage.thoughtTokens ?? 0} thinking tokens used). Raise maxTokens or lower thinkingLevel.`,
+          { provider: "gemini", model, httpStatus: 502 }
+        );
+      }
+
       throw new AiError(AiErrorCode.EMPTY_RESPONSE, "Gemini returned an empty response", {
         provider: "gemini",
         model,
@@ -175,6 +225,9 @@ export function createGeminiProvider(options = {}) {
       provider: "gemini",
       model,
       finishReason: parsed.finishReason,
+      // Answer truncated by the budget but still non-empty; surfaced so callers
+      // can warn instead of silently shipping half an answer.
+      truncated: parsed.finishReason === "MAX_TOKENS",
       usage: parsed.usage,
       latencyMs: durationMs,
       attempts,
@@ -255,7 +308,10 @@ export function createGeminiProvider(options = {}) {
         json: true,
         // Deterministic by default: classification should not vary run to run.
         temperature: request.explicit?.temperature ? request.temperature : 0,
-        maxTokens: request.explicit?.maxTokens ? Math.min(request.maxTokens, 512) : 256,
+        // 1024, not 256: thinking tokens come out of this same budget, and a
+        // 256-token cap on a thinking model yields an empty classification.
+        maxTokens: request.explicit?.maxTokens ? Math.min(request.maxTokens, 1024) : 1024,
+        thinkingLevel: "minimal",
       },
       ctx
     );

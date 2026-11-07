@@ -74,9 +74,32 @@ export function authStatus(env = {}) {
  * KV-backed counters (Stage 11); this is the cheap first line of defence and is
  * documented as such rather than overstated.
  */
-export function createRateLimiter({ limit = 30, windowMs = 60_000, now = Date.now } = {}) {
+export function createRateLimiter({
+  limit = 30,
+  windowMs = 60_000,
+  now = Date.now,
+  // A Worker isolate is long-lived. Tracking an unbounded number of client
+  // keys is a memory leak an attacker can drive: send one request from many
+  // spoofed IPs and the Map grows without limit. When the cap is hit we evict
+  // already-expired windows first, then the oldest entry, so the limiter can
+  // never grow the isolate's heap.
+  maxKeys = 10_000,
+} = {}) {
   /** @type {Map<string, {count:number, resetAt:number}>} */
   const buckets = new Map();
+
+  function evict(nowMs) {
+    if (buckets.size < maxKeys) return;
+    for (const [key, bucket] of buckets) {
+      if (nowMs >= bucket.resetAt) buckets.delete(key);
+    }
+    // Still full: Map iterates in insertion order, so this drops the oldest.
+    while (buckets.size >= maxKeys) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  }
 
   return {
     /**
@@ -87,6 +110,7 @@ export function createRateLimiter({ limit = 30, windowMs = 60_000, now = Date.no
       const bucket = buckets.get(key);
 
       if (!bucket || current >= bucket.resetAt) {
+        evict(current);
         const fresh = { count: 1, resetAt: current + windowMs };
         buckets.set(key, fresh);
         return {

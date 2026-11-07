@@ -17,6 +17,10 @@
     "GROQ_MODEL": "llama-3.3-70b-versatile",
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
-    "AI_RATE_LIMIT": "30"
+    "AI_RATE_LIMIT": "30",
+
+    // CORS allowlist. Replace with your Pages domain once the frontend exists,
+    // e.g. "https://jervis.pages.dev". Never "*" — these endpoints spend credits.
+    "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787"
   }
 }

@@ -16,8 +16,10 @@ test("normalizeRequest accepts a minimal valid request", () => {
   assert.equal(out.messages[0].content, "hello");
   // defaults applied
   assert.equal(out.temperature, 0.7);
-  assert.equal(out.maxTokens, 2048);
+  // 4096 leaves room for thinking tokens, which share this budget on Gemini 3.x.
+  assert.equal(out.maxTokens, 4096);
   assert.equal(out.json, false);
+  assert.equal(out.thinkingLevel, "low", "must pin thinking level explicitly");
 });
 
 test("normalizeRequest rejects missing/empty messages", () => {

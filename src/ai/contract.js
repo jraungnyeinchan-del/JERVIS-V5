@@ -165,8 +165,11 @@ export function normalizeRequest(input = {}) {
     }
   }
 
+  // 4096, not 2048: Gemini 3.x Flash models are THINKING models. Thinking
+  // tokens are billed against maxOutputTokens, so a small budget can be eaten
+  // entirely by reasoning and return an empty answer. See TRUNCATED handling.
   const tmp = clampNumber(input.temperature, 0, 2, 0.7);
-  const maxTokens = clampInteger(input.maxTokens, 1, 32_768, 2_048);
+  const maxTokens = clampInteger(input.maxTokens, 1, 32_768, 4_096);
   const topP = clampNumber(input.topP, 0, 1, undefined);
 
   /**
@@ -191,6 +194,7 @@ export function normalizeRequest(input = {}) {
     maxTokens,
     topP,
     explicit,
+    thinkingLevel: normalizeThinkingLevel(input.thinkingLevel),
     json: input.json === true,
   };
 }
@@ -205,6 +209,28 @@ function clampNumber(value, min, max, fallback) {
 function clampInteger(value, min, max, fallback) {
   const n = clampNumber(value, min, max, fallback);
   return n === undefined ? fallback : Math.round(n);
+}
+
+/**
+ * Thinking depth for Gemini 3.x (`generationConfig.thinkingConfig.thinkingLevel`).
+ *
+ * `low` is the default because thinking tokens are billed as output and share
+ * the maxOutputTokens budget. For an always-on personal agent, defaulting to
+ * medium/high would silently inflate cost and latency on every trivial turn.
+ * Callers that need depth (planning, hard reasoning) pass "medium"/"high".
+ */
+const THINKING_LEVELS = Object.freeze(["minimal", "low", "medium", "high"]);
+
+export function normalizeThinkingLevel(value) {
+  if (value === undefined || value === null || value === "") return "low";
+  const level = String(value).trim().toLowerCase();
+  if (!THINKING_LEVELS.includes(level)) {
+    throw new AiError(
+      AiErrorCode.BAD_REQUEST,
+      `thinkingLevel must be one of: ${THINKING_LEVELS.join(", ")}`
+    );
+  }
+  return level;
 }
 
 export function hasImages(messages) {

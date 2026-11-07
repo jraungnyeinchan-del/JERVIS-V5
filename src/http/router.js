@@ -18,6 +18,9 @@ export function createRouter() {
   return {
     get: (path, handler) => register(path, "GET", handler),
     post: (path, handler) => register(path, "POST", handler),
+    // PATCH (not PUT): partial updates are the norm for memory/agent state, and
+    // a partial update that silently wipes unspecified fields is a data-loss bug.
+    patch: (path, handler) => register(path, "PATCH", handler),
 
     async handle(request, ctx) {
       const url = new URL(request.url);

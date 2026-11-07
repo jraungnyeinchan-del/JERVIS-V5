@@ -35,16 +35,50 @@ export function parseGroqResponse(data) {
     finishReason: choice?.finish_reason,
     usage: {
       inputTokens: usage.prompt_tokens ?? null,
+      // completion_tokens already includes reasoning tokens on Groq.
       outputTokens: usage.completion_tokens ?? null,
+      reasoningTokens: usage.completion_tokens_details?.reasoning_tokens ?? null,
       totalTokens: usage.total_tokens ?? null,
     },
   };
 }
 
+/**
+ * OpenAI-compatible `response_format: json_object` is rejected with HTTP 400
+ * unless the literal word "json" appears somewhere in the messages. A caller
+ * asking for `json: true` often never types the word (the request is
+ * "classify this", not "return json"), so the request would fail every time.
+ *
+ * We append a short instruction to the system message when the word is
+ * missing. This is a documented API precondition, not prompt trickery, and it
+ * is idempotent — if the caller already mentioned JSON, nothing is added.
+ */
+export function ensureJsonKeyword(messages) {
+  const mentionsJson = messages.some(
+    (message) =>
+      typeof message.content === "string" && message.content.toLowerCase().includes("json")
+  );
+  if (mentionsJson) return messages;
+
+  const out = messages.map((message) => ({ ...message }));
+  const systemIndex = out.findIndex((message) => message.role === "system");
+  const instruction = "Respond with a single valid JSON object and no other text.";
+
+  if (systemIndex >= 0) {
+    out[systemIndex].content = `${out[systemIndex].content}\n\n${instruction}`;
+  } else {
+    out.unshift({ role: "system", content: instruction });
+  }
+  return out;
+}
+
 export function buildGroqBody(request) {
+  let messages = toOpenAIMessages(request.messages, request.system);
+  if (request.json) messages = ensureJsonKeyword(messages);
+
   const body = {
     model: request.model,
-    messages: toOpenAIMessages(request.messages, request.system),
+    messages,
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream: request.stream === true,
@@ -200,7 +234,7 @@ export function createGroqProvider(options = {}) {
         json: true,
         // Deterministic by default: classification should not vary run to run.
         temperature: request.explicit?.temperature ? request.temperature : 0,
-        maxTokens: request.explicit?.maxTokens ? Math.min(request.maxTokens, 512) : 256,
+        maxTokens: request.explicit?.maxTokens ? Math.min(request.maxTokens, 1024) : 1024,
       },
       ctx
     );

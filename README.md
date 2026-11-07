@@ -9,10 +9,11 @@ Groq fallback). Memory, research, tools and planning are **not built yet**.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 85/85 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 58.30 KiB bundle (13.90 KiB gzip) |
-| Live runtime (`wrangler dev` + curl) | ✅ auth 401s, failover, 503, health all verified |
-| Real provider call with a live key | ❌ not yet (no keys in this environment) |
+| Unit tests (`npm test`) | ✅ 108/108 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 64.86 KiB bundle (15.76 KiB gzip) |
+| Live runtime (`wrangler dev` + curl) | ✅ auth, CORS, 400/401/403/503 verified |
+| Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
+| **Real provider call with a live key** | ❌ **never succeeded — all tests use mocks** |
 | Deployed to Cloudflare | ❌ not yet |
 
 ## Endpoints
@@ -104,6 +105,18 @@ Settings → Variables and Secrets → add each as type **Secret**.
 > with the URL can spend your provider credits. `/api/health` reports this as
 > `auth.required: false` rather than hiding it.
 
+### CORS
+
+Browser access is an **allowlist**, never `*` (these endpoints spend credits).
+Set `ALLOWED_ORIGINS` (comma-separated) in `wrangler.jsonc` / Dashboard:
+
+```
+"ALLOWED_ORIGINS": "https://your-frontend.pages.dev"
+```
+
+Default is `http://localhost:8787,http://127.0.0.1:8787` for local dev. An
+unlisted origin gets `403` on preflight, so a misconfiguration is obvious.
+
 ## Not yet implemented
 
 D1 database, KV cache, R2 storage bindings; Tavily web search; memory; tool
@@ -114,7 +127,11 @@ frontend.
 - Rate limiting and usage counters are per Worker isolate, not durable.
 - Groq cannot serve vision requests (no vision model in its production tier),
   so image requests require Gemini.
-- No provider call has been verified with a real key yet.
+- **No provider call has been verified with a real key yet. All provider tests
+  use mocks.**
+- Rate limiting is **per Worker isolate**, not distributed.
+- `/api/ai/usage` reports zero over HTTP (tracker is per-request); not a cost
+  control until it is D1-backed.
 
 See `docs/AUDIT.md` for the stage-5 audit and `docs/STAGE-6-AI-PROVIDERS.md`
 for the stage-6 report.
@@ -124,7 +141,7 @@ for the stage-6 report.
 | Stage | Scope | Status |
 |---|---|---|
 | 5 | Backend foundation | ✅ merged |
-| 6 | AI provider layer (Gemini + Groq) | ✅ implemented, tested, verified locally |
+| 6 | AI provider layer (Gemini + Groq) | ✅ implemented, audited, 108 tests — awaiting one live provider call |
 | 7 | D1 + KV persistent memory | ⏳ next |
 | 8 | Web research (Tavily) | ⏳ |
 | 9 | Autonomous agent engine | ⏳ |

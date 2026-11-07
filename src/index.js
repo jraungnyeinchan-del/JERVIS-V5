@@ -2,6 +2,7 @@ import { createRouter } from "./http/router.js";
 import { fail } from "./http/response.js";
 import { getConfig, getCapabilities } from "./config/app.js";
 import { rootHandler, healthHandler } from "./routes/system.js";
+import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
   streamHandler,
@@ -43,39 +44,61 @@ function buildRouter() {
   return router;
 }
 
+/**
+ * The live Worker export.
+ *
+ * IMPORTANT: the exported `fetch` takes exactly the three arguments Cloudflare
+ * passes. Earlier revisions accepted a fourth, test-only "options" argument
+ * here; that seam has been moved to `handleRequest` so the production entry
+ * point has no parameter that could conceivably be influenced by a caller.
+ */
 export default {
-  /**
-   * @param {Request} request
-   * @param {object} env
-   * @param {object} ctx
-   * @param {object} [testOptions] Dependency-injection seam (fetch/sleep/now/logger).
-   *   The Cloudflare runtime calls fetch with three arguments, so this is
-   *   `undefined` in production and cannot be supplied by a remote client.
-   *   It exists so the test suite can exercise real routing without the network.
-   */
-  async fetch(request, env, ctx, testOptions = {}) {
-    const router = buildRouter();
-    const config = getConfig(env);
-
-    if (startedAt === null) startedAt = Date.now();
-
-    try {
-      return await router.handle(request, {
-        env,
-        ctx,
-        config,
-        capabilities: getCapabilities(env),
-        routes: router.list(),
-        startedAt,
-        options: testOptions || {},
-      });
-    } catch (error) {
-      // Never leak internals (stack traces, env, tokens) to the client.
-      console.error("[jervis] unhandled error:", error?.message);
-      return fail("Internal server error", {
-        status: 500,
-        code: "internal_error",
-      });
-    }
+  async fetch(request, env, ctx) {
+    return handleRequest(request, env, ctx);
   },
 };
+
+/**
+ * Testable core. Kept as a named export rather than a method on the default
+ * export so the deployable surface stays minimal.
+ *
+ * @param {Request} request
+ * @param {object} env
+ * @param {object} ctx
+ * @param {object} [options] dependency-injection seam (fetch/sleep/now/logger).
+ *   Only the test suite passes this; the runtime never does.
+ */
+export async function handleRequest(request, env, ctx, options = {}) {
+  const router = buildRouter();
+  const config = getConfig(env);
+
+  if (startedAt === null) startedAt = Date.now();
+
+  try {
+    // CORS preflight is answered before auth: the browser sends OPTIONS without
+    // the Authorization header, so it can never pass an auth check. No data is
+    // returned by a preflight, so this is not a bypass.
+    const preflight = handlePreflight(request, env);
+    if (preflight) return preflight;
+
+    const response = await router.handle(request, {
+      env,
+      ctx,
+      config,
+      capabilities: getCapabilities(env),
+      routes: router.list(),
+      startedAt,
+      options,
+    });
+
+    return withCors(response, request, env);
+  } catch (error) {
+    // Never leak internals (stack traces, env, tokens) to the client.
+    console.error("[jervis] unhandled error:", error?.message);
+    return withCors(
+      fail("Internal server error", { status: 500, code: "internal_error" }),
+      request,
+      env
+    );
+  }
+}

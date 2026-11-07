@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import worker from "../src/index.js";
+import { handleRequest } from "../src/index.js";
 
 /**
  * Shared test helpers.
@@ -90,7 +90,7 @@ export async function callWorker(
   }
 
   const request = new Request(`https://jervis.example${path}`, init);
-  const res = await worker.fetch(request, env, {}, options);
+  const res = await handleRequest(request, env, {}, options);
 
   const contentType = res.headers.get("content-type") || "";
   const text = await res.text();

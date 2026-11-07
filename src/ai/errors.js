@@ -26,6 +26,7 @@ export const AiErrorCode = Object.freeze({
   UPSTREAM: "ai_upstream_error",
   BLOCKED: "ai_blocked",
   EMPTY_RESPONSE: "ai_empty_response",
+  TRUNCATED: "ai_truncated",
   UNSUPPORTED: "ai_unsupported",
   INVALID_OUTPUT: "ai_invalid_output",
   ALL_FAILED: "ai_all_providers_failed",
@@ -43,6 +44,10 @@ const DEFAULTS = {
   [AiErrorCode.UPSTREAM]: { httpStatus: 502, retryable: true, failover: true },
   [AiErrorCode.BLOCKED]: { httpStatus: 422, retryable: false, failover: false },
   [AiErrorCode.EMPTY_RESPONSE]: { httpStatus: 502, retryable: true, failover: true },
+  // Output was cut off before any answer was produced — usually thinking
+  // tokens consuming the whole maxOutputTokens budget. Retrying the same
+  // provider unchanged would repeat it, but another provider may well succeed.
+  [AiErrorCode.TRUNCATED]: { httpStatus: 502, retryable: false, failover: true },
   // 501, not 400: the request is well-formed, the deployment just lacks the
   // capability (e.g. image input while only a text-only provider is configured).
   [AiErrorCode.UNSUPPORTED]: { httpStatus: 501, retryable: false, failover: true },
