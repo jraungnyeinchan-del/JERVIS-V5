@@ -5,14 +5,17 @@
 GEMINI_API_KEY=
 GROQ_API_KEY=
 
-# Optional: shared bearer token that guards /api/ai/* endpoints.
-# When empty, the AI endpoints are OPEN (health reports auth.required:false).
+# Shared bearer token guarding /api/ai/*.
+# In production this is REQUIRED: without it the AI endpoints fail closed (503).
+# In development it may be left empty; /api/health reports "open" in that case.
 JERVIS_API_TOKEN=
 
 # --- Later stages ---
 TAVILY_API_KEY=
 
 # --- Optional tuning (non-secret) ---
+# ENVIRONMENT=development
+# ALLOWED_ORIGINS=http://localhost:8787
 # GEMINI_MODEL=gemini-3.8-flash
 # GROQ_MODEL=llama-3.3-70b-versatile
 # AI_TIMEOUT_MS=30000

@@ -1,6 +1,6 @@
 import { AiError, AiErrorCode } from "../errors.js";
 import { requestJson, readSseJson } from "../http.js";
-import { hasImages } from "../contract.js";
+import { hasImages, resolveThinkingLevel, getSupportedThinkingLevels } from "../contract.js";
 
 /**
  * Google Gemini adapter (primary provider).
@@ -49,7 +49,7 @@ export function coalesceTurns(contents) {
   return out;
 }
 
-export function buildGeminiBody(request) {
+export function buildGeminiBody(request, model = GEMINI_DEFAULT_MODEL) {
   const body = {
     contents: coalesceTurns(toGeminiContents(request.messages)),
     generationConfig: {
@@ -63,14 +63,24 @@ export function buildGeminiBody(request) {
 
   /**
    * Gemini 3.x Flash are thinking models with thinking ON by default. We pin an
-   * explicit level for two reasons: cost/latency predictability, and because
-   * thinking tokens are billed out of maxOutputTokens. includeThoughts stays
-   * false — raw chain-of-thought is not shown to the user.
+   * explicit level for cost/latency predictability, because thinking tokens are
+   * billed out of maxOutputTokens.
+   *
+   * The level is resolved against the CONFIGURED MODEL, not sent blindly:
+   * gemini-3.8-flash supports only low/medium/high and returns an error for
+   * `minimal`. For a model whose supported levels are unknown we omit the field
+   * entirely and let the API default apply — guessing there would risk a 400 on
+   * every request.
+   *
+   * includeThoughts stays false: raw chain-of-thought is never requested.
    */
-  body.generationConfig.thinkingConfig = {
-    thinkingLevel: (request.thinkingLevel || "low").toUpperCase(),
-    includeThoughts: false,
-  };
+  const thinking = resolveThinkingLevel(request.thinkingLevel || "low", model);
+  if (thinking.level) {
+    body.generationConfig.thinkingConfig = {
+      thinkingLevel: thinking.level.toUpperCase(),
+      includeThoughts: false,
+    };
+  }
   return body;
 }
 
@@ -149,6 +159,8 @@ export function createGeminiProvider(options = {}) {
     vision: true,
     classify: true,
     summarize: true,
+    // Exposed so /api/ai/providers tells the truth about what this model accepts.
+    thinking_levels: getSupportedThinkingLevels(model),
   };
 
   function url(action, extra = "") {
@@ -177,7 +189,7 @@ export function createGeminiProvider(options = {}) {
     const { data, durationMs, attempts } = await requestJson(url("generateContent"), {
       method: "POST",
       headers: headers(),
-      body: buildGeminiBody(request),
+      body: buildGeminiBody(request, model),
       timeoutMs,
       retries,
       provider: "gemini",
@@ -247,7 +259,7 @@ export function createGeminiProvider(options = {}) {
       const response = await doFetch(url("streamGenerateContent", "?alt=sse"), {
         method: "POST",
         headers: headers(),
-        body: JSON.stringify(buildGeminiBody(request)),
+        body: JSON.stringify(buildGeminiBody(request, model)),
         signal: controller.signal,
       });
 
@@ -311,7 +323,10 @@ export function createGeminiProvider(options = {}) {
         // 1024, not 256: thinking tokens come out of this same budget, and a
         // 256-token cap on a thinking model yields an empty classification.
         maxTokens: request.explicit?.maxTokens ? Math.min(request.maxTokens, 1024) : 1024,
-        thinkingLevel: "minimal",
+        // Cheapest supported level. NOTE: do NOT hardcode "minimal" here —
+        // gemini-3.8-flash rejects it with an error. Resolution in
+        // buildGeminiBody() downgrades it per model, so "low" is the safe ask.
+        thinkingLevel: "low",
       },
       ctx
     );

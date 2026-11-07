@@ -62,14 +62,13 @@ test("AUDIT-1b: maxOutputTokens default leaves room for thinking tokens", () => 
 });
 
 test("AUDIT-1c: classify() asks for a budget large enough to survive thinking", () => {
-  const body = buildGeminiBody({
-    ...request,
-    json: true,
-    maxTokens: 1024,
-    thinkingLevel: "minimal",
-  });
+  const body = buildGeminiBody(
+    { ...request, json: true, maxTokens: 1024, thinkingLevel: "low" },
+    "gemini-3.8-flash"
+  );
   assert.ok(body.generationConfig.maxOutputTokens >= 1024);
-  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+  // gemini-3.8-flash rejects `minimal` with an error, so `low` is the floor.
+  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "LOW");
 });
 
 /* ================================================================== */

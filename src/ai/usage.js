@@ -111,6 +111,9 @@ export function createUsageTracker(options = {}) {
     return {
       date: dateKey,
       scope: "worker_isolate",
+      // Deliberately blunt: these numbers are real but narrow in scope. Stating
+      // this in the payload prevents anyone treating them as a billing figure.
+      durable: false,
       requests: bucket.requests,
       failures: bucket.failures,
       fallbacks: bucket.fallbacks,
@@ -118,7 +121,10 @@ export function createUsageTracker(options = {}) {
       output_tokens: bucket.output_tokens,
       avg_latency_ms: averageLatency,
       by_provider: bucket.by_provider,
-      note: "Counters are per-isolate and reset when the isolate is recycled.",
+      note:
+        "Counters accumulate across requests handled by THIS Worker isolate only. " +
+        "They reset when the isolate recycles, are not shared between isolates or " +
+        "locations, and are not a substitute for provider billing.",
     };
   }
 

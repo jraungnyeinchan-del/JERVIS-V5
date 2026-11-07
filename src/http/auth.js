@@ -6,18 +6,26 @@ import { fail } from "./response.js";
  * THREAT
  * `/api/ai/*` spends the owner's provider credits on every call. Left open, a
  * single leaked URL is an unlimited bill. That is a real risk, not a theoretical
- * one, so these routes are guarded from the first commit rather than "later".
+ * one.
  *
  * MODEL
- * A single shared bearer token (`JERVIS_API_TOKEN`), which is appropriate for a
- * personal agent with one owner. It is set with:
+ * A single shared bearer token (`JERVIS_API_TOKEN`), appropriate for a personal
+ * agent with one owner:
  *
  *     npx wrangler secret put JERVIS_API_TOKEN
  *
- * If the token is NOT configured, requests are allowed through so local
- * development and first-time setup work out of the box — but `/api/health`
- * reports `auth.required: false` so the exposure is visible, never silent.
- * A half-open deployment should be loud, not hidden.
+ * FAIL-CLOSED (production)
+ * If the token is missing in production, every /api/ai/* request is refused with
+ * 503 and an actionable message. A missing secret is a misconfiguration, and a
+ * misconfiguration must not open a wallet. Earlier revisions failed OPEN here;
+ * the Stage 6 audit flagged that as an unacceptable default.
+ *
+ * FAIL-OPEN (development only)
+ * When ENVIRONMENT is not "production", the endpoints stay open so first-run
+ * setup and local testing need no secret. /api/health reports the state
+ * explicitly, so this is never silent.
+ *
+ * /api/health and / always remain public: they expose no credits and no secrets.
  */
 
 /** Constant-time string comparison to avoid leaking the token by timing. */
@@ -41,9 +49,28 @@ export function extractBearer(request) {
  * @returns {null} when the request may proceed
  * @returns {Response} when it must be rejected
  */
+export function isProduction(env = {}) {
+  return String(env.ENVIRONMENT || "").toLowerCase() === "production";
+}
+
+/**
+ * @returns {null} when the request may proceed
+ * @returns {Response} when it must be rejected
+ */
 export function requireAuth(request, env = {}) {
   const expected = env.JERVIS_API_TOKEN;
-  if (!expected) return null; // auth not configured — see header note
+
+  if (!expected) {
+    // FAIL CLOSED in production: a missing secret must never mean "public".
+    if (isProduction(env)) {
+      return fail(
+        "This deployment has no JERVIS_API_TOKEN configured, so AI endpoints are disabled. " +
+          "Set the JERVIS_API_TOKEN secret in the Cloudflare dashboard to enable them.",
+        { status: 503, code: "auth_not_configured" }
+      );
+    }
+    return null; // development only — see header note
+  }
 
   const provided = extractBearer(request);
   if (!provided || !timingSafeEqual(provided, expected)) {
@@ -57,12 +84,28 @@ export function requireAuth(request, env = {}) {
 }
 
 export function authStatus(env = {}) {
+  const configured = Boolean(env.JERVIS_API_TOKEN);
+  const production = isProduction(env);
+
+  let note;
+  if (configured) {
+    note = "AI endpoints require an Authorization: Bearer token.";
+  } else if (production) {
+    note =
+      "AI endpoints are DISABLED (fail-closed): JERVIS_API_TOKEN is not set. " +
+      "All /api/ai/* requests return 503 until it is configured.";
+  } else {
+    note =
+      "AI endpoints are OPEN because this is a non-production environment. " +
+      "Set JERVIS_API_TOKEN before deploying.";
+  }
+
   return {
     scheme: "bearer",
-    required: Boolean(env.JERVIS_API_TOKEN),
-    note: env.JERVIS_API_TOKEN
-      ? "AI endpoints require an Authorization: Bearer token."
-      : "AI endpoints are OPEN. Set JERVIS_API_TOKEN to lock them down.",
+    required: configured,
+    fail_closed: production,
+    state: configured ? "enforced" : production ? "disabled" : "open",
+    note,
   };
 }
 

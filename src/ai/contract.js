@@ -212,15 +212,67 @@ function clampInteger(value, min, max, fallback) {
 }
 
 /**
- * Thinking depth for Gemini 3.x (`generationConfig.thinkingConfig.thinkingLevel`).
+ * Thinking depth for Gemini (`generationConfig.thinkingConfig.thinkingLevel`).
  *
- * `low` is the default because thinking tokens are billed as output and share
- * the maxOutputTokens budget. For an always-on personal agent, defaulting to
- * medium/high would silently inflate cost and latency on every trivial turn.
- * Callers that need depth (planning, hard reasoning) pass "medium"/"high".
+ * WHY A PER-MODEL TABLE IS REQUIRED
+ * `minimal` is NOT a universal value. Google's page for gemini-3.8-flash states
+ * plainly: "Thinking — Supported. Note: `minimal` is not supported and returns
+ * an error." Its supported set is low/medium/high only. Meanwhile
+ * gemini-3.6-flash and gemini-3.5-flash-lite do accept `minimal`.
+ *
+ * So a hardcoded level is a latent 400 waiting for a model change. This table
+ * resolves the request against what the configured model actually accepts, and
+ * downgrades to the nearest supported level instead of sending a fatal value.
+ *
+ * `low` is our default because thinking tokens are billed as output and share
+ * maxOutputTokens; defaulting to medium/high would silently raise cost and
+ * latency on every trivial turn.
  */
 const THINKING_LEVELS = Object.freeze(["minimal", "low", "medium", "high"]);
 
+/** Ordered cheapest → most expensive. Used to pick the nearest supported level. */
+const LEVEL_ORDER = Object.freeze(["minimal", "low", "medium", "high"]);
+
+/**
+ * Supported thinking levels per model family.
+ * Verified against each model's page + the Gemini thinking guide (Oct 2026).
+ * `null` means: do not send thinkingConfig at all — for models whose support is
+ * unknown, omitting the field is safe (model default) whereas guessing is not.
+ */
+const MODEL_THINKING_LEVELS = Object.freeze({
+  "gemini-4-argon": ["low", "medium", "high"],
+  "gemini-3.8-flash": ["low", "medium", "high"],
+  "gemini-3.6-flash": ["minimal", "low", "medium", "high"],
+  "gemini-3.5-flash-lite": ["minimal", "low", "medium", "high"],
+  "gemini-3.1-flash-lite": ["minimal", "low", "medium", "high"],
+  "gemini-3.1-pro-preview": ["low", "medium", "high"],
+  "gemini-3-flash-preview": ["minimal", "low", "medium", "high"],
+  "gemini-2.5-pro": ["low", "medium", "high"],
+  "gemini-2.5-flash": ["low", "medium", "high"],
+});
+
+/**
+ * @param {string} model e.g. "gemini-3.8-flash"
+ * @returns {string[]|null} supported levels, or null when unknown
+ */
+export function getSupportedThinkingLevels(model) {
+  if (!model || typeof model !== "string") return null;
+  const normalised = model.trim().toLowerCase();
+
+  // Longest prefix wins so "gemini-3.5-flash-lite" never matches "gemini-3-flash".
+  let best = null;
+  for (const key of Object.keys(MODEL_THINKING_LEVELS)) {
+    if (normalised === key || normalised.startsWith(`${key}-`)) {
+      if (!best || key.length > best.length) best = key;
+    }
+  }
+  return best ? [...MODEL_THINKING_LEVELS[best]] : null;
+}
+
+/**
+ * Validates a caller-supplied level against the general enum.
+ * Model-specific compatibility is handled later by resolveThinkingLevel().
+ */
 export function normalizeThinkingLevel(value) {
   if (value === undefined || value === null || value === "") return "low";
   const level = String(value).trim().toLowerCase();
@@ -231,6 +283,44 @@ export function normalizeThinkingLevel(value) {
     );
   }
   return level;
+}
+
+/**
+ * Resolves the requested level to something the given model actually accepts.
+ *
+ * @param {string} requested normalised level
+ * @param {string} model
+ * @returns {{level: string|null, adjusted: boolean, supported: string[]|null}}
+ *   level === null means "omit thinkingConfig entirely".
+ */
+export function resolveThinkingLevel(requested, model) {
+  const supported = getSupportedThinkingLevels(model);
+
+  // Unknown model: sending a field that may not exist would error the request.
+  if (!supported) return { level: null, adjusted: false, supported: null };
+
+  if (supported.includes(requested)) {
+    return { level: requested, adjusted: false, supported };
+  }
+
+  // Pick the closest supported level, preferring cheaper over more expensive so
+  // an unsupported request can never silently increase the bill.
+  const requestedRank = LEVEL_ORDER.indexOf(requested);
+  let chosen = supported[0];
+  let bestDistance = Infinity;
+  for (const candidate of supported) {
+    const distance = Math.abs(LEVEL_ORDER.indexOf(candidate) - requestedRank);
+    const cheaperFirst = LEVEL_ORDER.indexOf(candidate) < requestedRank ? 0 : 1;
+    if (
+      distance < bestDistance ||
+      (distance === bestDistance && cheaperFirst === 0)
+    ) {
+      chosen = candidate;
+      bestDistance = distance;
+    }
+  }
+
+  return { level: chosen, adjusted: true, supported };
 }
 
 export function hasImages(messages) {

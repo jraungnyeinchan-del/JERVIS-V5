@@ -9,10 +9,11 @@ Groq fallback). Memory, research, tools and planning are **not built yet**.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 108/108 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 64.86 KiB bundle (15.76 KiB gzip) |
-| Live runtime (`wrangler dev` + curl) | ✅ auth, CORS, 400/401/403/503 verified |
+| Unit tests (`npm test`) | ✅ 123/123 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 68.93 KiB bundle (16.90 KiB gzip) |
+| Live runtime (`wrangler dev` + curl) | ✅ auth, fail-closed, CORS, usage, 400/401/403/503 verified |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
+| Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
 | **Real provider call with a live key** | ❌ **never succeeded — all tests use mocks** |
 | Deployed to Cloudflare | ❌ not yet |
 
@@ -101,9 +102,10 @@ npx wrangler secret put TAVILY_API_KEY
 Or on a phone: Cloudflare Dashboard → Workers & Pages → `jervis-v5` →
 Settings → Variables and Secrets → add each as type **Secret**.
 
-> ⚠️ **If `JERVIS_API_TOKEN` is not set, the AI endpoints are open** and anyone
-> with the URL can spend your provider credits. `/api/health` reports this as
-> `auth.required: false` rather than hiding it.
+> 🔒 **`JERVIS_API_TOKEN` is required in production.** If it is missing, every
+> `/api/ai/*` request is refused with `503 auth_not_configured` (fail-closed) —
+> a missing secret never opens the wallet. In non-production the endpoints stay
+> open for first-run setup, and `/api/health` reports `auth.state: "open"`.
 
 ### CORS
 
@@ -129,9 +131,12 @@ frontend.
   so image requests require Gemini.
 - **No provider call has been verified with a real key yet. All provider tests
   use mocks.**
-- Rate limiting is **per Worker isolate**, not distributed.
-- `/api/ai/usage` reports zero over HTTP (tracker is per-request); not a cost
-  control until it is D1-backed.
+- Rate limiting is **per Worker isolate**, not distributed (30/min *per isolate*).
+- `/api/ai/usage` accumulates within one isolate but is **not durable** and is
+  not shared across isolates or locations. It is not a cost control until it is
+  D1-backed (Stage 7). The payload states this in its `durable`/`note` fields.
+- Gemini thinking levels are resolved per model: `minimal` is rejected by
+  `gemini-3.8-flash`, so it is downgraded automatically.
 
 See `docs/AUDIT.md` for the stage-5 audit and `docs/STAGE-6-AI-PROVIDERS.md`
 for the stage-6 report.
