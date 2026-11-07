@@ -1,3 +1,5 @@
+import { getAiCapabilities } from "../ai/index.js";
+
 /**
  * Central app configuration.
  * Only non-secret values live here. Secrets (API keys) are read from `env`
@@ -17,14 +19,23 @@ export function getConfig(env = {}) {
  * Shows only whether the secret exists (boolean).
  */
 export function getCapabilities(env = {}) {
+  const ai = getAiCapabilities(env);
   return {
+    // Primary/fallback keep their original shape for backward compatibility
+    // with anything already consuming /api/health.
     ai_primary: {
-      provider: "gemini",
-      configured: Boolean(env.GEMINI_API_KEY),
+      provider: ai.primary.provider,
+      model: ai.primary.model,
+      configured: ai.primary.configured,
+      vision: ai.primary.vision,
+      stream: ai.primary.stream,
     },
     ai_fallback: {
-      provider: "groq",
-      configured: Boolean(env.GROQ_API_KEY),
+      provider: ai.fallback.provider,
+      model: ai.fallback.model,
+      configured: ai.fallback.configured,
+      vision: ai.fallback.vision,
+      stream: ai.fallback.stream,
     },
     web_search: {
       provider: "tavily",

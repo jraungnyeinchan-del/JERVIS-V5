@@ -9,6 +9,14 @@
   "vars": {
     "APP_NAME": "JERVIS V5",
     "APP_VERSION": "5.0.0",
-    "ENVIRONMENT": "production"
+    "ENVIRONMENT": "production",
+
+    // --- Stage 6: AI provider layer (non-secret settings only) ---
+    // API keys are NEVER here. Set them with `wrangler secret put`.
+    "GEMINI_MODEL": "gemini-3.8-flash",
+    "GROQ_MODEL": "llama-3.3-70b-versatile",
+    "AI_TIMEOUT_MS": "30000",
+    "AI_RETRIES": "1",
+    "AI_RATE_LIMIT": "30"
   }
 }

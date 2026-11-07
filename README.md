@@ -2,16 +2,17 @@
 
 Independent AI agent backend on Cloudflare Workers.
 
-**Current stage:** verified backend foundation (routes, config, tests).
-The agent features (planning, tools, memory, research) are **not built yet**.
+**Current stage:** Stage 6 — AI provider integration layer (Gemini primary,
+Groq fallback). Memory, research, tools and planning are **not built yet**.
 
 ## Status — verified, not assumed
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 7/7 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 4.90 KiB bundle |
-| Live runtime (`wrangler dev` + curl) | ✅ `/` 200, `/api/health` 200, unknown 404, wrong method 405 |
+| Unit tests (`npm test`) | ✅ 85/85 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 58.30 KiB bundle (13.90 KiB gzip) |
+| Live runtime (`wrangler dev` + curl) | ✅ auth 401s, failover, 503, health all verified |
+| Real provider call with a live key | ❌ not yet (no keys in this environment) |
 | Deployed to Cloudflare | ❌ not yet |
 
 ## Endpoints
@@ -19,7 +20,28 @@ The agent features (planning, tools, memory, research) are **not built yet**.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/` | Landing payload — confirms the Worker is alive |
-| `GET` | `/api/health` | Health JSON: version, uptime, which capabilities are configured |
+| `GET` | `/api/health` | Health JSON: version, uptime, capabilities, auth status |
+| `POST` | `/api/ai/generate` | Completion (Gemini → Groq failover) |
+| `POST` | `/api/ai/stream` | SSE stream: `meta` → `delta`* → `done` |
+| `POST` | `/api/ai/vision` | Image + text completion (Gemini only) |
+| `POST` | `/api/ai/classify` | Strict JSON classification, temperature 0 |
+| `POST` | `/api/ai/summarize` | Faithful summarization |
+| `GET` | `/api/ai/providers` | Secret-free provider/capability snapshot |
+| `GET` | `/api/ai/usage` | Per-isolate usage counters |
+
+### Quick example
+
+```bash
+curl -X POST https://<worker>/api/ai/generate \
+  -H "authorization: Bearer $JERVIS_API_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"messages":[{"role":"user","content":"ဟယ်လို JERVIS"}],"system":"Reply in Burmese."}'
+```
+
+```json
+{ "ok": true, "text": "...", "provider": "gemini",
+  "model": "gemini-3.8-flash", "failover": false }
+```
 
 `/api/health` reports secrets as **booleans only** (`configured: true/false`).
 It never returns an API key.
@@ -28,24 +50,36 @@ It never returns an API key.
 
 ```
 src/
-  index.js            Worker entry point + top-level error boundary
-  http/response.js    JSON response helpers (ok / fail / notFound)
-  http/router.js      explicit method+path router
-  config/app.js       non-secret config + capability flags
-  routes/system.js    GET / and GET /api/health
-tests/worker.test.js  node:test suite, runs against the real fetch handler
-docs/AUDIT.md         repository audit report
-wrangler.jsonc        Worker configuration
+  index.js              Worker entry point + top-level error boundary
+  http/response.js      JSON response helpers (ok / fail / notFound)
+  http/router.js        explicit method+path router
+  http/body.js          JSON body reading + size limits
+  http/auth.js          bearer auth, constant-time compare, rate limiter
+  config/app.js         non-secret config + capability flags
+  routes/system.js      GET / and GET /api/health
+  routes/ai.js          /api/ai/* endpoints
+  ai/contract.js        normalized request shape + validation
+  ai/errors.js          AiError taxonomy (code → status/retry/failover)
+  ai/http.js            timeouts, retries, Retry-After, SSE parsing
+  ai/router.js          capability-aware failover
+  ai/usage.js           token/request accounting
+  ai/index.js           env → provider wiring
+  ai/providers/         gemini.js, groq.js
+tests/                  node:test suites (85 tests, no network)
+docs/AUDIT.md           stage-5 audit report
+docs/STAGE-6-AI-PROVIDERS.md  stage-6 report (bugs found, security review)
+wrangler.jsonc          Worker configuration
 ```
 
 ## Local development
 
 ```bash
 npm install
-npm test          # run tests
+npm test          # run tests (offline, no network)
 npm run dev       # local server on http://localhost:8787
 npm run check     # syntax check all source
 npm run deploy:dry  # verify the bundle builds
+npm run verify    # check + test + dry-run build, in one command
 ```
 
 ## Secrets
@@ -59,12 +93,40 @@ Secrets are **never** committed. `.gitignore` blocks `.dev.vars` and `.env*`.
 ```bash
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put GROQ_API_KEY
+npx wrangler secret put JERVIS_API_TOKEN   # guards /api/ai/* — set this!
 npx wrangler secret put TAVILY_API_KEY
 ```
 
+Or on a phone: Cloudflare Dashboard → Workers & Pages → `jervis-v5` →
+Settings → Variables and Secrets → add each as type **Secret**.
+
+> ⚠️ **If `JERVIS_API_TOKEN` is not set, the AI endpoints are open** and anyone
+> with the URL can spend your provider credits. `/api/health` reports this as
+> `auth.required: false` rather than hiding it.
+
 ## Not yet implemented
 
-D1 database, KV cache, R2 storage bindings; Gemini/Groq AI client; Tavily search;
-memory; tool execution; planning loop; Cloudflare Pages frontend.
+D1 database, KV cache, R2 storage bindings; Tavily web search; memory; tool
+execution; planning loop; vision/voice beyond image input; Cloudflare Pages
+frontend.
 
-See `docs/AUDIT.md` for the full audit, findings and next stages.
+**Known limitations of the AI layer** (details in `docs/STAGE-6-AI-PROVIDERS.md`):
+- Rate limiting and usage counters are per Worker isolate, not durable.
+- Groq cannot serve vision requests (no vision model in its production tier),
+  so image requests require Gemini.
+- No provider call has been verified with a real key yet.
+
+See `docs/AUDIT.md` for the stage-5 audit and `docs/STAGE-6-AI-PROVIDERS.md`
+for the stage-6 report.
+
+## Roadmap
+
+| Stage | Scope | Status |
+|---|---|---|
+| 5 | Backend foundation | ✅ merged |
+| 6 | AI provider layer (Gemini + Groq) | ✅ implemented, tested, verified locally |
+| 7 | D1 + KV persistent memory | ⏳ next |
+| 8 | Web research (Tavily) | ⏳ |
+| 9 | Autonomous agent engine | ⏳ |
+| 10 | Vision and voice | ⏳ |
+| 11–17 | Hardening, frontend, projects, perf, E2E, deploy, Android | ⏳ |

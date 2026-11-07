@@ -1,5 +1,5 @@
 import { ok } from "../http/response.js";
-import { getConfig } from "../config/app.js";
+import { authStatus } from "../http/auth.js";
 
 /**
  * GET /
@@ -20,7 +20,7 @@ export function rootHandler(request, { config }) {
  * Operational health check. Returns valid JSON and the registered routes.
  * Never returns secret values — only whether each secret is present.
  */
-export function healthHandler(request, { config, capabilities, routes, startedAt }) {
+export function healthHandler(request, { config, capabilities, routes, startedAt, env }) {
   const now = Date.now();
   return ok({
     status: "healthy",
@@ -36,6 +36,7 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
       colo: typeof globalThis.__cf_colo === "string" ? globalThis.__cf_colo : undefined,
     },
     capabilities,
+    auth: authStatus(env),
     routes,
   });
 }

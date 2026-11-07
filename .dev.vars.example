@@ -1,5 +1,20 @@
 # Local development secrets. Copy to `.dev.vars` (never commit `.dev.vars`).
-# For production use: npx wrangler secret put GEMINI_API_KEY
+# For production use: npx wrangler secret put <NAME>
+
+# --- AI providers (Stage 6) ---
 GEMINI_API_KEY=
 GROQ_API_KEY=
+
+# Optional: shared bearer token that guards /api/ai/* endpoints.
+# When empty, the AI endpoints are OPEN (health reports auth.required:false).
+JERVIS_API_TOKEN=
+
+# --- Later stages ---
 TAVILY_API_KEY=
+
+# --- Optional tuning (non-secret) ---
+# GEMINI_MODEL=gemini-3.8-flash
+# GROQ_MODEL=llama-3.3-70b-versatile
+# AI_TIMEOUT_MS=30000
+# AI_RETRIES=1
+# AI_RATE_LIMIT=30
