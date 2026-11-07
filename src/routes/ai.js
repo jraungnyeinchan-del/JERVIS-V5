@@ -61,13 +61,47 @@ function guard(request, env) {
   return null;
 }
 
+/**
+ * Every secret that must never appear in a client-facing string.
+ *
+ * `JERVIS_API_TOKEN` is included deliberately: it is a bearer credential, and a
+ * message that echoed it would be as damaging as one echoing a provider key.
+ */
+function secretList(env = {}) {
+  return [
+    env?.GEMINI_API_KEY,
+    env?.GROQ_API_KEY,
+    env?.TAVILY_API_KEY,
+    env?.JERVIS_API_TOKEN,
+  ].filter(Boolean);
+}
+
+/**
+ * Single chokepoint for turning an internal error message into client text.
+ *
+ * JSON responses and SSE `error` events BOTH go through here. They previously
+ * did not: the SSE path emitted `aiError.message` raw while the JSON path
+ * redacted it. No leak was reproducible from that (upstream bodies never reach
+ * `AiError.message`), but two paths with different secrecy rules is a defect
+ * waiting for the first exception that interpolates a body.
+ *
+ * Non-string values are replaced rather than coerced: `String(undefined)` would
+ * put "undefined" in front of a user, and a thrown object could serialise a
+ * stack trace.
+ */
+export function redactForClient(value, env = {}) {
+  if (typeof value !== "string" || value.length === 0) return "AI request failed";
+  // Collapse newlines so a multi-line value cannot forge extra SSE frames.
+  const singleLine = value.replace(/[\r\n]+/g, " ");
+  return redactSecrets(singleLine, secretList(env));
+}
+
 function errorResponse(error, env) {
   const aiError = isAiError(error)
     ? error
     : new AiError(AiErrorCode.UPSTREAM, "AI request failed", { cause: error });
 
-  const secrets = [env?.GEMINI_API_KEY, env?.GROQ_API_KEY, env?.TAVILY_API_KEY].filter(Boolean);
-  const message = redactSecrets(aiError.message, secrets);
+  const message = redactForClient(aiError.message, env);
 
   return fail(message, {
     status: aiError.httpStatus,
@@ -161,13 +195,16 @@ export async function streamHandler(request, ctx) {
           else if (chunk.type === "meta") send("meta", chunk);
           else if (chunk.type === "usage") send("usage", chunk);
           else if (chunk.type === "done") send("done", chunk);
-          else if (chunk.type === "error") send("error", { code: chunk.code, message: chunk.message });
+          else if (chunk.type === "error")
+            send("error", { code: chunk.code, message: redactForClient(chunk.message, env) });
         }
       } catch (error) {
         const aiError = isAiError(error)
           ? error
           : new AiError(AiErrorCode.UPSTREAM, "AI stream failed", { cause: error });
-        send("error", { code: aiError.code, message: aiError.message });
+        // Same redaction as errorResponse: the stream is already committed to a
+        // 200 status, so this string is the only thing the client sees.
+        send("error", { code: aiError.code, message: redactForClient(aiError.message, env) });
       } finally {
         controller.close();
       }

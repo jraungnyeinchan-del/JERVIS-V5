@@ -25,6 +25,8 @@ import {
   resolveAuthPolicy,
 } from "../src/http/auth.js";
 import { assert, callWorker, geminiOk, AUTH_TOKEN } from "./helpers.js";
+import { redactForClient } from "../src/routes/ai.js";
+import { AiError } from "../src/ai/errors.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -180,15 +182,62 @@ test("ENFORCE-3: AUTH_FAIL_CLOSED=false cannot open production or staging", asyn
   }
 });
 
-test("ENFORCE-4: a wrong token in staging returns 401 and is indistinguishable from absent", async () => {
-  const missing = await postGenerate({ ENVIRONMENT: "staging", JERVIS_API_TOKEN: AUTH_TOKEN });
-  const wrong = await postGenerate(
-    { ENVIRONMENT: "staging", JERVIS_API_TOKEN: AUTH_TOKEN },
-    {}
+test("ENFORCE-4: missing, wrong and correct tokens are all distinguished correctly", async () => {
+  const env = { ENVIRONMENT: "staging", JERVIS_API_TOKEN: AUTH_TOKEN, GEMINI_API_KEY: "k" };
+
+  // 1. No Authorization header at all.
+  const missing = await postGenerate(env);
+  // 2. A header IS supplied, with the wrong value.
+  const wrong = await callWorker("/api/ai/generate", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env,
+    headers: { authorization: "Bearer definitely-not-the-token" },
+  });
+  // 3. The correct token: authentication passes and the request reaches the
+  //    provider. The stub returns a network error, so the *only* acceptable
+  //    outcome is a provider-stage error code — proving auth let it through.
+  const correct = await callWorker("/api/ai/generate", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env,
+    headers: { authorization: `Bearer ${AUTH_TOKEN}` },
+    options: {
+      fetchImpl: async () => {
+        throw new Error("stub transport: unreachable in tests");
+      },
+      sleep: async () => {},
+    },
+  });
+
+  // Missing and wrong are both rejected identically...
+  assert.equal(missing.res.status, 401, "missing token must be 401");
+  assert.equal(wrong.res.status, 401, "wrong token must be 401");
+
+  // ...and the bodies must be byte-identical, so the response cannot be used as
+  // an oracle for whether a supplied token was close/correct.
+  assert.equal(
+    missing.text,
+    wrong.text,
+    "SECURITY: the 401 body must not reveal whether a token was supplied or merely wrong"
   );
-  assert.equal(missing.res.status, 401);
-  assert.equal(wrong.res.status, 401);
-  assert.equal(missing.text, wrong.text, "responses must not reveal which part failed");
+
+  // The correct token must NOT be rejected for auth reasons.
+  assert.notEqual(correct.res.status, 401, "a valid token must not be rejected as unauthorized");
+  assert.notEqual(
+    correct.body?.code,
+    "unauthorized",
+    "a valid token must not produce an auth error"
+  );
+
+  // And it must have reached the provider stage, which means auth is a real
+  // gate rather than something that swallows every request.
+  assert.ok(
+    ["ai_network_error", "ai_timeout", "ai_upstream_error", "ai_all_providers_failed"].includes(
+      correct.body?.code
+    ),
+    `expected a provider-stage error after auth, got: ${correct.body?.code}`
+  );
 });
 
 test("ENFORCE-5: the correct token in staging is accepted", async () => {
@@ -340,4 +389,190 @@ test("CONFIG-4: git check-ignore confirms secret files are really ignored", () =
   assert.equal(result.status, 0, "git check-ignore must report both files as ignored");
   const ignored = result.stdout.trim().split("\n").filter(Boolean);
   assert.equal(ignored.length, 2, `expected two ignored paths, got: ${result.stdout}`);
+});
+
+/* ================================================================== */
+/* G.4 — SSE and JSON error paths apply identical secret redaction     */
+/* ================================================================== */
+
+/**
+ * Regression scope.
+ *
+ * The audit found the SSE `error` event emitted `aiError.message` with no
+ * redaction while the JSON `errorResponse()` redacted it. A leak was NOT
+ * reproducible from that ordering (upstream bodies never reach `AiError.message`),
+ * and this suite does not claim one existed. What it does claim is that the two
+ * paths now share one chokepoint, tested with messages that are deliberately
+ * secret-shaped so a future edit that reintroduces the gap fails here.
+ */
+
+const LEAK_CANARY = {
+  gemini: "AIzaSyLEAKCANARY_abcdefghijklmnop_1234567890",
+  groq: "gsk_LEAKCANARYabcdefghijklmnopqrstuvwxyz012345",
+  token: "jervis-owner-bearer-token-canary-0001",
+};
+
+test("G4-1: redactForClient strips a Gemini-shaped key", () => {
+  const msg = `upstream said: invalid key ${LEAK_CANARY.gemini} for this project`;
+  const out = redactForClient(msg, { GEMINI_API_KEY: LEAK_CANARY.gemini });
+  assert.equal(out.includes(LEAK_CANARY.gemini), false, "gemini key leaked");
+  assert.match(out, /\[redacted\]/);
+});
+
+test("G4-2: redactForClient strips a Groq-shaped key even when unregistered", () => {
+  // No secret passed in env: only the key-SHAPE catch-all can save this.
+  const msg = `Authorization: Bearer ${LEAK_CANARY.groq}`;
+  const out = redactForClient(msg, {});
+  assert.equal(out.includes(LEAK_CANARY.groq), false, "groq-shaped key leaked");
+});
+
+test("G4-3: redactForClient strips JERVIS_API_TOKEN (a bearer credential)", () => {
+  const msg = `x-goog-api-key rejected; your token is ${LEAK_CANARY.token}`;
+  const out = redactForClient(msg, { JERVIS_API_TOKEN: LEAK_CANARY.token });
+  assert.equal(out.includes(LEAK_CANARY.token), false, "owner token leaked");
+});
+
+test("G4-4: redactForClient never returns non-strings or multi-line text", () => {
+  // A thrown object must not serialise a stack trace into the response.
+  assert.equal(redactForClient(undefined, {}), "AI request failed");
+  assert.equal(redactForClient(null, {}), "AI request failed");
+  assert.equal(redactForClient("", {}), "AI request failed");
+  assert.equal(typeof redactForClient({ stack: "secret" }, {}), "string");
+
+  // Newlines are collapsed so a message cannot forge extra SSE frames.
+  const out = redactForClient("line one\n\nevent: done\ndata: {\"ok\":true}", {});
+  assert.equal(/[\r\n]/.test(out), false, "message must be single-line");
+});
+
+test("G4-5: SSE stream error events are redacted, not just JSON responses", async () => {
+  /**
+   * This test reaches the one path where a DYNAMIC error message really does
+   * reach the client, so it is not vacuous.
+   *
+   * Geminis stream() rethrows any AiError unchanged (`if (error instanceof
+   * AiError) throw error`). With only the primary provider configured, the
+   * router rethrows that same error instead of building a generic ALL_FAILED
+   * message (`isLast && index > 0` is false at index 0). streamHandler catches
+   * it and emits `aiError.message` as the SSE error frame — so whatever that
+   * message contains is exactly what the client receives.
+   *
+   * Verified: reverting the SSE redaction makes this test fail.
+   */
+  const secretMessage = `Gemini stream failed: key ${LEAK_CANARY.gemini} rejected`;
+  const env = {
+    ENVIRONMENT: "staging",
+    JERVIS_API_TOKEN: LEAK_CANARY.token,
+    GEMINI_API_KEY: LEAK_CANARY.gemini,
+    // Deliberately no GROQ_API_KEY: a single eligible provider is required for
+    // the router to rethrow the original error rather than a generic one.
+  };
+
+  const { res, text } = await callWorker("/api/ai/stream", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env,
+    headers: { authorization: `Bearer ${LEAK_CANARY.token}` },
+    options: {
+      fetchImpl: async () => {
+        // An AiError survives the provider's catch block verbatim.
+        throw new AiError("ai_network_error", secretMessage);
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(res.status, 200, "a stream that already started reports via an event");
+  assert.match(text, /event: error/, "the client must still be told it failed");
+  assert.equal(text.includes(LEAK_CANARY.gemini), false, "SSE error frame leaked the key");
+  assert.equal(text.includes(LEAK_CANARY.token), false, "SSE error frame leaked the owner token");
+});
+
+test("G4-6: JSON error responses are redacted too (same chokepoint)", async () => {
+  const env = {
+    ENVIRONMENT: "staging",
+    JERVIS_API_TOKEN: LEAK_CANARY.token,
+    GEMINI_API_KEY: LEAK_CANARY.gemini,
+    GROQ_API_KEY: LEAK_CANARY.groq,
+  };
+
+  const { text } = await callWorker("/api/ai/generate", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env,
+    headers: { authorization: `Bearer ${LEAK_CANARY.token}` },
+    options: {
+      fetchImpl: async () => {
+        throw new Error(`transport exploded for ${LEAK_CANARY.gemini}`);
+      },
+      sleep: async () => {},
+    },
+  });
+
+  for (const [name, secret] of Object.entries(LEAK_CANARY)) {
+    assert.equal(text.includes(secret), false, `JSON response leaked the ${name} canary`);
+  }
+});
+
+test("G4-7: a redacted message cannot forge additional SSE event frames", async () => {
+  const env = {
+    ENVIRONMENT: "staging",
+    JERVIS_API_TOKEN: LEAK_CANARY.token,
+    GEMINI_API_KEY: "k",
+  };
+
+  const { text } = await callWorker("/api/ai/stream", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env,
+    headers: { authorization: `Bearer ${LEAK_CANARY.token}` },
+    options: {
+      fetchImpl: async () => {
+        throw new Error("boom\n\nevent: done\ndata: {\"provider\":\"fake\"}");
+      },
+      sleep: async () => {},
+    },
+  });
+
+  const doneFrames = (text.match(/event: done/g) || []).length;
+  assert.equal(doneFrames, 0, "a smuggled newline must not create a fake terminal frame");
+});
+
+/* ================================================================== */
+/* POLICY-SCOPE — AUTH_FAIL_CLOSED must stay inert for prod/staging   */
+/* ================================================================== */
+
+/**
+ * Audit finding C.1 asked whether the name `AUTH_FAIL_CLOSED` is misleading,
+ * because the flag has no effect in production or staging (the floor is checked
+ * first). Renaming it was rejected: a rename would touch configuration on both
+ * deployed environments for zero behavioural gain, and the property it guards is
+ * exactly what makes production safe.
+ *
+ * Instead the property is pinned here, so any future edit that makes the flag
+ * authoritative in a protected environment fails immediately.
+ */
+test("SCOPE-1: AUTH_FAIL_CLOSED has no effect whatsoever in production or staging", () => {
+  for (const environment of ["production", "staging"]) {
+    for (const flag of ["true", "false", "FALSE", "", "0", "no", "off", undefined]) {
+      const policy = resolveAuthPolicy({ ENVIRONMENT: environment, AUTH_FAIL_CLOSED: flag });
+      assert.equal(
+        policy.openAllowed,
+        false,
+        `flag=${JSON.stringify(flag)} must not open ${environment}`
+      );
+      assert.equal(policy.source, "protected_environment");
+    }
+  }
+});
+
+test("SCOPE-2: AUTH_FAIL_CLOSED is the only way to open a local environment", () => {
+  assert.equal(resolveAuthPolicy({ ENVIRONMENT: "development" }).openAllowed, false);
+  assert.equal(
+    resolveAuthPolicy({ ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" }).openAllowed,
+    true
+  );
+  // Present, and documented as local-only in the exported health payload.
+  const status = authStatus({ ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" });
+  assert.equal(status.policy_source, "explicit_local_opt_out");
+  assert.match(status.note, /local-only exception/);
 });

@@ -1,13 +1,33 @@
 # Local development secrets. Copy to `.dev.vars` (never commit `.dev.vars`).
-# For production use: npx wrangler secret put <NAME>
+# Per-environment variants (.dev.vars.staging, ...) are also gitignored.
+# For deployed environments use Cloudflare secrets: npx wrangler secret put <NAME> [--env staging]
 
 # --- AI providers (Stage 6) ---
 GEMINI_API_KEY=
 GROQ_API_KEY=
 
 # Shared bearer token guarding /api/ai/*.
-# In production this is REQUIRED: without it the AI endpoints fail closed (503).
-# In development it may be left empty; /api/health reports "open" in that case.
+#
+# AUTHENTICATION POLICY (see src/http/auth.js — this is the authoritative rule):
+#   * Default is FAIL-CLOSED, everywhere. If JERVIS_API_TOKEN is missing, every
+#     /api/ai/* request returns 503 auth_not_configured.
+#   * Production and staging ALWAYS fail closed. No variable can open them —
+#     AUTH_FAIL_CLOSED is ignored there by design (the protected-environment
+#     floor is checked first).
+#   * Local development may opt out EXPLICITLY, and only then do the endpoints
+#     open. Leaving this empty is NOT enough:
+#
+#         ENVIRONMENT=development
+#         AUTH_FAIL_CLOSED=false      # literal string "false", lowercase or not
+#
+#     With ENVIRONMENT=development alone, the endpoints stay closed.
+#   * /api/health always reports the real posture: auth.state is one of
+#     "enforced" (token set), "disabled" (fail-closed, no token),
+#     or "open" (explicit local opt-out). It also reports auth.policy_source.
+#
+# For a deployed Worker always set this to a long random value:
+#   npx wrangler secret put JERVIS_API_TOKEN            # production
+#   npx wrangler secret put JERVIS_API_TOKEN --env staging
 JERVIS_API_TOKEN=
 
 # --- Later stages ---
@@ -15,6 +35,11 @@ TAVILY_API_KEY=
 
 # --- Optional tuning (non-secret) ---
 # ENVIRONMENT=development
+#
+# AUTH_FAIL_CLOSED=true is the default and only matters in development/local.
+# Set it to false ONLY for a local machine you control:
+# AUTH_FAIL_CLOSED=true
+#
 # ALLOWED_ORIGINS=http://localhost:8787
 # GEMINI_MODEL=gemini-3.8-flash
 # GROQ_MODEL=llama-3.3-70b-versatile

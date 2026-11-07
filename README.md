@@ -9,11 +9,12 @@ Groq fallback). Memory, research, tools and planning are **not built yet**.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 123/123 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 68.93 KiB bundle (16.90 KiB gzip) |
+| Unit tests (`npm test`) | ✅ 154/154 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 70.61 KiB bundle (17.36 KiB gzip) |
 | Live runtime (`wrangler dev` + curl) | ✅ auth, fail-closed, CORS, usage, 400/401/403/503 verified |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
 | Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
+| Final audit of PR #2 | ⚠️ REQUEST CHANGES — 4 findings, remediated (`docs/PR-2-INDEPENDENT-FINAL-AUDIT.md`, `docs/PR-2-AUDIT-REMEDIATION.md`) |
 | **Real provider call with a live key** | ❌ **never succeeded — all tests use mocks** |
 | Deployed to Cloudflare | ❌ not yet |
 
@@ -84,9 +85,21 @@ npm run deploy:dry  # verify the bundle builds
 npm run verify    # check + test + dry-run build, in one command
 ```
 
+⚠️ **Local calls need authentication too.** A fresh `.dev.vars` has no
+`JERVIS_API_TOKEN`, and the AI endpoints are **fail-closed** by default — they
+return `503 auth_not_configured`. To open them on your own machine, set both:
+
+```
+ENVIRONMENT=development
+AUTH_FAIL_CLOSED=false
+```
+
+`ENVIRONMENT=development` alone is **not** enough.
+
 ## Secrets
 
-Secrets are **never** committed. `.gitignore` blocks `.dev.vars` and `.env*`.
+Secrets are **never** committed. `.gitignore` blocks `.dev.vars`, `.dev.vars.*`
+(per-environment, e.g. `.dev.vars.staging`), and `.env*`.
 
 **Local:** copy `.dev.vars.example` to `.dev.vars` and fill in values.
 
@@ -102,10 +115,42 @@ npx wrangler secret put TAVILY_API_KEY
 Or on a phone: Cloudflare Dashboard → Workers & Pages → `jervis-v5` →
 Settings → Variables and Secrets → add each as type **Secret**.
 
-> 🔒 **`JERVIS_API_TOKEN` is required in production.** If it is missing, every
-> `/api/ai/*` request is refused with `503 auth_not_configured` (fail-closed) —
-> a missing secret never opens the wallet. In non-production the endpoints stay
-> open for first-run setup, and `/api/health` reports `auth.state: "open"`.
+> 🔒 **Authentication is fail-closed by default, in every environment.**
+> If `JERVIS_API_TOKEN` is missing, every `/api/ai/*` request is refused with
+> `503 auth_not_configured`. A missing secret never opens the wallet.
+
+**The policy, exactly** (implemented in `src/http/auth.js`):
+
+| `ENVIRONMENT` | `AUTH_FAIL_CLOSED` | Result | `auth.state` |
+|---|---|---|---|
+| `production` | any value — **ignored** | **fail closed** | `disabled` |
+| `staging` | any value — **ignored** | **fail closed** | `disabled` |
+| *unset* | any value | **fail closed** | `disabled` |
+| any other value (e.g. `preview`) | any value | **fail closed** | `disabled` |
+| `development` / `local` | unset, `true`, or anything else | **fail closed** | `disabled` |
+| `development` / `local` | **`false`** (explicit) | open — documented local-only exception | `open` |
+| any | token is set and verified | token required | `enforced` |
+
+- **Production and staging can never disable fail-closed.** The protected-
+  environment floor is evaluated *before* the flag, so no variable, typo, or
+  future edit can open them. `AUTH_FAIL_CLOSED` only ever affects
+  `development`/`local`.
+- **An unset variable never disables authentication.** Only the literal string
+  `false` opts out, and only in a local environment.
+- `/api/health` reports `auth.state`, `auth.environment`, and
+  `auth.policy_source` so the posture is auditable from a browser.
+
+**Required staging secrets** (each environment has its OWN secret store —
+secrets are never inherited):
+
+```bash
+npx wrangler secret put GEMINI_API_KEY      --env staging
+npx wrangler secret put GROQ_API_KEY        --env staging
+npx wrangler secret put JERVIS_API_TOKEN    --env staging
+```
+
+Use **different values** from production, and never omit `--env staging`:
+without it the command writes to the **production** Worker.
 
 ### CORS
 
