@@ -226,3 +226,74 @@ Browser ထဲက token ပျက်သွားမည်။ Cloudflare တွ�
 ---
 
 *နောက်ဆုံး update: commit `6423a16` — chat UI + ပုံပို့နိုင်စွမ်း။*
+
+---
+
+# ⚡ အမြန်ဆုံးနည်း — တစ်ချက်နှိပ် Deploy (GitHub Actions)
+
+အထက်က နည်းလမ်းက Cloudflare dashboard ကို ဖုန်းဖြင့် နှိပ်ရသည်။ ဤနည်းက **ပိုလွယ်သည်** — key များကို GitHub တွင် တစ်ခါထည့်ပြီး၊ နောက်ပိုင်း **တစ်ချက်နှိပ်ရုံ** deploy ဖြစ်မည်။
+
+## ဘာကြောင့် ဤနည်းက ပိုကောင်းသလဲ
+| | Cloudflare dashboard | GitHub Actions |
+|---|---|---|
+| Key ထည့်ရန် | Cloudflare form တွင် | GitHub secrets တွင် (တစ်ခါတည်း) |
+| Deploy လုပ်ရန် | Settings ထဲ ပြန်ဝင်ရ | **Run workflow** တစ်ချက် |
+| မှားလျှင် | တိတ်တဆိတ် ပျက်မည် | Log တွင် အနီရောင် ပြမည် |
+| Test မရှိဘဲ deploy | ဖြစ်နိုင် | **မဖြစ်နိုင်** (test ကျလျှင် ရပ်) |
+
+## အဆင့် ၁ — GitHub အကောင့်တွင် Secret ၅ ခု ထည့်ပါ
+
+**github.com/jraungnyeinchan-del/JERVIS-V5** → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
+
+| အမည် | တန်ဖိုး | ဘယ်မှာရမလဲ |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token | အောက်တွင် ကြည့် |
+| `CLOUDFLARE_ACCOUNT_ID` | သင့် account ID | အောက်တွင် ကြည့် |
+| `JERVIS_API_TOKEN` | သင် ဖန်တီးထားသော token | အဆင့် ၁.၃ |
+| `GEMINI_API_KEY` | Gemini key | အဆင့် ၁.၁ |
+| `GROQ_API_KEY` | Groq key (မဖြစ်မနေ မဟုတ်) | အဆင့် ၁.၂ |
+
+### `CLOUDFLARE_API_TOKEN` ရယူနည်း
+1. **dash.cloudflare.com** → ညာဘက်အပေါ် profile → **My Profile**
+2. ဘယ်ဘက် → **API Tokens** → **Create Token**
+3. **Edit Cloudflare Workers** template ကို ရွေးပါ → **Use template**
+4. အောက်သို့ဆင်း → **Continue to summary** → **Create Token**
+5. token ကို copy (တစ်ခါသာ ပြမည်)
+
+### `CLOUDFLARE_ACCOUNT_ID` ရယူနည်း
+**dash.cloudflare.com** → **Workers & Pages** → ညာဘက်တွင် **Account ID** ကို မြင်ရမည် (စာလုံး ၃၂ ခု)။
+
+> ⚠️ ဤ token သည် သင့် Cloudflare အကောင့်ကို ပြင်နိုင်သည်။ **ဤ chat ထဲ မပို့ပါနှင့်။** GitHub secret ထဲ တိုက်ရိုက် ထည့်ပါ။
+
+## အဆင့် ၂ — Deploy လုပ်ပါ
+
+1. **github.com/jraungnyeinchan-del/JERVIS-V5** ဖွင့်ပါ
+2. အပေါ် tab များထဲမှ **Actions**
+3. ဘယ်ဘက် → **Deploy**
+4. ညာဘက် → **Run workflow** → branch ကို `arena/16acde89-jervis-v5` ရွေးပါ
+5. **environment** → `staging` ရွေးပါ
+6. **Run workflow** နှိပ်ပါ
+
+၁-၂ မိနစ် စောင့်ပါ။ အစိမ်း ✅ ပေါ်လျှင် အောင်ပြီ။
+
+### မည်သည့်နေရာတွင် ရှိမည်နည်း
+**dash.cloudflare.com** → **Workers & Pages** → **`jervis-v5-staging`** → URL ကို ကူးပါ။
+
+## အဆင့် ၃ — စစ်ပါ
+အထက်ပါ **အဆင့် ၅** စာရင်း (၇ ချက်) အတိုင်း စစ်ပါ။
+
+## Production သို့ သွားရန်
+အဆင့် ၂ တွင် **environment** ကို `staging` အစား `production` ရွေးပါ။
+**Push တင်ရုံဖြင့် production မရောက်ပါ** — တမင် ရွေးမှသာ ရောက်မည်။
+
+## ဘာတွေ ဖြစ်နိုင်သလဲ (သိထားပါ)
+| ပြဿနာ | အဓိပ္ပာယ် | ဖြေရှင်းနည်း |
+|---|---|---|
+| `Missing repository secret(s)` | secret မထည့်ရသေး | အဆင့် ၁ ပြန်လုပ်ပါ |
+| `Authentication error` | API token မှား/သက်တမ်းကုန် | token အသစ် ဖန်တီးပါ |
+| Test ကျ (အနီ) | ကုဒ်တွင် ပြဿနာ | **deploy မဖြစ်ပါ** — ကျွန်ုပ်ကို ပြောပါ |
+| `workers.dev` မဖွင့် | subdomain မရသေး | Cloudflare → Workers & Pages → Change subdomain |
+
+## ⚠️ အရေးကြီး — နှစ်ခုစလုံး မလုပ်ပါနှင့်
+Cloudflare dashboard ၏ **Git integration** နှင့် ဤ **GitHub Actions** နှစ်ခုစလုံး တစ်ပြိုင်နက် ဖွင့်ထားလျှင် deploy နှစ်ခု တိုက်မိနိုင်သည်။
+**တစ်ခုကိုသာ** ရွေးပါ — ကျွန်ုပ်အကြံပြုသည်မှာ **GitHub Actions** (test ပါဝင်သောကြောင့်)။

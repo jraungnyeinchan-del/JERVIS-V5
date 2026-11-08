@@ -1,0 +1,147 @@
+# Deploy JERVIS V5 to Cloudflare Workers.
+#
+# WHY THIS EXISTS
+# The owner works from an Android phone, and the Cloudflare dashboard's Git
+# integration builds `wrangler deploy --env staging` on Cloudflare's side, which
+# means provider keys have to be re-entered in a web form on a phone screen, and
+# a mistake there is silent until a chat answer fails. This workflow does the
+# same deploy from GitHub with the keys stored once as Actions secrets.
+#
+# TWO WAYS TO RUN IT
+#   1. Actions tab -> "Deploy" -> Run workflow -> pick "staging" or "production".
+#      This is the one-tap path from a phone.
+#   2. Push to this branch: staging redeploys automatically. Production NEVER
+#      deploys on a push -- it requires the manual dispatch above, so a routine
+#      commit cannot reach the live surface by accident.
+#
+# WHAT IT REFUSES TO DO
+#   - It never prints a secret; `wrangler secret put` reads from stdin.
+#   - It never falls back to a bare `wrangler deploy`, which targets production
+#     with only a warning.
+#   - It fails the job if a required secret is missing, rather than deploying a
+#     worker that will 503 on every request.
+
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Where to deploy"
+        required: true
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production
+  push:
+    branches:
+      - arena/16acde89-jervis-v5
+      - main
+
+concurrency:
+  # Two deploys to the same target must never interleave.
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment || 'staging' }}
+    runs-on: ubuntu-latest
+    # A push to this branch deploys staging; anything else only runs when
+    # dispatched. Production is never reached from a push.
+    if: github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/main'
+    steps:
+      - name: Decide target
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ github.event.inputs.environment }}"
+          else
+            TARGET="staging"
+          fi
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "Deploying to: $TARGET"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Verify before deploying
+        # A deploy that ships a broken build is worse than no deploy: the owner is
+        # on a phone and cannot read a stack trace. Never skip this.
+        run: |
+          npm run check
+          npm test
+
+      - name: Refuse to deploy without the required secrets
+        env:
+          JERVIS_API_TOKEN: ${{ secrets.JERVIS_API_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          missing=""
+          [ -z "$JERVIS_API_TOKEN" ] && missing="$missing JERVIS_API_TOKEN"
+          [ -z "$GEMINI_API_KEY" ] && missing="$missing GEMINI_API_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing"
+            echo "Add them in Settings -> Secrets and variables -> Actions, then run again."
+            echo "Nothing was deployed."
+            exit 1
+          fi
+
+      - name: Push secrets to the Worker
+        # Secrets are per-environment and NOT inherited, so this runs for the
+        # exact target being deployed. Missing --env on the staging branch would
+        # write the staging key into the production Worker.
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          JERVIS_API_TOKEN: ${{ secrets.JERVIS_API_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TARGET: ${{ steps.target.outputs.target }}
+        # Bash arrays, not a "$ENV_FLAG" string: an unquoted flag variable is
+        # word-split, so a value like --env="" arrives as the literal two
+        # characters --env= and wrangler reads it as "this environment does not
+        # exist". Verified by running both branches against a fake wrangler that
+        # echoes its argv. Array elements are passed as exactly one argument each.
+        run: |
+          if [ "$TARGET" = "production" ]; then
+            ENV_ARGS=(--env=)
+          else
+            ENV_ARGS=(--env "$TARGET")
+          fi
+
+          printf '%s' "$JERVIS_API_TOKEN" | npx wrangler secret put JERVIS_API_TOKEN "${ENV_ARGS[@]}"
+          printf '%s' "$GEMINI_API_KEY"   | npx wrangler secret put GEMINI_API_KEY   "${ENV_ARGS[@]}"
+          if [ -n "$GROQ_API_KEY" ]; then
+            printf '%s' "$GROQ_API_KEY" | npx wrangler secret put GROQ_API_KEY "${ENV_ARGS[@]}"
+          else
+            echo "GROQ_API_KEY not set; the fallback provider will be unavailable."
+          fi
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET: ${{ steps.target.outputs.target }}
+        run: |
+          if [ "$TARGET" = "production" ]; then
+            npx wrangler deploy --env=
+          else
+            npx wrangler deploy --env staging
+          fi
+
+      - name: Report the URL
+        run: |
+          {
+            echo "### Deployed to ${{ steps.target.outputs.target }}"
+            echo ""
+            echo "Open the Worker URL from the Cloudflare dashboard (Workers & Pages)."
+            echo "Then check \`/api/health\`: it must report \`environment: ${{ steps.target.outputs.target }}\`."
+          } >> "$GITHUB_STEP_SUMMARY"

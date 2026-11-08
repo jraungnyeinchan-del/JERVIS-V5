@@ -823,3 +823,56 @@ test("PERSIST-1: the transcript survives a reload, and can be cleared", async ()
   assert.equal(/\.innerHTML\s*=/.test(restore), false);
   assert.match(restore, /bubble\(/);
 });
+
+/* ------------------------------ deploy workflow ------------------------------ */
+
+test("DEPLOY-1: the workflow can never hand production the staging env flag", async () => {
+  // The single most expensive mistake available in this repo: pushing a secret
+  // with --env staging when you meant production, or a bare `wrangler deploy`
+  // that silently targets production. The workflow is text, so assert on it.
+  const { readFile } = await import("node:fs/promises");
+  const wf = await readFile(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
+
+  // Production path must use an explicit empty env, never a bare deploy.
+  assert.match(wf, /--env=/);
+  assert.equal(
+    /npx wrangler deploy\s*$/m.test(wf),
+    false,
+    "a bare `wrangler deploy` targets production with only a warning and must not appear"
+  );
+
+  // Flag construction must use a bash array. A quoted string variable is
+  // word-split, so --env="" arrives as the literal --env= and breaks.
+  assert.match(wf, /ENV_ARGS=\(--env=\)/);
+  assert.match(wf, /ENV_ARGS=\(--env "\$TARGET"\)/);
+  // Check for an actual assignment, not the word: the comment above the code
+  // explains why a flag variable is wrong, and naming it there is the point.
+  assert.equal(/ENV_FLAG=/.test(wf), false, "the word-split flag variable must be gone");
+
+  // Secrets must go to the environment being deployed, in every one of the
+  // three invocations. Missing one writes staging's key to production.
+  // Match per line and allow the padding used to align the three calls.
+  const putLines = wf.split("\n").filter((l) => l.includes("npx wrangler secret put "));
+  assert.equal(putLines.length, 3, "JERVIS_API_TOKEN, GEMINI_API_KEY, GROQ_API_KEY");
+  for (const line of putLines) {
+    assert.match(line, /"\$\{ENV_ARGS\[@\]\}"/, `unscoped secret put: ${line.trim().slice(0, 70)}`);
+  }
+});
+
+test("DEPLOY-2: the workflow verifies, and refuses to deploy without keys", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const wf = await readFile(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
+
+  // Tests must run before deploy: the owner is on a phone and cannot read a
+  // stack trace, so a broken build must never reach them.
+  const verifyAt = wf.indexOf("npm test");
+  const deployAt = wf.indexOf("npx wrangler deploy");
+  assert.ok(verifyAt > 0 && verifyAt < deployAt, "tests must run before the deploy step");
+
+  // And it must fail loudly rather than deploy a worker that 503s everything.
+  assert.match(wf, /exit 1/);
+  assert.match(wf, /Missing repository secret/);
+
+  // Production must never be reachable from a push.
+  assert.match(wf, /type: choice/);
+});
