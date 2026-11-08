@@ -1083,3 +1083,51 @@ test("AUTH-2: saving a token clears the field and closes the panel", async () =>
   assert.match(save, /tokenEl\.value = ""/, "a saved token must not stay visible in the field");
   assert.match(save, /setupEl\.hidden = true/);
 });
+
+/* ---------------------------------- memory ---------------------------------- */
+
+test("MEM-1: an endless stream event without a boundary is refused, not buffered", async () => {
+  // readSseJson's buffer only shrinks when a "\n\n" boundary arrives. A provider
+  // (or a compromised/misbehaving upstream) that never sends one would grow it
+  // until the isolate is killed -- and a Worker has a hard memory ceiling, so
+  // "until it dies" takes every other in-flight request on that isolate with it.
+  // Found by grepping for an unbounded `while (true)` in the stream reader.
+  const { readSseJson } = await import("../src/ai/http.js");
+
+  let chunks = 0;
+  const body = new ReadableStream({
+    pull(c) {
+      if (chunks++ > 8) {
+        c.close();
+        return;
+      }
+      c.enqueue(new TextEncoder().encode("x".repeat(512 * 1024)));
+    },
+  });
+
+  let thrown = null;
+  try {
+    for await (const _ of readSseJson(new Response(body), { provider: "evil" })) {
+      /* a well-formed stream yields here; this one never should */
+    }
+  } catch (error) {
+    thrown = error;
+  }
+
+  assert.ok(thrown, "the reader must abort rather than consume without limit");
+  assert.equal(thrown.code, "ai_upstream_error");
+  assert.match(thrown.message, /oversized stream event/);
+});
+
+test("MEM-2: normal-sized stream events are still delivered", async () => {
+  // The ceiling must not break the case it exists to protect.
+  const { readSseJson } = await import("../src/ai/http.js");
+  const sse =
+    'data: {"a":1}\n\n' + 'data: {"b":2}\n\n' + 'data: {"c":3}\n\n';
+
+  const seen = [];
+  for await (const payload of readSseJson(new Response(sse), { provider: "stub" })) {
+    seen.push(payload);
+  }
+  assert.deepEqual(seen, [{ a: 1 }, { b: 2 }, { c: 3 }]);
+});

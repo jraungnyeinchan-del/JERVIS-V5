@@ -205,6 +205,21 @@ export async function* readSseJson(response, options = {}) {
   const decoder = new TextDecoder();
   let buffer = "";
 
+  /**
+   * Ceiling on a single un-terminated SSE event.
+   *
+   * `buffer` only shrinks when a "\n\n" boundary arrives. A provider that sends
+   * a very long line, or a stream that never sends a boundary at all, would grow
+   * it without limit until the isolate is killed -- and a Worker has a hard
+   * memory ceiling, so "without limit" means "until the request dies, taking the
+   * whole isolate's other in-flight requests with it".
+   *
+   * 1 MB is far above any legitimate single event (a text delta is a few hundred
+   * bytes; an image response is not streamed this way) and comfortably below the
+   * isolate limit.
+   */
+  const MAX_EVENT_BYTES = 1_048_576;
+
   try {
     while (true) {
       if (signal?.aborted) throw new AiError(AiErrorCode.ABORTED, "Request was aborted");
@@ -212,6 +227,14 @@ export async function* readSseJson(response, options = {}) {
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
+
+      if (buffer.length > MAX_EVENT_BYTES) {
+        throw new AiError(
+          AiErrorCode.UPSTREAM,
+          `${provider || "AI provider"} sent an oversized stream event`,
+          { provider, model }
+        );
+      }
 
       let boundary = buffer.indexOf("\n\n");
       while (boundary !== -1) {
