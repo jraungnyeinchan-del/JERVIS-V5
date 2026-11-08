@@ -454,6 +454,11 @@ export function htmlPage() {
   }
 
   // Minimal SSE frame parser for the relay format used by /api/chat.
+  // Same ceiling as the Worker's own reader (src/ai/http.js). The browser has
+  // more memory than an isolate, but a tab that swallows an unbounded string
+  // still hangs, and the owner's phone is the weakest device in the chain.
+  var MAX_FRAME_CHARS = 1024 * 1024;
+
   function parseFrames(buffer, onFrame) {
     var idx = buffer.indexOf("\\n\\n");
     while (idx !== -1) {
@@ -591,6 +596,11 @@ export function htmlPage() {
           return reader.read().then(function (r) {
             if (r.done) return;
             buffer += decoder.decode(r.value, { stream: true });
+            if (buffer.length > MAX_FRAME_CHARS) {
+              // Give up rather than grow without limit; the caller's catch shows
+              // the owner a message instead of freezing the tab.
+              throw new Error("server sent an oversized frame");
+            }
             buffer = parseFrames(buffer, function (event, data) {
               if (myGen !== gen) return;
               if (event === "delta") {

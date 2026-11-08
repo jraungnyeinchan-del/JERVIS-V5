@@ -1131,3 +1131,13 @@ test("MEM-2: normal-sized stream events are still delivered", async () => {
   }
   assert.deepEqual(seen, [{ a: 1 }, { b: 2 }, { c: 3 }]);
 });
+
+test("MEM-3: the page bounds its own frame buffer too", async () => {
+  // The same shape as MEM-1, on the other end of the wire. The browser has more
+  // memory than an isolate, but a tab that accumulates an unbounded string still
+  // hangs -- and the phone is the weakest device in the chain.
+  const html = await (await raw("/")).text();
+  assert.match(html, /MAX_FRAME_CHARS\s*=\s*1024 \* 1024/);
+  assert.match(html, /buffer\.length > MAX_FRAME_CHARS/);
+  assert.match(html, /oversized frame/);
+});
