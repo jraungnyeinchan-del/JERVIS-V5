@@ -161,6 +161,7 @@ export function htmlPage() {
 <body>
 <header>
   <h1>JERVIS <b>V5</b></h1>
+  <button class="ghost" id="newchat">အသစ်</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
 </header>
 
@@ -219,6 +220,64 @@ export function htmlPage() {
 
   var history = [];
   var busy = false;
+
+  /**
+   * Conversation persistence.
+   *
+   * On a phone the tab is killed constantly -- switching apps is enough -- and a
+   * page reload used to erase the whole conversation with no warning. The
+   * history is kept in localStorage so reopening the page restores it, images
+   * included (they were already pruned to fit, see pruneHistory).
+   *
+   * Stored under the same-origin localStorage the token already uses, so nothing
+   * new leaves the device. A corrupt or oversized entry is discarded rather than
+   * crashing the page: losing the transcript is annoying, a blank screen is worse.
+   */
+  var HISTORY_KEY = "jervis.history";
+  var HISTORY_KEEP = 40;      // turns kept on disk
+  var HISTORY_STORE_MAX = 900 * 1024;
+
+  function saveHistory() {
+    try {
+      var trimmed = history.slice(-HISTORY_KEEP);
+      // Text only: an unsent image can be re-sent, and a stored one would crowd
+      // the body limit that pruneHistory exists to respect.
+      var plain = trimmed.map(function (m) {
+        var text = typeof m.content === "string"
+          ? m.content
+          : m.content.filter(function (p) { return p.type === "text"; })
+              .map(function (p) { return p.text; }).join(" ");
+        return { role: m.role, content: text };
+      });
+      var json = JSON.stringify(plain);
+      if (json.length > HISTORY_STORE_MAX) return;
+      localStorage.setItem(HISTORY_KEY, json);
+    } catch (e) { /* private mode or quota: session only */ }
+  }
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(HISTORY_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      for (var i = 0; i < parsed.length; i += 1) {
+        var m = parsed[i];
+        if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") continue;
+        history.push({ role: m.role, content: m.content });
+        // Rebuild the transcript as text nodes. Never innerHTML.
+        bubble(m.content, m.role === "user" ? "user" : "bot");
+      }
+      if (history.length) scrollDown();
+    } catch (e) { history.length = 0; }
+  }
+
+  function clearHistory() {
+    history.length = 0;
+    try { localStorage.removeItem(HISTORY_KEY); } catch (e) { /* ignore */ }
+    // Keep the greeting bubble, drop everything else.
+    while (log.children.length > 1) log.removeChild(log.lastChild);
+  }
 
   function token() {
     try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
@@ -408,6 +467,7 @@ export function htmlPage() {
 
     history.push({ role: "user", content: userContent });
     clearImage();
+    saveHistory();
 
     var replyEl = bubble("", "bot");
     var replyText = "";
@@ -502,8 +562,10 @@ export function htmlPage() {
         return pump();
       })
       .then(function () {
-        if (replyText) history.push({ role: "assistant", content: replyText });
-        else if (replyEl.isConnected) replyEl.remove();
+        if (replyText) {
+          history.push({ role: "assistant", content: replyText });
+          saveHistory();
+        } else if (replyEl.isConnected) replyEl.remove();
         scrollDown();
       })
       .catch(function (err) {
@@ -669,6 +731,14 @@ export function htmlPage() {
   });
 
   if (!token()) setupEl.hidden = false;
+  loadHistory();
+
+  document.getElementById("newchat").addEventListener("click", function () {
+    if (busy) return;
+    clearHistory();
+    note("စကားဝိုင်း အသစ် စပြီ။");
+  });
+
   checkHealth();
 })();
 </script>

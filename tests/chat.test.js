@@ -800,3 +800,26 @@ test("CHIP-1: missing AI keys do not open the token box", async () => {
   assert.match(health, /GEMINI_API_KEY/);
   assert.match(health, /aiKeyNoticed/);
 });
+
+test("PERSIST-1: the transcript survives a reload, and can be cleared", async () => {
+  // On a phone the tab is killed constantly -- switching apps is enough -- and a
+  // reload used to erase the conversation silently. This pins the behaviour at
+  // the source level: history is saved under its own key, restored as text
+  // nodes, and a visible "new chat" control wipes it.
+  const html = await (await raw("/")).text();
+
+  assert.match(html, /id="newchat"/, "clearing the chat must be possible from the UI");
+  assert.match(html, /jervis\.history/, "the transcript needs its own storage key");
+  assert.match(html, /function saveHistory\(/);
+  assert.match(html, /function loadHistory\(/);
+  assert.match(html, /function clearHistory\(/);
+  assert.match(html, /loadHistory\(\);/);
+
+  // Restoring must go through bubble(), which uses textContent. A restore path
+  // that wrote markup would be a stored-XSS sink fed by model output.
+  const restore = html.slice(html.indexOf("function loadHistory"), html.indexOf("function clearHistory"));
+  // Match an assignment, not the word: the comment above the code says
+  // "Never innerHTML", which a naive /innerHTML/ check flags as a violation.
+  assert.equal(/\.innerHTML\s*=/.test(restore), false);
+  assert.match(restore, /bubble\(/);
+});
