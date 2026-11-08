@@ -240,13 +240,24 @@ export async function selftestHandler(request, ctx) {
   const { router } = createAi(env, options);
   const startedAt = Date.now();
 
-  const attempts = [];
-  for (const provider of router.describe()) {
-    if (!provider.configured) {
-      attempts.push({ provider: provider.provider, ok: false, reason: "not_configured" });
-      continue;
-    }
-    const t0 = Date.now();
+  // ONE generate() call, not one per provider.
+  //
+  // The router already fails over internally, so looping over providers here
+  // made each provider get tried twice and doubled the spend on a failing
+  // key -- measured: a single selftest produced four upstream attempts. The
+  // router also records exactly what it tried, which is what this endpoint is
+  // for, so report that instead of re-deriving it.
+  let attempts = [];
+  let good = null;
+
+  const configured = router.describe().filter((p) => p.configured);
+  if (configured.length === 0) {
+    attempts = router.describe().map((p) => ({
+      provider: p.provider,
+      ok: false,
+      reason: "not_configured",
+    }));
+  } else {
     try {
       const result = await router.generate(
         normalizeRequest({
@@ -256,30 +267,42 @@ export async function selftestHandler(request, ctx) {
         }),
         { signal: options.signal }
       );
-      attempts.push({
+      good = {
         provider: result.provider,
         model: result.model,
         ok: true,
-        latency_ms: Date.now() - t0,
+        latency_ms: result.latencyMs ?? null,
         // Truncated and redacted: this string reaches a phone screen and must
         // never be able to carry key material.
         sample: redactForClient(String(result.text || "").slice(0, 40), env),
-      });
-      break; // one working provider is a pass
+      };
+      attempts = [good];
     } catch (error) {
       const aiError = isAiError(error)
         ? error
         : new AiError(AiErrorCode.UPSTREAM, "AI request failed", { cause: error });
-      attempts.push({
-        provider: provider.provider,
-        ok: false,
-        code: aiError.code,
-        message: redactForClient(aiError.message, env),
-      });
+      const recorded = Array.isArray(aiError.attempts) ? aiError.attempts : [];
+      attempts = recorded.length
+        ? recorded.map((a) => ({
+            provider: a.provider,
+            model: a.model,
+            ok: false,
+            code: a.code,
+            upstream_status: a.upstreamStatus,
+            message: redactForClient(String(a.message || aiError.message), env),
+          }))
+        : [
+            {
+              provider: aiError.provider,
+              model: aiError.model,
+              ok: false,
+              code: aiError.code,
+              message: redactForClient(aiError.message, env),
+            },
+          ];
     }
   }
 
-  const good = attempts.find((a) => a.ok);
   return json({
     ok: Boolean(good),
     verdict: good

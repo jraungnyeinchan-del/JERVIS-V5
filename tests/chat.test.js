@@ -990,3 +990,26 @@ test("APP-3: /index.html and the browser's automatic requests do not 404", async
   const index = await raw("/index.html");
   assert.match(index.headers.get("content-type"), /text\/html/);
 });
+
+test("SELFTEST-6: the self-test does not spend more than the provider chain", async () => {
+  // Measured defect in the first implementation: it looped over providers AND
+  // called router.generate(), which already fails over internally, so a failing
+  // key produced four upstream attempts for one "is it working?" press. On a
+  // metered key that is a 4x bill for a diagnostic.
+  let calls = 0;
+  await callWorker("/api/ai/selftest", {
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ error: { message: "bad key" } }), { status: 400 });
+      },
+      sleep: async () => {},
+    },
+  });
+
+  // Two configured providers is the most the chain can legitimately try.
+  assert.ok(calls <= 2, `self-test made ${calls} upstream calls; the chain has 2 providers`);
+  assert.ok(calls >= 1, "it must actually call a provider, or it proves nothing");
+});
