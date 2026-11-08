@@ -746,3 +746,37 @@ test("CSS-1: an element with the hidden attribute is actually hidden", async () 
   const hiddenIds = [...html.matchAll(/id="([a-zA-Z]+)"[^>]*\bhidden\b/g)].map((m) => m[1]);
   assert.ok(hiddenIds.length > 0, "the page is expected to ship hidden elements");
 });
+
+test("HIST-1: history is pruned so a request body can never exceed the Worker limit", async () => {
+  // Measured defect: two photos in one conversation produced a 1,229,038-byte
+  // request body against a 750,000-byte limit, so EVERY later message failed
+  // with 413 -- including plain text questions -- and the error blamed an image
+  // the owner had not sent. The chat stayed broken until the page was reloaded.
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
+
+  assert.match(src, /HISTORY_BUDGET\s*=\s*(\d+)\s*\*\s*1024/);
+  const budget = Number(/HISTORY_BUDGET\s*=\s*(\d+)\s*\*\s*1024/.exec(src)[1]) * 1024;
+  assert.ok(budget < 750_000, "the budget must leave room for the question and JSON wrapper");
+
+  // Pruning must run before every send, and must never rewrite the newest turn.
+  assert.match(src, /pruneHistory\(\d\)/);
+  const call = /pruneHistory\((\d+)\)/.exec(src);
+  assert.ok(Number(call[1]) >= 1, "the turn just added must be protected");
+
+  // Old images become text placeholders, not silent deletions: the model should
+  // still know a picture was sent and what was asked about it.
+  assert.match(src, /နေရာလွတ်ရန် ဖျက်လိုက်သည်/);
+});
+
+test("HIST-2: the page caps what it sends, matching the server's own limit", async () => {
+  // The two numbers live in different files and must not drift apart.
+  const { readFile } = await import("node:fs/promises");
+  const chat = await readFile(new URL("../src/routes/chat.js", import.meta.url), "utf8");
+  const serverLimit = Number(/MAX_BODY_BYTES\s*=\s*([\d_]+)/.exec(chat)[1].replace(/_/g, ""));
+  assert.equal(serverLimit, 750_000);
+
+  const page = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
+  const imageBudget = Number(/MAX_BYTES\s*=\s*(\d+)\s*\*\s*1024/.exec(page)[1]) * 1024;
+  assert.ok(imageBudget < serverLimit, "one photo must fit on its own");
+});

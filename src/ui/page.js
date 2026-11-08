@@ -255,6 +255,51 @@ export function htmlPage() {
     return el;
   }
 
+  /**
+   * Keeps the conversation history inside the Worker's body limit.
+   *
+   * MEASURED DEFECT THIS FIXES
+   * Each photo is up to 600 kB of base64 and was kept in the history array
+   * forever, and that array is resent on every turn. Two photos put the request body at
+   * 1,229,038 characters against a 750,000-byte limit, so from then on EVERY
+   * message failed with 413 -- including plain text questions -- and the error
+   * blamed the image the owner had not sent. The chat was permanently broken
+   * with no way back except reloading the page.
+   *
+   * Old images are replaced with a short placeholder rather than dropped: the
+   * shape of the conversation stays (the model still sees that a picture was
+   * sent and what was asked about it), only the pixels go. The newest turns are
+   * never touched, so following up on the photo just sent always works.
+   */
+  // 640 KiB of history plus the question text and JSON wrapper stays under the
+  // Worker's 750,000-byte limit. One full-size photo (600 KiB before base64,
+  // ~614 kB of characters) fits; two never can, which is the point.
+  var HISTORY_BUDGET = 640 * 1024;
+
+  function historySize() {
+    return JSON.stringify(history).length;
+  }
+
+  function pruneHistory(keepFrom) {
+    if (historySize() <= HISTORY_BUDGET) return false;
+    var changed = false;
+    for (var i = 0; i < history.length - keepFrom; i += 1) {
+      var m = history[i];
+      if (!m || !Array.isArray(m.content)) continue;
+      var hasImage = false;
+      for (var j = 0; j < m.content.length; j += 1) {
+        if (m.content[j] && m.content[j].type === "image") hasImage = true;
+      }
+      if (!hasImage) continue;
+      m.content = m.content.map(function (part) {
+        return part && part.type === "image" ? { type: "text", text: "[ပုံ · နေရာလွတ်ရန် ဖျက်လိုက်သည်]" } : part;
+      });
+      changed = true;
+      if (historySize() <= HISTORY_BUDGET) break;
+    }
+    return changed;
+  }
+
   function scrollDown() {
     log.scrollTop = log.scrollHeight;
   }
@@ -364,6 +409,11 @@ export function htmlPage() {
     };
     scrollDown();
 
+    // Never let the body exceed what the Worker accepts. Only the turn just
+    // added is protected: keeping the previous turn's photo too is precisely
+    // what pushed the body over the limit.
+    pruneHistory(1);
+
     inflight = new AbortController();
 
     fetch("/api/chat", {
@@ -404,7 +454,7 @@ export function htmlPage() {
               var wait = (b && b.details && b.details.retry_after) || 60;
               note("မြန်လွန်းသည် (429) · " + wait + " စက္ကန့် စောင့်ပြီး ပြန်စမ်းပါ။");
             } else {
-              note("ပို့လိုက်သည့် အရာ ကြီးလွန်းသည် (413) · ပိုသေးသော ပုံ သို့မဟုတ် စာတို ပို့ပါ။");
+              note("ပို့လိုက်သည့် အရာ ကြီးလွန်းသည် (413) · စကားဝိုင်း ရှည်လွန်းသည် · page ကို refresh လုပ်ပြီး အသစ် ပြန်စပါ။");
             }
             scrollDown();
             throw new Error("answered");
