@@ -1,0 +1,224 @@
+# ဖုန်းကနေ JERVIS ကို Deploy လုပ်နည်း
+### Deploy JERVIS from your phone — the whole thing, step by step
+
+ဒီလမ်းညွှန်က သင့် Android ဖုန်းတစ်လုံးတည်းနှင့် **၁၅ မိနစ်အတွင်း** JERVIS ကို အသုံးပြုနိုင်အောင် လုပ်ပေးမည်။ ကွန်ပျူတာ မလိုပါ။ Terminal မလိုပါ။
+
+> **လိုအပ်သည့်အရာများ:** Cloudflare အကောင့် (အခမဲ့) · Google AI Studio အကောင့် (အခမဲ့) · Groq အကောင့် (အခမဲ့) · ဖုန်း browser
+
+---
+
+## 🔑 အဆင့် ၁ — API Key ၂ ခု ယူပါ (၅ မိနစ်)
+
+### ၁.၁ Gemini key (အဓိက)
+
+1. ဖုန်း browser တွင် **aistudio.google.com** ဖွင့်ပါ
+2. Google အကောင့်ဖြင့် ဝင်ပါ
+3. ဘယ်ဘက်အပေါ်ထောင့် (☰) → **Get API key** (သို့) **API keys**
+4. **Create API key** နှိပ်ပါ → project ရွေးပါ (မရှိလျှင် အသစ်ဖန်တီးပါ)
+5. key ကို **မိတ္တူကူးပါ** (`AIza…` ဖြင့် စမည်)
+
+⚠️ key ကို ဤ chat ထဲ မပို့ပါနှင့်။ သင့်ဖုန်း notes ထဲတွင်သာ ထားပါ။
+
+### ၁.၂ Groq key (အရန် — Gemini ပျက်လျှင် အလုပ်လုပ်မည်)
+
+1. **console.groq.com** ဖွင့်ပါ
+2. Sign up / Log in
+3. ဘယ်ဘက် menu → **API Keys** → **Create API Key**
+4. key ကို မိတ္တူကူးပါ (`gsk_…` ဖြင့် စမည်)
+
+### ၁.၃ သင့်ကိုယ်ပိုင် token တစ်ခု ဖန်တီးပါ
+
+ဤအရာက သင့် JERVIS ကို အခြားသူများ မသုံးနိုင်အောင် ကာကွယ်မည်။
+
+1. **uuidgenerator.net/version4** ဖွင့်ပါ
+2. **Copy** နှိပ်ပါ → ထပ်မံ refresh လုပ်ပြီး နောက်တစ်ခု ကူးပါ
+3. နှစ်ခုကို `-` ဖြင့် ဆက်ပါ။ ဥပမာ:
+   ```
+   a1b2c3d4-e5f6-7890-abcd-ef1234567890-x9y8z7w6-v5u4-3210-tsrq-ponmlkjihgfed
+   ```
+   (ယခု သင့်မှာ စာလုံး ၇၃ ခုခန့် ရှိပြီ)
+4. ဤတန်ဖိုးကို **notes ထဲ သိမ်းပါ** — Cloudflare မှ ပြန်ဖတ်၍ မရပါ။
+
+---
+
+## ☁️ အဆင့် ၂ — Cloudflare တွင် Worker တည်ဆောက်ပါ (၅ မိနစ်)
+
+### ၂.၁ အကောင့်ဖွင့်
+
+**dash.cloudflare.com** → Sign up (အခမဲ့၊ ကတ် မလိုပါ)
+
+### ၂.၂ GitHub ကို ချိတ်ဆက်
+
+1. ဘယ်ဘက် menu → **Workers & Pages**
+2. **Create** → **Workers** tab → **Import a repository**
+3. **Connect GitHub** → authorize လုပ်ပါ
+4. Repository စာရင်းတွင် **`JERVIS-V5`** ကို ရွေးပါ → **Begin setup**
+
+### ၂.၃ ⚠️ အရေးကြီးဆုံး စာမျက်နှာ
+
+ဤနေရာတွင် မှားလျှင် **production** ကို ထိမည်။ သေချာဖြည့်ပါ:
+
+| အကွက် | ထည့်ရမည့်တန်ဖိုး |
+|---|---|
+| **Project name** | `jervis-v5-staging` |
+| **Branch** | `arena/16acde89-jervis-v5` |
+| **Build command** | *(ဗလာထားပါ — ဘာမှ မရေးပါ)* |
+| **Deploy command** | `npx wrangler deploy --env staging` |
+
+**`--env staging` မပါလျှင် production ကို ထိမည်။** ဤစာသားကို အတိအကျ ကူးထည့်ပါ။
+
+**Save and Deploy** နှိပ်ပါ။ ၁-၂ မိနစ် စောင့်ပါ။
+
+> ⚠️ **မှတ်ချက်:** ဤနည်းလမ်းက staging Worker ကို **သီးခြား project** အဖြစ် ဖန်တီးသည်။ ၎င်းသည် `wrangler.jsonc` ထဲက `env.staging` နှင့် တွဲဖက် အလုပ်လုပ်သည် (Worker အမည် တူညီသောကြောင့်)။ နှစ်ခုစလုံး မလုပ်ပါနှင့် — ဤတစ်ခုတည်းက လုံလောက်သည်။
+
+---
+
+## 🔐 အဆင့် ၃ — Secret ၃ ခု ထည့်ပါ (၃ မိနစ်)
+
+Deploy ပြီးလျှင် Worker ကို ဖွင့်ပါ:
+
+**Workers & Pages** → **`jervis-v5-staging`** → **Settings** → **Variables and Secrets**
+
+Secret တစ်ခုချင်းစီအတွက် **+ Add** နှိပ်ပါ:
+
+| # | Type | Name | Value |
+|---|---|---|---|
+| 1 | **Secret** | `JERVIS_API_TOKEN` | အဆင့် ၁.၃ တွင် ဖန်တီးထားသော token |
+| 2 | **Secret** | `GEMINI_API_KEY` | အဆင့် ၁.၁ key |
+| 3 | **Secret** | `GROQ_API_KEY` | အဆင့် ၁.၂ key |
+
+⚠️ **Type ကို "Secret" ဟု ရွေးရမည်** — "Text" မဟုတ်ပါ။ Text ဖြစ်လျှင် dashboard တွင် ဖတ်နိုင်မည်။
+
+တစ်ခုချင်းစီ ထည့်ပြီးတိုင်း **Save and deploy** နှိပ်ပါ။
+
+### ၃.၁ စစ်ဆေးပါ
+
+ဖုန်း browser တွင် ဖွင့်ပါ:
+```
+https://jervis-v5-staging.<သင့်-subdomain>.workers.dev/api/health
+```
+( `<သင့်-subdomain>` ကို Cloudflare က ပြသပေးမည် — ဥပမာ `jervis-v5-staging.abc123.workers.dev` )
+
+**ဤအရာတွေ ရှိရမည်:**
+
+```json
+{
+  "status": "healthy",
+  "environment": "staging",
+  "auth": { "state": "enforced", "fail_closed": true },
+  "capabilities": {
+    "ai_primary": { "configured": true },
+    "ai_fallback": { "configured": true }
+  }
+}
+```
+
+| ရလဒ် | အဓိပ္ပာယ် |
+|---|---|
+| `"state": "enforced"` | ✅ token ရပြီ |
+| `"state": "disabled"` | ❌ token မထည့်ရသေး |
+| `"configured": true` | ✅ key ရပြီ |
+| `"configured": false` | ❌ key မထည့်ရသေး |
+| `"environment": "production"` | 🔴 **မှားသော Worker** — ရပ်ပါ |
+
+---
+
+## 💬 အဆင့် ၄ — သုံးပါ (၂ မိနစ်)
+
+Worker လိပ်စာကို ဖွင့်ပါ (အဆုံးတွင် `/` သာ):
+```
+https://jervis-v5-staging.<subdomain>.workers.dev/
+```
+
+1. Chat screen ပေါ်လာမည်
+2. ညာဘက်အပေါ်ထောင့် chip တွင် **`staging · လုံခြုံပြီး`** (အစိမ်း) ပြရမည်
+3. Chip အနီ `token မရှိ` ဖြစ်လျှင် — အောက်က box တွင် `JERVIS_API_TOKEN` ထည့်ပြီး **သိမ်းမည်**
+4. **မြန်မာလို စာရေးပြီး ပို့ကြည့်ပါ** — ဥပမာ: `မင်္ဂလာပါ၊ မင်းက ဘယ်သူလဲ`
+5. အဖြေက စာလုံးတစ်လုံးချင်း ပေါ်လာမည်
+6. အဖြေအောက်တွင် `via gemini` ပြမည်
+
+### ပုံပို့နည်း
+1. **＋** (ဘယ်ဘက်) နှိပ်ပါ
+2. **Camera** (ဓာတ်ပုံရိုက်) သို့ **Files** (ဓာတ်ပုံရွေး) ကို ရွေးပါ
+3. ပုံပေါ်လာလျှင် မေးခွန်း ရေးပါ (သို့) ဗလာထားပါ
+4. **ပို့** နှိပ်ပါ
+
+---
+
+## ✅ အဆင့် ၅ — အမှန်တကယ် အလုပ်လုပ်ကြောင်း စစ်ပါ
+
+ဤစာရင်းကို ဖုန်းတွင် တစ်ခုချင်း စစ်ပါ။ **အကုန်အောင်**မှသာ "အလုပ်လုပ်တယ်" ဟု ပြောနိုင်မည်။
+
+| # | စမ်းသပ်မှု | မျှော်လင့်ရလဒ် | ရပြီ? |
+|---|---|---|---|
+| 1 | `/api/health` ဖွင့် | `environment: staging` | ☐ |
+| 2 | chip အရောင် | အစိမ်း `လုံခြုံပြီး` | ☐ |
+| 3 | မြန်မာလို မေး | မြန်မာလို ဖြေ | ☐ |
+| 4 | `via gemini` ပြ | ပြသည် | ☐ |
+| 5 | English မေး | English ဖြေ | ☐ |
+| 6 | ပုံပို့ (`＋`) | ပုံကို ရှင်းပြ | ☐ |
+| 7 | token ဖျက်ပြီး ပို့ | `401` / အနီစာ | ☐ |
+
+**မအောင်လျှင်:**
+
+| လက္ခဏာ | ဖြေရှင်းနည်း |
+|---|---|
+| `ai_all_providers_failed` | key မှား သို့မဟုတ် မထည့်ရသေး → Settings တွင် စစ်ပါ |
+| `503 auth_not_configured` | `JERVIS_API_TOKEN` မရှိ → ထည့်ပါ |
+| `429` | မိနစ်စည်းကမ်း ကျော် (staging = 10/မိနစ်) → ၁ မိနစ် စောင့်ပါ |
+| Chip အနီ `AI key မရှိ` | provider key မထည့်ရသေး |
+| Page ဗလာ / ခလုတ် မလုပ် | hard refresh လုပ်ပါ (browser menu → Reload) |
+| `environment: production` | 🔴 မှား သော Worker — သင့် staging URL ကို ပြန်စစ်ပါ |
+
+---
+
+## 🛑 အမြန်ဆုံး ရပ်နည်း (ငွေ မကုန်စေရန်)
+
+Cloudflare → `jervis-v5-staging` → Settings → Variables and Secrets → **`JERVIS_API_TOKEN` ကို ဖျက်ပါ**
+
+→ AI route အားလုံး ချက်ချင်း `503` ဖြစ်သွားမည်။ Page က အလုပ်လုပ်နေမည်။
+
+### နောက်တစ်ဆင့် (အရေးကြီး)
+Provider key ကို **provider တွင်** revoke လုပ်ပါ:
+- AI Studio → API keys → ဖျက်ပါ
+- console.groq.com → API Keys → ဖျက်ပါ
+
+Cloudflare secret ဖျက်ရုံဖြင့် key သည် provider တွင် အလုပ်လုပ်နေဆဲ ဖြစ်သည်။
+
+---
+
+## ↩️ ပြဿနာဖြစ်လျှင် ပြန်လှည့်နည်း (Rollback)
+
+**အလွယ်ဆုံး (ဖုန်း):**
+Cloudflare → `jervis-v5-staging` → **Deployments** → ယခင်ဗားရှင်း → **⋯** → **Rollback**
+
+**Source မပြင်ရပါ။** Cloudflare တွင် သိမ်းထားသော ဗားရှင်းကို ပြန်သုံးခြင်းဖြစ်သည်။
+
+---
+
+## 🔄 နောက်ပိုင်း Update လုပ်နည်း
+
+Cloudflare တွင် Git ချိတ်ထားပြီးဖြစ်သောကြောင့် — **branch တွင် commit တင်လိုက်ရုံ** အလိုအလျောက် deploy ဖြစ်မည်။
+
+- ကျွန်ုပ်က ဤ chat တွင် ကုဒ်ပြင်ပေးလျှင် → သင့် GitHub branch တွင် commit ဖြစ်မည် → Cloudflare က အလိုအလျောက် deploy မည်
+- သင် ကိုယ်တိုင် ပြင်လိုလျှင် → `docs/USING-AND-UPDATING-JERVIS.md` ကို ဖတ်ပါ
+
+---
+
+## ❓ မေးလေ့ရှိသောမေးခွန်းများ
+
+**Q: ဘယ်လောက် ကုန်ကျမည်လဲ?**
+Cloudflare Workers အခမဲ့အစီအစဉ်တွင် တစ်ရက် request ၁၀၀,၀၀၀ အထိ အခမဲ့။ Gemini Flash တွင် အခမဲ့ tier ရှိသည်။ ပုံမှန် သုံးလျှင် **$0** ဖြစ်နိုင်သည်။
+
+**Q: Production ကို ဘယ်တော့ deploy လုပ်မလဲ?**
+Staging တွင် အဆင့် ၅ စာရင်း အားလုံး အောင်ပြီးမှ။ Deploy command: `npx wrangler deploy --env=""` (⚠️ `--env` မပါလျှင်လည်း production ဖြစ်သည်၊ သို့သော် တိတိကျကျ ရေးပါ)
+
+**Q: ကျွန်ုပ် key ကို ဘယ်သူ မြင်နိုင်လဲ?**
+Cloudflare တွင် secret များကို encrypt လုပ်ထားပြီး dashboard မှ ပြန်ဖတ်၍ မရပါ။ ကျွန်ုပ် (AI) မမြင်ပါ — ဤ chat ထဲ မပို့ပါနှင့်။
+
+**Q: ဖုန်း ပျောက်သွားလျှင်?**
+Browser ထဲက token ပျက်သွားမည်။ Cloudflare တွင် token အသစ် ထည့်ပြီး အဟောင်း ဖျက်လိုက်ရုံ။
+
+---
+
+*နောက်ဆုံး update: commit `6423a16` — chat UI + ပုံပို့နိုင်စွမ်း။*

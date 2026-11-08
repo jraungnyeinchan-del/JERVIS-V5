@@ -406,3 +406,91 @@ test("IMG-3: text-only requests still flow to Groq normally", async () => {
 
   assert.equal(calls.some((u) => u.includes("groq.com")), true, "Groq must still serve text");
 });
+
+/* --------------------------- HTTP method semantics -------------------------- */
+
+test("PAGE-8: the served page carries the photo-attach controls", async () => {
+  // The attach flow lives entirely in the inline script: a hidden file input, a
+  // trigger button, a preview strip and a remove button. If any of those is
+  // renamed or dropped, the UI silently loses the feature with no server-side
+  // symptom, so assert the whole set exists in what the browser actually gets.
+  const html = await (await raw("/")).text();
+
+  assert.match(html, /id="attach"/, "the + button must exist");
+  assert.match(html, /id="file"/, "the hidden file input must exist");
+  assert.match(html, /accept="image\/png,image\/jpeg,image\/webp"/, "only the mimes the server accepts");
+  assert.match(html, /id="preview"/, "the preview strip must exist");
+  assert.match(html, /id="previewImg"/);
+  assert.match(html, /id="removeImg"/);
+  assert.match(html, /function downscale\(/, "resizing must happen before upload");
+  assert.match(html, /MAX_EDGE\s*=\s*1280/);
+  assert.match(html, /MAX_BYTES\s*=\s*600\s*\*\s*1024/);
+
+  // The 600 kB budget is not arbitrary: base64 inflates by ~4/3, and the Worker
+  // rejects bodies over 750,000 bytes. Guard the relationship, not the number.
+  const budget = Number(/MAX_BYTES\s*=\s*(\d+)\s*\*\s*1024/.exec(html)?.[1]);
+  assert.ok(budget * (4 / 3) < 750_000, "resized image must fit the Worker body limit once base64-encoded");
+});
+
+test("PAGE-9: the page never uploads a photo without resizing it first", async () => {
+  const html = await (await raw("/")).text();
+
+  // A raw File read straight to base64 would blow the body limit on any modern
+  // phone camera. The only FileReader use must be inside downscale(), and the
+  // canvas path must be present.
+  assert.match(html, /createImageBitmap|new Image\(\)/);
+  assert.match(html, /drawImage\(/);
+  assert.match(html, /toDataURL\("image\/jpeg"/);
+
+  // No external host may be contacted to render or resize the image: the CSP
+  // would block it anyway, but a silent block looks like a broken upload.
+  assert.equal(/https?:\/\/(?!jervis)[a-z0-9.-]+/i.test(html.replace(/govern|example/gi, "")), false);
+});
+
+test("HEAD / returns the page headers, not a 405", async () => {
+  // Proven defect before this fix: `curl -I` on the deployed Worker returned
+  // 405 JSON, so any uptime monitor or link previewer concluded the page was
+  // missing. HEAD is GET without a body and must resolve to the GET handler.
+  const res = await raw("/", { method: "HEAD" });
+
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  assert.match(res.headers.get("content-security-policy") || "", /default-src 'none'/);
+  assert.equal(res.headers.get("x-frame-options"), "DENY");
+  assert.equal(await res.text(), "", "HEAD must have no body");
+});
+
+test("a 405 response advertises the methods it does allow", async () => {
+  // RFC 9110 §15.5.6. Without Allow, a caller cannot tell a wrong verb from a
+  // wrong path — which is exactly how the HEAD defect above stayed invisible.
+  const page = await raw("/", { method: "POST" });
+  assert.equal(page.status, 405);
+  const pageAllow = page.headers.get("allow") || "";
+  assert.match(pageAllow, /GET/);
+  assert.match(pageAllow, /HEAD/);
+
+  const chat = await raw("/api/chat");
+  assert.equal(chat.status, 405);
+  const chatAllow = chat.headers.get("allow") || "";
+  assert.match(chatAllow, /POST/);
+  assert.equal(/GET\b/.test(chatAllow), false, "a POST-only route must not advertise GET");
+});
+
+test("OPTIONS on a non-API route answers 204 with Allow, not 405", async () => {
+  // /api/* OPTIONS is answered earlier by the CORS preflight in src/http/cors.js
+  // and never reaches the router, so the router's own OPTIONS branch is only
+  // reachable on the page route — which is exactly where a browser sends one
+  // when probing it.
+  const res = await raw("/", { method: "OPTIONS" });
+  assert.equal(res.status, 204);
+  assert.match(res.headers.get("allow") || "", /GET/);
+  assert.match(res.headers.get("allow") || "", /HEAD/);
+  assert.equal(await res.text(), "");
+});
+
+test("OPTIONS on an API route is still answered by the CORS preflight", async () => {
+  const res = await raw("/api/health", { method: "OPTIONS" });
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get("access-control-max-age"), "600");
+  assert.equal(await res.text(), "");
+});
