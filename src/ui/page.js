@@ -600,8 +600,19 @@ export function htmlPage() {
               } else if (event === "meta") {
                 metaEl = meta("via " + data.provider + (data.failover ? " (failover)" : ""));
               } else if (event === "error") {
-                replyEl.remove();
-                note("အမှား · " + (data.code || "?") + "\\n" + (data.message || ""));
+                // A mid-stream failure arrives AFTER text has already been shown.
+                // Deleting the bubble (the old behaviour) threw that text away and
+                // left the owner with a bare error and no way to get the rest.
+                // Keep what arrived, mark it, and say the one useful thing they can
+                // do: ask again.
+                if (replyText) {
+                  meta("ရပ်သွားသည် · " + (data.code || "?"));
+                  note("အဖြေ အလယ်တွင် ရပ်သွားသည် · " + (data.message || data.code || "") +
+                       " · ထပ်မေးပါ။");
+                } else {
+                  replyEl.remove();
+                  note("အမှား · " + (data.code || "?") + " · " + (data.message || ""));
+                }
                 scrollDown();
               }
             });

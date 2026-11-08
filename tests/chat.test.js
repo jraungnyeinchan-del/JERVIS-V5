@@ -1013,3 +1013,47 @@ test("SELFTEST-6: the self-test does not spend more than the provider chain", as
   assert.ok(calls <= 2, `self-test made ${calls} upstream calls; the chain has 2 providers`);
   assert.ok(calls >= 1, "it must actually call a provider, or it proves nothing");
 });
+
+test("MIDSTREAM-1: a mid-answer failure keeps the text that arrived", async () => {
+  // The router only fails over before the first token, which is correct: splicing
+  // a second provider into a half-written sentence produces nonsense. But the
+  // page used to DELETE the bubble on an error frame, throwing away everything
+  // already read and leaving only a code -- on a slow phone connection that is
+  // the most likely failure of all.
+  const html = await (await raw("/")).text();
+
+  const handler = html.slice(html.indexOf('event === "error"'), html.indexOf('event === "error"') + 900);
+  assert.match(handler, /if \(replyText\)/, "must branch on whether text arrived");
+  assert.match(handler, /ရပ်သွားသည်/, "the partial answer must be labelled as stopped");
+  assert.match(handler, /ထပ်မေးပါ/, "and the owner must be told the one useful next step");
+
+  // The bubble may only be removed when it is empty.
+  const removes = handler.match(/replyEl\.remove\(\)/g) || [];
+  assert.equal(removes.length, 1, "one removal, inside the empty branch");
+});
+
+test("MIDSTREAM-2: the Worker never sends a done frame after a failure", async () => {
+  // A `done` frame after an error would tell the page the answer was complete.
+  const enc = new TextEncoder();
+  const body = new ReadableStream({
+    start(c) {
+      c.enqueue(enc.encode('data: {"candidates":[{"content":{"parts":[{"text":"မင်္ဂလာ"}]}}]}\n\n'));
+      setTimeout(() => c.error(new Error("socket hang up")), 10);
+    },
+  });
+
+  const { text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: { ...CHAT_ENV, GROQ_API_KEY: undefined },
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => new Response(body, { status: 200 }),
+      sleep: async () => {},
+    },
+  });
+
+  assert.match(text, /event: delta/);
+  assert.match(text, /event: error/);
+  assert.equal(/event: done/.test(text), false, "no done frame after a failure");
+});
