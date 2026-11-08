@@ -483,7 +483,7 @@ export function htmlPage() {
     var t = token();
     if (!t) {
       setupEl.hidden = false;
-      note("API token မရှိပါ။ အောက်တွင် ထည့်ပါ။");
+      note("API token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
       return;
     }
 
@@ -553,7 +553,7 @@ export function htmlPage() {
           return res.json().then(function (b) {
             replyEl.remove();
             if (res.status === 401) {
-              note("token မမှန်ပါ (401)။ အောက်တွင် ပြန်ထည့်ပါ။");
+              note("token မမှန်ပါ (401)။ အပေါ်တွင် ပြန်ထည့်ပါ။");
               setupEl.hidden = false;
             } else {
               note("AI ပိတ်ထားသည် (503 · " + (b.code || "?") + ")\\n" +

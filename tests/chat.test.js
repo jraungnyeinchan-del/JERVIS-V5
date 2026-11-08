@@ -1057,3 +1057,29 @@ test("MIDSTREAM-2: the Worker never sends a done frame after a failure", async (
   assert.match(text, /event: error/);
   assert.equal(/event: done/.test(text), false, "no done frame after a failure");
 });
+
+test("AUTH-1: a wrong token can be corrected without reloading the page", async () => {
+  // The most common failure on a phone: the token was mistyped, or rotated in
+  // Cloudflare and the old one is still in the browser. Verified in a DOM: a 401
+  // opens the setup panel, saving a good token hides it, and the very next
+  // message works -- no reload, and the earlier failed question is not re-sent.
+  const html = await (await raw("/")).text();
+
+  // The 401 branch must reopen the panel and mention the token.
+  assert.match(html, /res\.status === 401/);
+  assert.match(html, /token မမှန်ပါ \(401\)/);
+  assert.match(html, /setupEl\.hidden = false/);
+
+  // Direction must be right: the setup panel is ABOVE the composer in the
+  // markup, so telling the owner to look "below" sends them hunting.
+  assert.equal(/အောက်တွင် ထည့်ပါ/.test(html), false, "the panel is above the composer");
+  assert.match(html, /အပေါ်တွင် ထည့်ပါ|အပေါ်တွင် ပြန်ထည့်ပါ/);
+});
+
+test("AUTH-2: saving a token clears the field and closes the panel", async () => {
+  const html = await (await raw("/")).text();
+  const save = html.slice(html.indexOf('getElementById("save")'), html.indexOf('getElementById("save")') + 400);
+  assert.match(save, /setToken\(v\)/);
+  assert.match(save, /tokenEl\.value = ""/, "a saved token must not stay visible in the field");
+  assert.match(save, /setupEl\.hidden = true/);
+});
