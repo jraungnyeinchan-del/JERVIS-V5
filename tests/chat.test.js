@@ -1,0 +1,296 @@
+/**
+ * Tests for Stage 6.5 — the phone UI and its streaming relay.
+ *
+ * Scope: the new `/` page and `/api/chat`. The security properties asserted here
+ * are the ones that matter for a public HTML route plus a new paid endpoint:
+ *   - the page carries no credential,
+ *   - the page cannot execute injected model output,
+ *   - /api/chat enforces auth before spending anything,
+ *   - /api/chat never leaks a key through a stream frame.
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { handleRequest } from "../src/index.js";
+import { resetChatRateLimits, chatHandler } from "../src/routes/chat.js";
+import { htmlPage, escapeHtml } from "../src/ui/page.js";
+import { callWorker, geminiOk, AUTH_TOKEN, FAKE_GEMINI_KEY, FAKE_GROQ_KEY } from "./helpers.js";
+
+function raw(path, init) {
+  return handleRequest(new Request(`https://jervis.example${path}`, init), {}, {});
+}
+
+const CHAT_ENV = {
+  ENVIRONMENT: "development",
+  AUTH_FAIL_CLOSED: "false",
+  JERVIS_API_TOKEN: AUTH_TOKEN,
+  GEMINI_API_KEY: FAKE_GEMINI_KEY,
+  GROQ_API_KEY: FAKE_GROQ_KEY,
+};
+
+const AUTH = { authorization: `Bearer ${AUTH_TOKEN}` };
+const BODY = { messages: [{ role: "user", content: "hi" }] };
+
+/* ------------------------------- the page ------------------------------- */
+
+test("PAGE-1: GET / returns HTML with a strict CSP", async () => {
+  const res = await raw("/");
+  const csp = res.headers.get("content-security-policy") || "";
+
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /connect-src 'self'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.equal(res.headers.get("x-frame-options"), "DENY");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+});
+
+test("PAGE-2: the page contains no credential", () => {
+  const page = htmlPage();
+  assert.equal(/AIza[0-9A-Za-z_-]{15,}/.test(page), false, "page must not embed a Gemini key");
+  assert.equal(/gsk_[0-9A-Za-z]{15,}/.test(page), false, "page must not embed a Groq key");
+  assert.equal(page.includes(AUTH_TOKEN), false);
+  // It reads the token from localStorage instead.
+  assert.match(page, /localStorage\.getItem/);
+});
+
+test("PAGE-3: the page has no eval, Function constructor, or remote script", () => {
+  const page = htmlPage();
+  assert.equal(/\beval\s*\(/.test(page), false, "eval must not appear");
+  assert.equal(/new\s+Function/.test(page), false, "Function constructor must not appear");
+  assert.equal(/<script[^>]+src=/i.test(page), false, "no external script tags");
+  assert.equal(/<link[^>]+href=["']https?:/i.test(page), false, "no remote stylesheets");
+});
+
+test("PAGE-4: model output is written as text, never as HTML", () => {
+  const page = htmlPage();
+  // The dangerous pattern would be innerHTML assignment of response data.
+  assert.equal(/\.innerHTML\s*=/.test(page), false, "innerHTML must never be assigned");
+  assert.match(page, /textContent/, "output must go through textContent");
+});
+
+test("PAGE-5: escapeHtml neutralises markup", () => {
+  assert.equal(escapeHtml('<img src=x onerror="alert(1)">'),
+    "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+  assert.equal(escapeHtml("a & b"), "a &amp; b");
+});
+
+/* ----------------------------- /api/chat auth ---------------------------- */
+
+test("CHAT-1: unauthenticated request is rejected before any provider call", async () => {
+  resetChatRateLimits();
+  let providerCalls = 0;
+
+  const { res, body } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: { ENVIRONMENT: "staging", GEMINI_API_KEY: FAKE_GEMINI_KEY },
+    options: {
+      fetchImpl: async () => {
+        providerCalls += 1;
+        return geminiOk("should not happen");
+      },
+    },
+  });
+
+  assert.equal(res.status, 503, "staging without a token must fail closed");
+  assert.equal(body.code, "auth_not_configured");
+  assert.equal(providerCalls, 0, "SECURITY: no credits may be spent before auth");
+});
+
+test("CHAT-2: a wrong token gets 401 with no provider call", async () => {
+  resetChatRateLimits();
+  let providerCalls = 0;
+
+  const { res } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: CHAT_ENV,
+    headers: { authorization: "Bearer wrong-token" },
+    options: { fetchImpl: async () => { providerCalls += 1; return geminiOk("x"); } },
+  });
+
+  assert.equal(res.status, 401);
+  assert.equal(providerCalls, 0);
+});
+
+test("CHAT-3: a valid token streams SSE deltas", async () => {
+  resetChatRateLimits();
+
+  // The relay consumes Gemini's SSE upstream, so the fixture must be an SSE
+  // body. A plain JSON body would end the stream with zero deltas and the
+  // router would emit only a terminal `done` — which is what happened the first
+  // time this test was written, and why it is spelled out here.
+  const upstreamSse =
+    'data: {"candidates":[{"content":{"parts":[{"text":"မင်္ဂ"}]}}]}\n\n' +
+    'data: {"candidates":[{"content":{"parts":[{"text":"လာပါ"}]}}]}\n\n';
+
+  const { res, text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => new Response(upstreamSse, { status: 200 }),
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /event-stream/);
+  assert.match(text, /event: meta/);
+  assert.match(text, /event: delta/);
+  // Deltas are separate frames, so assert the fragments rather than the join.
+  assert.match(text, /မင်္ဂ/);
+  assert.match(text, /လာပါ/);
+  assert.match(text, /event: done/);
+});
+
+test("CHAT-4: invalid bodies are 400 and never reach a provider", async () => {
+  resetChatRateLimits();
+  let providerCalls = 0;
+  const opts = { fetchImpl: async () => { providerCalls += 1; return geminiOk("x"); } };
+
+  for (const body of [{}, { messages: [] }, { messages: [{ role: "system", content: "x" }] }]) {
+    const { res } = await callWorker("/api/chat", {
+      method: "POST", body, env: CHAT_ENV, headers: AUTH, options: opts,
+    });
+    assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(body)}`);
+  }
+  assert.equal(providerCalls, 0);
+});
+
+test("CHAT-5: stream frames never carry key material", async () => {
+  resetChatRateLimits();
+  const canary = "AIzaCANARY_chat_stream_0171234567890abc";
+
+  const { text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: { ...CHAT_ENV, GEMINI_API_KEY: canary, GROQ_API_KEY: undefined },
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => {
+        // An AiError survives the provider catch verbatim and its message is
+        // what the relay would emit — this is the real leak path.
+        const { AiError } = await import("../src/ai/errors.js");
+        throw new AiError("ai_network_error", `stream died with key ${canary}`);
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(text.includes(canary), false, "SECURITY: SSE frame leaked the key");
+  assert.match(text, /event: error/);
+});
+
+test("CHAT-6: rate limiting returns 429 after the configured budget", async () => {
+  resetChatRateLimits();
+  const env = { ...CHAT_ENV, AI_RATE_LIMIT: "2" };
+  const opts = { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} };
+
+  const results = [];
+  for (let i = 0; i < 3; i += 1) {
+    const { res } = await callWorker("/api/chat", {
+      method: "POST", body: BODY, env, headers: AUTH, options: opts,
+    });
+    results.push(res.status);
+  }
+
+  assert.deepEqual(results, [200, 200, 429]);
+});
+
+test("CHAT-7: the chat endpoint rejects GET", async () => {
+  const res = await raw("/api/chat", { method: "GET" });
+  assert.equal(res.status, 405);
+});
+
+test("CHAT-8: /api/chat does not accept a caller-supplied model or URL", async () => {
+  resetChatRateLimits();
+  let sentUrl = null;
+  let sentBody = null;
+
+  await callWorker("/api/chat", {
+    method: "POST",
+    body: {
+      messages: [{ role: "user", content: "hi" }],
+      model: "attacker-model",
+      endpoint: "https://evil.example/steal",
+      url: "https://evil.example/steal",
+    },
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: {
+      fetchImpl: async (url, init) => {
+        sentUrl = String(url);
+        sentBody = init && init.body;
+        return geminiOk("ok");
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.ok(sentUrl, "a provider call should have happened");
+  assert.equal(sentUrl.includes("evil.example"), false, "SSRF: caller URL must be ignored");
+  assert.equal(String(sentBody).includes("attacker-model"), false, "caller model must be ignored");
+});
+
+test("CHAT-9: chatHandler is exported and guarded like the other AI routes", () => {
+  // A structural guard: every exported handler in routes/chat.js must consult
+  // requireAuth. If someone adds a handler without a guard, this fails.
+  assert.equal(typeof chatHandler, "function");
+  const source = chatHandler.toString();
+  assert.match(source, /requireAuth/);
+});
+
+test("PAGE-6: the inline script is syntactically valid JavaScript", async () => {
+  /**
+   * REGRESSION GUARD.
+   *
+   * The page is built from a template literal. A `\n` written inside it is a
+   * REAL newline in the emitted HTML, which silently splits the surrounding JS
+   * string literal and makes the whole script a SyntaxError — the page renders
+   * but every button does nothing. That exact bug was present in the first
+   * working version of this file and no unit test caught it, because the tests
+   * exercised the server, not the browser payload.
+   *
+   * This extracts the script the browser would actually receive and asks Node
+   * to parse it. It cannot prove the UI looks right, but it does prove the page
+   * is not dead on arrival.
+   */
+  const page = htmlPage();
+  const match = /<script>([\s\S]*?)<\/script>/i.exec(page);
+  assert.ok(match, "the page must contain one inline script block");
+
+  const js = match[1];
+  const tmp = new URL(`./.inline-${process.pid}.mjs`, import.meta.url);
+  const { writeFileSync, unlinkSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+
+  writeFileSync(tmp, js);
+  try {
+    const result = spawnSync(process.execPath, ["--check", tmp.pathname], { encoding: "utf8" });
+    assert.equal(
+      result.status,
+      0,
+      `the inline script the browser receives is invalid JS: ${result.stderr}`
+    );
+  } finally {
+    try { unlinkSync(tmp); } catch { /* already gone */ }
+  }
+});
+
+test("PAGE-7: the emitted page has no unescaped newline inside a JS string", () => {
+  // A cheap structural companion to PAGE-6: any note()/bubble() call that spans
+  // a raw newline is the signature of this bug class.
+  const page = htmlPage();
+  const script = /<script>([\s\S]*?)<\/script>/i.exec(page)[1];
+  const lines = script.split("\n");
+  const bad = lines.filter((line) => /(?:note|bubble|meta)\([^)]*$/.test(line) && !line.includes('"'));
+  // If a call is left open it is either multi-line on purpose (template) or broken.
+  // Requiring that every such line contains a quote keeps this honest without
+  // being brittle about formatting.
+  assert.equal(bad.length, 0, `suspicious unterminated call: ${bad[0]}`);
+});

@@ -15,8 +15,27 @@ async function call(path, { method = "GET", env = {} } = {}) {
   return { res, body, text };
 }
 
-test("GET / returns 200 with valid JSON and online status", async () => {
-  const { res, body } = await call("/");
+async function callRaw(path) {
+  const request = new Request(`https://jervis.example${path}`);
+  const res = await handleRequest(request, {}, {});
+  return { res, text: await res.text() };
+}
+
+test("GET / serves the chat page, not JSON", async () => {
+  // CHANGED in Stage 6.5: `/` used to return the JSON landing payload. It now
+  // serves the owner's chat UI so the phone has something usable, and the JSON
+  // payload moved to /api (asserted in the next test) rather than being lost.
+  const { res, text } = await callRaw("/");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  assert.match(text, /<!doctype html>/i);
+  assert.match(text, /JERVIS/);
+  // The page must never carry a credential.
+  assert.equal(/bearer\s+[A-Za-z0-9._-]{10,}/i.test(text.replace(/Bearer " \+ t/g, "")), false);
+});
+
+test("GET /api returns the original JSON landing payload", async () => {
+  const { res, body } = await call("/api");
   assert.equal(res.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.status, "online");

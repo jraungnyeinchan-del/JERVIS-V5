@@ -1,7 +1,8 @@
 import { createRouter } from "./http/router.js";
 import { fail } from "./http/response.js";
 import { getConfig, getCapabilities } from "./config/app.js";
-import { rootHandler, healthHandler } from "./routes/system.js";
+import { rootHandler, healthHandler, pageHandler } from "./routes/system.js";
+import { chatHandler } from "./routes/chat.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -29,7 +30,10 @@ let startedAt = null;
 function buildRouter() {
   const router = createRouter();
 
-  router.get("/", rootHandler);
+  // The page is the primary surface for the owner's phone. The JSON landing
+  // payload moved to /api (same shape as before, so nothing is lost).
+  router.get("/", pageHandler);
+  router.get("/api", rootHandler);
   router.get("/api/health", healthHandler);
 
   // Stage 6 — AI provider integration layer
@@ -40,6 +44,9 @@ function buildRouter() {
   router.post("/api/ai/summarize", summarizeHandler);
   router.get("/api/ai/providers", providersHandler);
   router.get("/api/ai/usage", usageHandler);
+
+  // Stage 6.5 — the streaming endpoint the phone UI calls.
+  router.post("/api/chat", chatHandler);
 
   return router;
 }
