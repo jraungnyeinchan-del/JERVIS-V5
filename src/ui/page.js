@@ -37,6 +37,12 @@ const STYLES = `
   --warn:#ffb020; --err:#ff5f6d; --user:#1d2b3d;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* Author styles beat the UA sheet, so any element given a display value stayed
+   visible even with the hidden attribute set. .preview is display:flex, so the
+   empty preview box (border, broken image, delete button) sat on the page from
+   load until this rule existed. Measured with getComputedStyle before the fix:
+   preview.hidden=true, display=flex. */
+[hidden]{display:none !important}
 html,body{margin:0;height:100%}
 body{
   background:var(--bg); color:var(--fg);

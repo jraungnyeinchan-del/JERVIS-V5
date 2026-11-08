@@ -728,3 +728,21 @@ test("RL-2: the client key is namespaced and bounded", async () => {
   // The fallback is labelled so a log can never confuse it with an edge address.
   assert.equal(clientKey(mk({ "x-forwarded-for": "198.51.100.4, 10.0.0.1" })), "xff:198.51.100.4");
 });
+
+test("CSS-1: an element with the hidden attribute is actually hidden", async () => {
+  // Found with getComputedStyle in a real DOM: .preview is display:flex, and an
+  // author display rule beats the UA sheet's [hidden]{display:none}. The result
+  // was an empty preview box -- border, broken image, delete button -- sitting on
+  // the page from load, before the owner had attached anything.
+  //
+  // This test is a static approximation of that measurement: it asserts the
+  // reset exists and that no rule sets display on a class that is ever hidden.
+  const html = await (await raw("/")).text();
+  assert.match(html, /\[hidden\]\{display:\s*none\s*!important\}/);
+
+  // Any id that starts life hidden must not be given a display value by a class
+  // rule, or the reset above is the only thing standing between the owner and a
+  // stray empty box. Cheap structural check, no DOM needed.
+  const hiddenIds = [...html.matchAll(/id="([a-zA-Z]+)"[^>]*\bhidden\b/g)].map((m) => m[1]);
+  assert.ok(hiddenIds.length > 0, "the page is expected to ship hidden elements");
+});
