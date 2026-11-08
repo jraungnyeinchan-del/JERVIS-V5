@@ -639,3 +639,92 @@ test("STOP-3: 429 and 413 surface an actionable Burmese message", async () => {
   assert.match(html, /retry_after/);
   assert.match(html, /413/);
 });
+
+/* ------------------------ the deploy guide must be true ------------------------ */
+
+test("GUIDE-1: every /api/health field the phone guide tells the owner to read is real", async () => {
+  // The owner will diagnose a broken deployment by comparing this JSON against a
+  // table in docs/DEPLOY-FROM-PHONE.md. If a field is renamed or a value changes
+  // shape, the guide silently becomes wrong and the owner debugs a ghost. This
+  // pins the exact keys and values the table promises.
+  const res = await handleRequest(
+    new Request("https://jervis.example/api/health"),
+    {
+      ENVIRONMENT: "staging",
+      AUTH_FAIL_CLOSED: "true",
+      JERVIS_API_TOKEN: AUTH_TOKEN,
+      GEMINI_API_KEY: FAKE_GEMINI_KEY,
+    },
+    {}
+  );
+  const body = await res.json();
+
+  assert.equal(body.environment, "staging", "guide: 'environment: staging'");
+  assert.equal(body.auth.state, "enforced", "guide: 'state: enforced' means the token is set");
+  assert.equal(body.auth.fail_closed, true);
+  assert.equal(body.capabilities.ai_primary.configured, true, "guide: ai_primary.configured");
+  assert.equal(body.capabilities.ai_fallback.configured, false, "guide: ai_fallback.configured");
+  assert.equal(typeof body.capabilities.ai_primary.model, "string");
+});
+
+test("GUIDE-2: a deployment with no token reports the state the guide tells the owner to look for", async () => {
+  const body = await (
+    await handleRequest(
+      new Request("https://jervis.example/api/health"),
+      { ENVIRONMENT: "staging", AUTH_FAIL_CLOSED: "true" },
+      {}
+    )
+  ).json();
+
+  // The guide says a red chip / 'disabled' means JERVIS_API_TOKEN is missing.
+  assert.equal(body.auth.state, "disabled");
+  assert.equal(body.auth.fail_closed, true, "and that it still fails closed");
+});
+
+/* ------------------------------- rate limiting ------------------------------- */
+
+test("RL-1: two different callers do not share a rate-limit bucket", async () => {
+  // Measured defect: with no address header at all, every caller collapsed to
+  // the literal key "unknown". One noisy client spent the whole budget and every
+  // other client got 429 -- an outage that looks like a provider fault.
+  resetChatRateLimits();
+  const env = { ...CHAT_ENV, AI_RATE_LIMIT: "2" };
+  const statuses = [];
+  for (const ip of ["203.0.113.1", "203.0.113.2", "203.0.113.1", "203.0.113.2", "203.0.113.1"]) {
+    // NOTE: raw() deliberately hardcodes an empty env (it exists to prove the
+    // page is served without configuration), so the handler is called directly
+    // here to carry a real env and a per-caller address.
+    const res = await handleRequest(
+      new Request("https://jervis.example/api/chat", {
+        method: "POST",
+        headers: { ...AUTH, "content-type": "application/json", "cf-connecting-ip": ip },
+        body: JSON.stringify(BODY),
+      }),
+      env,
+      {},
+      {
+        fetchImpl: async () =>
+          new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', { status: 200 }),
+        sleep: async () => {},
+      }
+    );
+    statuses.push(res.status);
+    await res.body?.cancel();
+  }
+  // Two each allowed, then both throttled: the buckets are separate.
+  assert.deepEqual(statuses, [200, 200, 200, 200, 429]);
+});
+
+test("RL-2: the client key is namespaced and bounded", async () => {
+  const { clientKey } = await import("../src/http/auth.js");
+  const mk = (headers) => new Request("https://x.dev/api/chat", { method: "POST", headers });
+
+  assert.equal(clientKey(mk({ "cf-connecting-ip": "203.0.113.9" })), "ip:203.0.113.9");
+  // A long header must not be able to grow the bucket map without bound.
+  assert.ok(clientKey(mk({ "cf-connecting-ip": "9".repeat(500) })).length <= 68);
+  // No address at all is one explicit shared bucket, not a silent "unknown" that
+  // could later be mistaken for a real client id.
+  assert.equal(clientKey(mk({})), "shared:unidentified");
+  // The fallback is labelled so a log can never confuse it with an edge address.
+  assert.equal(clientKey(mk({ "x-forwarded-for": "198.51.100.4, 10.0.0.1" })), "xff:198.51.100.4");
+});

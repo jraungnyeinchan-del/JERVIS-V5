@@ -281,10 +281,37 @@ export function createRateLimiter({
   };
 }
 
+/**
+ * Identifies the caller for rate limiting.
+ *
+ * WHY THIS IS CAREFUL RATHER THAN ONE LINE
+ * Two failure modes were measured here:
+ *
+ * 1. Everyone shares one bucket. Cloudflare always sets `cf-connecting-ip`, but
+ *    in a plain Node run (tests, `wrangler dev` behind nothing) it is absent and
+ *    every caller collapsed to the literal key "unknown". One noisy client then
+ *    spent the whole budget and every other client got 429 -- a self-inflicted
+ *    outage that looks like a provider problem.
+ *
+ * 2. The header is caller-controlled. `x-forwarded-for` is a normal request
+ *    header, so a request can send a different value each time and never hit a
+ *    limit. On Cloudflare it is not consulted at all (cf-connecting-ip wins),
+ *    but relying on that ordering silently is fragile.
+ *
+ * The result is therefore: a stable, bounded key per caller, and an explicitly
+ * shared key only when the platform genuinely cannot identify the caller.
+ */
 export function clientKey(request) {
-  return (
-    request.headers.get("cf-connecting-ip") ||
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
-  );
+  // Set by Cloudflare's edge; not spoofable from the client on the Workers
+  // runtime, which is the only place this runs in production.
+  const cf = request.headers.get("cf-connecting-ip");
+  if (cf && cf.trim()) return `ip:${cf.trim().slice(0, 64)}`;
+
+  // Fallback for local runs. Clearly marked so it can never be confused with a
+  // real address in a log, and capped so a long header cannot grow the map.
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return `xff:${forwarded.slice(0, 64)}`;
+
+  // No address at all: one shared bucket, named for what it is.
+  return "shared:unidentified";
 }

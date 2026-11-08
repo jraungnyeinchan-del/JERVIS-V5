@@ -99,7 +99,7 @@ https://jervis-v5-staging.<သင့်-subdomain>.workers.dev/api/health
 ```
 ( `<သင့်-subdomain>` ကို Cloudflare က ပြသပေးမည် — ဥပမာ `jervis-v5-staging.abc123.workers.dev` )
 
-**ဤအရာတွေ ရှိရမည်:**
+**ဤအရာတွေ ရှိရမည်** (ကွက်လွတ်များကို လျစ်လျူရှုပါ):
 
 ```json
 {
@@ -107,14 +107,18 @@ https://jervis-v5-staging.<သင့်-subdomain>.workers.dev/api/health
   "environment": "staging",
   "auth": { "state": "enforced", "fail_closed": true },
   "capabilities": {
-    "ai_primary": { "configured": true },
-    "ai_fallback": { "configured": true }
+    "ai_primary":  { "model": "gemini-3.8-flash",        "configured": true },
+    "ai_fallback": { "model": "llama-3.3-70b-versatile", "configured": true }
   }
 }
 ```
 
+> ၎င်း JSON ကို `wrangler.jsonc` ထဲက တန်ဖိုးများမှ အလိုအလျောက် ထုတ်ပေးသည်။ သင် ဘာမှ ရိုက်ထည့်ရန် မလိုပါ။
+> ဤစာမျက်နှာကို ကျွန်ုပ်တို့ **test ဖြင့် ချည်နှောင်ထားသည်** (`GUIDE-1`၊ `GUIDE-2`) — code ပြောင်းလျှင် test ကျမည်။
+
 | ရလဒ် | အဓိပ္ပာယ် |
 |---|---|
+| `"environment": "staging"` | ✅ မှန်သော Worker (မဟုတ်လျှင် အောက်တွင် ကြည့်ပါ) |
 | `"state": "enforced"` | ✅ token ရပြီ |
 | `"state": "disabled"` | ❌ token မထည့်ရသေး |
 | `"configured": true` | ✅ key ရပြီ |
