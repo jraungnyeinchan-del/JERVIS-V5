@@ -171,7 +171,8 @@ export function htmlPage() {
 
 <section class="setup" id="setup" hidden>
   <div><b>API token လိုအပ်ပါသည်</b></div>
-  <div class="hint">
+  <button class="ghost" id="selftest" style="margin-top:8px">AI စမ်းသပ်စစ်ဆေး</button>
+<div class="hint">
     Cloudflare Dashboard → Workers &amp; Pages → သင့် Worker → Settings →
     Variables and Secrets မှ <code>JERVIS_API_TOKEN</code> တန်ဖိုးကို ထည့်ပါ။
     ဤဖုန်းထဲတွင်သာ သိမ်းထားမည်။
@@ -732,6 +733,50 @@ export function htmlPage() {
 
   if (!token()) setupEl.hidden = false;
   loadHistory();
+
+  /**
+   * "Does it actually work?" in one tap.
+   *
+   * /api/health can only report whether a key is PRESENT. A key that was pasted
+   * with a trailing space, or revoked an hour ago, looks perfectly healthy there
+   * and fails on the first real question -- which is the worst possible moment
+   * to find out. This calls the one endpoint that makes a real generation call
+   * and translates the result into a sentence the owner can act on.
+   */
+  document.getElementById("selftest").addEventListener("click", function () {
+    var t = token();
+    if (!t) {
+      setupEl.hidden = false;
+      note("token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
+      return;
+    }
+    var box = note("စစ်ဆေးနေသည်…");
+    fetch("/api/ai/selftest", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json().then(function (b) { return { status: r.status, b: b }; }); })
+      .then(function (x) {
+        var b = x.b || {};
+        if (b.verdict === "working") {
+          var a = (b.attempts || [])[0] || {};
+          setChip("AI အလုပ်လုပ်သည်", "on");
+          box.textContent = "AI အလုပ်လုပ်သည် · " + (a.provider || "?") + " · " +
+            (a.latency_ms || "?") + " ms";
+          return;
+        }
+        if (b.verdict === "no_provider_configured") {
+          setChip("AI key မရှိ", "err");
+          box.textContent = "AI key မထည့်ရသေးပါ။ Cloudflare → Settings → Variables and Secrets " +
+            "တွင် GEMINI_API_KEY ထည့်ပါ။";
+          return;
+        }
+        var first = (b.attempts || [])[0] || {};
+        setChip("AI မအလုပ်လုပ်", "err");
+        box.textContent = "AI မအလုပ်လုပ်ပါ · " + (first.code || b.verdict || "?") +
+          ". key မှန်/မမှန် Cloudflare တွင် ပြန်စစ်ပါ။";
+      })
+      .catch(function () {
+        box.textContent = "စစ်ဆေး၍ မရပါ · အင်တာနက် ပြန်စမ်းပါ။";
+      });
+  });
 
   document.getElementById("newchat").addEventListener("click", function () {
     if (busy) return;

@@ -876,3 +876,72 @@ test("DEPLOY-2: the workflow verifies, and refuses to deploy without keys", asyn
   // Production must never be reachable from a push.
   assert.match(wf, /type: choice/);
 });
+
+/* --------------------------------- self-test --------------------------------- */
+
+test("SELFTEST-1: a working key reports working, with latency and a sample", async () => {
+  const { res, body } = await callWorker("/api/ai/selftest", {
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.verdict, "working");
+  assert.equal(body.attempts[0].provider, "gemini");
+  assert.equal(typeof body.attempts[0].latency_ms, "number");
+});
+
+test("SELFTEST-2: a rejected key says so without leaking it", async () => {
+  // The most likely morning-after failure: a key pasted with a trailing space,
+  // or revoked. The owner needs a verdict they can act on, and the response goes
+  // to a phone screen, so it must not carry key material.
+  const { res, body, text } = await callWorker("/api/ai/selftest", {
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: { message: "API key not valid" } }), { status: 400 }),
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(res.status, 503);
+  assert.equal(body.verdict, "provider_failed");
+  assert.equal(body.ok, false);
+  assert.equal(text.includes("AIzaFAKE"), false, "the key must never appear in the response");
+});
+
+test("SELFTEST-3: with no key configured it says that, not a provider error", async () => {
+  const { res, body } = await callWorker("/api/ai/selftest", {
+    env: { ENVIRONMENT: "staging", AUTH_FAIL_CLOSED: "true", JERVIS_API_TOKEN: AUTH_TOKEN },
+    headers: AUTH,
+  });
+  assert.equal(res.status, 503);
+  assert.equal(body.verdict, "no_provider_configured");
+  assert.equal(body.attempts.every((a) => a.reason === "not_configured"), true);
+});
+
+test("SELFTEST-4: the self-test is not a public endpoint", async () => {
+  // It spends a provider call, so it must be behind the same auth as everything
+  // else. An unauthenticated caller must not be able to use it as a free probe.
+  const { res } = await callWorker("/api/ai/selftest", { env: CHAT_ENV });
+  assert.equal(res.status, 401);
+});
+
+test("SELFTEST-5: the phone page has a one-tap AI check", async () => {
+  // /api/health can only report whether a key is present. A key pasted with a
+  // trailing space looks healthy there and fails on the first real question,
+  // which is the worst moment to discover it. The page needs a button that
+  // makes a real call and says yes or no in Burmese.
+  const html = await (await raw("/")).text();
+  assert.match(html, /id="selftest"/);
+  assert.match(html, /\/api\/ai\/selftest/);
+  assert.match(html, /AI အလုပ်လုပ်သည်/);
+  assert.match(html, /AI မအလုပ်လုပ်/);
+  assert.match(html, /no_provider_configured/);
+
+  // It must send the bearer token, and must not fall back to an unauthenticated
+  // probe if the token is missing.
+  assert.match(html, /authorization: "Bearer " \+ t/);
+});

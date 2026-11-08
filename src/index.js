@@ -12,6 +12,7 @@ import {
   summarizeHandler,
   providersHandler,
   usageHandler,
+  selftestHandler,
 } from "./routes/ai.js";
 
 /**
@@ -44,6 +45,7 @@ function buildRouter() {
   router.post("/api/ai/summarize", summarizeHandler);
   router.get("/api/ai/providers", providersHandler);
   router.get("/api/ai/usage", usageHandler);
+  router.get("/api/ai/selftest", selftestHandler);
 
   // Stage 6.5 — the streaming endpoint the phone UI calls.
   router.post("/api/chat", chatHandler);

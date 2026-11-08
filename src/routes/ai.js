@@ -218,6 +218,80 @@ export function providersHandler(request, { env }) {
   return json({ ok: true, providers: router.describe() });
 }
 
+/**
+ * GET /api/ai/selftest
+ *
+ * Answers the only question that matters after a deploy: does the key actually
+ * work? `/api/health` can only say whether a key is *present*, and
+ * `/api/ai/providers` reports configuration without spending a token. Neither
+ * can tell a key that was pasted with a trailing space from one that was
+ * revoked, and the owner - on a phone, in Burmese, at 6am - cannot read a
+ * provider's JSON error to find out.
+ *
+ * So this makes ONE real generation call of a fixed, trivial prompt and reports
+ * what happened. It is authenticated and rate limited like every other AI route,
+ * costs a handful of tokens, and is never called automatically.
+ */
+export async function selftestHandler(request, ctx) {
+  const { env, options = {} } = ctx;
+  const blocked = guard(request, env);
+  if (blocked) return blocked;
+
+  const { router } = createAi(env, options);
+  const startedAt = Date.now();
+
+  const attempts = [];
+  for (const provider of router.describe()) {
+    if (!provider.configured) {
+      attempts.push({ provider: provider.provider, ok: false, reason: "not_configured" });
+      continue;
+    }
+    const t0 = Date.now();
+    try {
+      const result = await router.generate(
+        normalizeRequest({
+          messages: [{ role: "user", content: "Reply with the single word: ok" }],
+          maxTokens: 16,
+          temperature: 0,
+        }),
+        { signal: options.signal }
+      );
+      attempts.push({
+        provider: result.provider,
+        model: result.model,
+        ok: true,
+        latency_ms: Date.now() - t0,
+        // Truncated and redacted: this string reaches a phone screen and must
+        // never be able to carry key material.
+        sample: redactForClient(String(result.text || "").slice(0, 40), env),
+      });
+      break; // one working provider is a pass
+    } catch (error) {
+      const aiError = isAiError(error)
+        ? error
+        : new AiError(AiErrorCode.UPSTREAM, "AI request failed", { cause: error });
+      attempts.push({
+        provider: provider.provider,
+        ok: false,
+        code: aiError.code,
+        message: redactForClient(aiError.message, env),
+      });
+    }
+  }
+
+  const good = attempts.find((a) => a.ok);
+  return json({
+    ok: Boolean(good),
+    verdict: good
+      ? "working"
+      : attempts.every((a) => a.reason === "not_configured")
+        ? "no_provider_configured"
+        : "provider_failed",
+    total_ms: Date.now() - startedAt,
+    attempts,
+  }, { status: good ? 200 : 503 });
+}
+
 /** GET /api/ai/usage */
 export function usageHandler(request, { env, options = {} }) {
   const blocked = guard(request, env);
