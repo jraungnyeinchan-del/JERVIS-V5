@@ -82,8 +82,28 @@ main{
   margin:-6px 0 0 6px; letter-spacing:.2px;
 }
 .composer{
-  display:flex; gap:8px; padding:10px 12px 14px;
+  display:flex; gap:8px; padding:10px 12px 14px; align-items:flex-end;
   border-top:1px solid var(--line); background:var(--panel);
+}
+.attach{
+  min-width:46px; width:46px; height:46px; padding:0; border-radius:13px;
+  background:var(--panel-2); color:var(--dim); border:1px solid var(--line);
+  font-size:19px; line-height:1; display:grid; place-items:center;
+}
+.attach.on{color:var(--accent); border-color:var(--accent)}
+.preview{
+  display:flex; gap:8px; padding:0 12px 8px; background:var(--panel);
+}
+.preview img{
+  width:58px; height:58px; object-fit:cover; border-radius:10px;
+  border:1px solid var(--line);
+}
+.preview .rm{
+  align-self:center; background:transparent; border:0; color:var(--err);
+  font-size:12.5px; padding:4px 6px; min-width:0;
+}
+.msg img.photo{
+  display:block; max-width:100%; border-radius:10px; margin-top:6px;
 }
 textarea{
   flex:1; resize:none; min-height:46px; max-height:140px;
@@ -152,7 +172,14 @@ export function htmlPage() {
   </div>
 </section>
 
+<div class="preview" id="preview" hidden>
+  <img id="previewImg" alt="">
+  <button class="rm" id="removeImg">ဖျက်မည်</button>
+</div>
+
 <div class="composer">
+  <button class="attach" id="attach" aria-label="ပုံ ထည့်">＋</button>
+  <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
   <button id="send">ပို့</button>
 </div>
@@ -267,7 +294,7 @@ export function htmlPage() {
   function send() {
     if (busy) return;
     var text = input.value.trim();
-    if (!text) return;
+    if (!text && !pendingImage) return;
 
     var t = token();
     if (!t) {
@@ -281,8 +308,26 @@ export function htmlPage() {
     input.value = "";
     input.style.height = "auto";
 
-    bubble(text, "user");
-    history.push({ role: "user", content: text });
+    var shot = pendingImage;
+    var userEl = bubble(text, "user");
+    if (shot) {
+      // Shown from the local data URL only; nothing is fetched from a remote host.
+      var thumb = document.createElement("img");
+      thumb.className = "photo";
+      thumb.alt = "attached image";
+      thumb.src = shot;
+      userEl.appendChild(thumb);
+    }
+
+    // The contract accepts a string or a part array. Images go to Gemini, and
+    // the router now refuses to send them to a text-only provider.
+    var userContent = shot
+      ? [{ type: "text", text: text || "ဒီပုံကို ရှင်းပြပါ" },
+         { type: "image", mimeType: "image/jpeg", data: shot.split(",")[1] }]
+      : text;
+
+    history.push({ role: "user", content: userContent });
+    clearImage();
 
     var replyEl = bubble("", "bot");
     var replyText = "";
@@ -359,6 +404,84 @@ export function htmlPage() {
         sendBtn.disabled = false;
       });
   }
+
+  /* ------------------------------ images ------------------------------ */
+  // One image at a time, downscaled on the device before upload. Sending a raw
+  // 4 MB camera photo would blow past the Worker's 750 kB body limit; a phone
+  // photo re-encoded to ~1280px stays well inside it and still reads fine.
+  var pendingImage = null;
+  var fileEl = document.getElementById("file");
+  var attachBtn = document.getElementById("attach");
+  var previewEl = document.getElementById("preview");
+  var previewImg = document.getElementById("previewImg");
+
+  var MAX_EDGE = 1280;
+  // The Worker rejects bodies over 750,000 bytes. A data URL of N chars carries
+  // roughly N chars of base64, which is what actually goes over the wire, so the
+  // budget must leave room for the JSON wrapper and the text. 600 kB of data URL
+  // lands comfortably under it; anything larger would 413 on the server.
+  var MAX_BYTES = 600 * 1024;
+
+  function clearImage() {
+    pendingImage = null;
+    previewEl.hidden = true;
+    previewImg.removeAttribute("src");
+    attachBtn.classList.remove("on");
+    fileEl.value = "";
+  }
+
+  function downscale(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var scale = Math.min(1, MAX_EDGE / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement("canvas");
+        canvas.width = cw; canvas.height = ch;
+        canvas.getContext("2d").drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+
+        // Step quality down until the payload fits.
+        var q = 0.85;
+        var out = canvas.toDataURL("image/jpeg", q);
+        while (out.length > MAX_BYTES && q > 0.35) {
+          q -= 0.15;
+          out = canvas.toDataURL("image/jpeg", q);
+        }
+        if (out.length > MAX_BYTES) {
+          var half = document.createElement("canvas");
+          half.width = Math.max(1, cw >> 1);
+          half.height = Math.max(1, ch >> 1);
+          half.getContext("2d").drawImage(canvas, 0, 0, half.width, half.height);
+          out = half.toDataURL("image/jpeg", 0.6);
+        }
+        resolve(out);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("image decode failed")); };
+      img.src = url;
+    });
+  }
+
+  attachBtn.addEventListener("click", function () { fileEl.click(); });
+
+  fileEl.addEventListener("change", function () {
+    var f = fileEl.files && fileEl.files[0];
+    if (!f) return;
+    downscale(f)
+      .then(function (dataUrl) {
+        pendingImage = dataUrl;
+        previewImg.src = dataUrl;
+        previewEl.hidden = false;
+        attachBtn.classList.add("on");
+        scrollDown();
+      })
+      .catch(function () { note("ပုံ ဖတ်၍ မရပါ။ အခြားပုံ စမ်းပါ။"); });
+  });
+
+  document.getElementById("removeImg").addEventListener("click", clearImage);
 
   sendBtn.addEventListener("click", send);
 
