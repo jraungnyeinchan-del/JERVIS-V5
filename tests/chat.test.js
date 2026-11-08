@@ -945,3 +945,48 @@ test("SELFTEST-5: the phone page has a one-tap AI check", async () => {
   // probe if the token is missing.
   assert.match(html, /authorization: "Bearer " \+ t/);
 });
+
+/* ------------------------------ installable web app ------------------------------ */
+
+test("APP-1: the page is installable, and its manifest is served", async () => {
+  // The owner will add this to an Android home screen on day one. Without a
+  // manifest the icon is a generic globe, the status bar is white on a dark page,
+  // and there is no app-like window. It also makes the page a real deliverable
+  // rather than a URL to remember.
+  const page = await (await raw("/")).text();
+  assert.match(page, /rel="manifest"/);
+  assert.match(page, /name="theme-color"/);
+  assert.match(page, /mobile-web-app-capable/);
+
+  const res = await raw("/manifest.webmanifest");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /manifest\+json/);
+  const manifest = JSON.parse(await res.text());
+  assert.equal(manifest.start_url, "/");
+  assert.equal(manifest.display, "standalone");
+  assert.ok(manifest.icons.length >= 1);
+  assert.equal(manifest.icons[0].src, "/icon.svg");
+});
+
+test("APP-2: the icon route is real, small, and cannot run script", async () => {
+  const res = await raw("/icon.svg");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /image\/svg\+xml/);
+  // An SVG on our own origin can execute script when opened directly.
+  assert.match(res.headers.get("content-security-policy") || "", /default-src 'none'/);
+
+  const svg = await res.text();
+  assert.ok(svg.length > 100 && svg.length < 2000, "an icon should be text, not a blob");
+  assert.match(svg, /<svg/);
+});
+
+test("APP-3: /index.html and the browser's automatic requests do not 404", async () => {
+  // A shared link ending in /index.html is normal, and every browser asks for
+  // /favicon.ico unprompted. A JSON 404 for either looks broken on a phone.
+  for (const path of ["/index.html", "/favicon.ico", "/apple-touch-icon.png"]) {
+    const res = await raw(path);
+    assert.equal(res.status, 200, `${path} must not 404`);
+  }
+  const index = await raw("/index.html");
+  assert.match(index.headers.get("content-type"), /text\/html/);
+});

@@ -1,7 +1,13 @@
 import { createRouter } from "./http/router.js";
 import { fail } from "./http/response.js";
 import { getConfig, getCapabilities } from "./config/app.js";
-import { rootHandler, healthHandler, pageHandler } from "./routes/system.js";
+import {
+  rootHandler,
+  healthHandler,
+  pageHandler,
+  manifestHandler,
+  iconHandler,
+} from "./routes/system.js";
 import { chatHandler } from "./routes/chat.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
@@ -34,6 +40,15 @@ function buildRouter() {
   // The page is the primary surface for the owner's phone. The JSON landing
   // payload moved to /api (same shape as before, so nothing is lost).
   router.get("/", pageHandler);
+  // A shared link ending in /index.html is a normal thing for a person to type
+  // or for an old bookmark to contain; serving the page is friendlier than JSON.
+  router.get("/index.html", pageHandler);
+  router.get("/manifest.webmanifest", manifestHandler);
+  router.get("/icon.svg", iconHandler);
+  // Browsers ask for these unprompted. Answering with a redirect to the SVG
+  // keeps the console quiet without inventing a binary.
+  router.get("/favicon.ico", iconHandler);
+  router.get("/apple-touch-icon.png", iconHandler);
   router.get("/api", rootHandler);
   router.get("/api/health", healthHandler);
 

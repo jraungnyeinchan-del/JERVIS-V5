@@ -1,6 +1,6 @@
 import { ok } from "../http/response.js";
 import { authStatus } from "../http/auth.js";
-import { htmlPage } from "../ui/page.js";
+import { htmlPage, webManifest, appIcon } from "../ui/page.js";
 
 /**
  * GET /
@@ -73,5 +73,38 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
     capabilities,
     auth: authStatus(env),
     routes,
+  });
+}
+
+/**
+ * GET /manifest.webmanifest
+ * Lets the owner install the page to an Android home screen as a standalone
+ * app instead of a bookmark with a generic globe icon.
+ */
+export function manifestHandler() {
+  return new Response(JSON.stringify(webManifest()), {
+    status: 200,
+    headers: {
+      "content-type": "application/manifest+json; charset=utf-8",
+      // Short and revalidatable: a stale manifest would pin an old name or
+      // start_url on the home screen long after it changed.
+      "cache-control": "public, max-age=3600",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+/** GET /icon.svg */
+export function iconHandler() {
+  return new Response(appIcon(), {
+    status: 200,
+    headers: {
+      "content-type": "image/svg+xml; charset=utf-8",
+      "cache-control": "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+      // An SVG served from our own origin can run script if opened directly;
+      // this header stops it. The page never embeds untrusted SVG.
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+    },
   });
 }

@@ -145,6 +145,44 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
  * The page. Kept as a function so the caller controls status codes and headers,
  * and so the token can never be interpolated into the document.
  */
+/**
+ * Web app manifest. Served as JSON with the page, so the Worker stays one
+ * deployment with no static assets to keep in sync.
+ */
+export function webManifest() {
+  return {
+    name: "JERVIS V5",
+    short_name: "JERVIS",
+    description: "JERVIS V5 — ကိုယ်ပိုင် AI",
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    background_color: "#0b0f14",
+    theme_color: "#0b0f14",
+    lang: "my",
+    icons: [
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+    ],
+  };
+}
+
+/**
+ * App icon, inline as SVG.
+ *
+ * WHY SVG AND NOT PNG: a PNG would be a binary blob in the repository that
+ * nobody can edit and that has to be re-cut for every size. This is 300 bytes of
+ * text, renders crisply at every density, and Android accepts it for a home
+ * screen shortcut. It draws the same "J" as the header.
+ */
+export function appIcon() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+<rect width="192" height="192" rx="40" fill="#0b0f14"/>
+<rect x="24" y="24" width="144" height="144" rx="28" fill="#131a23" stroke="#243040" stroke-width="2"/>
+<text x="96" y="132" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif"
+ font-size="96" font-weight="700" fill="#4da3ff" text-anchor="middle">J</text>
+</svg>`;
+}
+
 export function htmlPage() {
   // NOTE: everything between the script tags is served as-is. It contains no
   // backticks so this outer template literal stays unambiguous.
@@ -156,6 +194,16 @@ export function htmlPage() {
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <title>JERVIS V5</title>
+<!-- Home-screen install. The owner will add this to an Android home screen on
+     day one; without a manifest and a theme colour the icon is a generic globe
+     and the status bar is white on a dark page. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0f14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
 <style>${STYLES}</style>
 </head>
 <body>
