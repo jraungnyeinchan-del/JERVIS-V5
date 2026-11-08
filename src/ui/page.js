@@ -309,6 +309,8 @@ export function htmlPage() {
     statusEl.className = "chip" + (cls ? " " + cls : "");
   }
 
+  var aiKeyNoticed = false;
+
   function checkHealth() {
     fetch("/api/health", { headers: { accept: "application/json" } })
       .then(function (r) { return r.json(); })
@@ -328,8 +330,16 @@ export function htmlPage() {
         var p = (h.capabilities && h.capabilities.ai_primary) || {};
         var f = (h.capabilities && h.capabilities.ai_fallback) || {};
         if (!p.configured && !f.configured) {
+          // NOT a token problem, so do not open the token box -- the owner would
+          // type a token that is already set and still be stuck. This one can
+          // only be fixed in Cloudflare, so say so once and leave the composer
+          // alone.
           setChip(env + " · AI key မရှိ", "err");
-          setupEl.hidden = false;
+          if (!aiKeyNoticed) {
+            aiKeyNoticed = true;
+            note("AI key မထည့်ရသေးပါ။ Cloudflare → Settings → Variables and Secrets " +
+                 "တွင် GEMINI_API_KEY ထည့်ပါ။");
+          }
         }
       })
       .catch(function () { setChip("ဆက်သွယ်၍ မရပါ", "err"); });

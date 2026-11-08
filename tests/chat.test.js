@@ -780,3 +780,23 @@ test("HIST-2: the page caps what it sends, matching the server's own limit", asy
   const imageBudget = Number(/MAX_BYTES\s*=\s*(\d+)\s*\*\s*1024/.exec(page)[1]) * 1024;
   assert.ok(imageBudget < serverLimit, "one photo must fit on its own");
 });
+
+test("CHIP-1: missing AI keys do not open the token box", async () => {
+  // Found by driving the page against a real Worker with no provider keys: the
+  // chip correctly said "AI key မရှိ" but the setup panel opened too, telling the
+  // owner to enter an API token that was already set. They would type it again,
+  // see nothing change, and conclude the app is broken. A provider key can only
+  // be fixed in Cloudflare, so the panel must stay shut.
+  const html = await (await raw("/")).text();
+  const health = html.slice(html.indexOf("function checkHealth"), html.indexOf("function parseFrames"));
+
+  assert.match(health, /AI key မရှိ/);
+  assert.equal(
+    /!p\.configured && !f\.configured[\s\S]{0,400}setupEl\.hidden = false/.test(health),
+    false,
+    "the token box must not open for a provider-key problem"
+  );
+  // It must say where the real fix is, once.
+  assert.match(health, /GEMINI_API_KEY/);
+  assert.match(health, /aiKeyNoticed/);
+});
