@@ -425,6 +425,7 @@ test("PAGE-8: the served page carries the photo-attach controls", async () => {
   assert.match(html, /function downscale\(/, "resizing must happen before upload");
   assert.match(html, /MAX_EDGE\s*=\s*1280/);
   assert.match(html, /MAX_BYTES\s*=\s*600\s*\*\s*1024/);
+  assert.match(html, /id="stop"/, "a long answer must be stoppable");
 
   // The 600 kB budget is not arbitrary: base64 inflates by ~4/3, and the Worker
   // rejects bodies over 750,000 bytes. Guard the relationship, not the number.
@@ -605,4 +606,36 @@ test("STREAM-4: sse-stream.js is the single implementation for both routes", asy
     );
     assert.match(src, /createSseResponse\(/);
   }
+});
+
+test("STOP-1: the page passes an AbortSignal to /api/chat", async () => {
+  // Stopping must reach the network, not just the screen. Aborting the fetch
+  // closes the connection, which the Worker observes and turns into a provider
+  // abort -- that is what makes "ရပ်" stop the spend. Without this the button
+  // would be decoration.
+  const html = await (await raw("/")).text();
+  assert.match(html, /new AbortController\(\)/);
+  assert.match(html, /signal:\s*inflight\.signal/);
+  assert.match(html, /inflight\.abort\(\)/);
+});
+
+test("STOP-2: pressing stop restores the composer without waiting for the network", async () => {
+  // Driving the real served script in a DOM found this: the button stayed
+  // disabled because the promise chain only re-enabled it after the reader
+  // settled, and a stalled connection never settles. The handler now bumps a
+  // generation counter and restores the composer synchronously.
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
+  const handler = src.slice(src.indexOf('stopBtn.addEventListener'));
+  assert.match(handler.slice(0, 900), /sendBtn\.disabled = false/);
+  assert.match(handler.slice(0, 900), /gen \+= 1/);
+});
+
+test("STOP-3: 429 and 413 surface an actionable Burmese message", async () => {
+  // These are the owner's own limits, not faults. A bare "HTTP 429" is a number
+  // nobody can act on, on a phone, in Burmese.
+  const html = await (await raw("/")).text();
+  assert.match(html, /res\.status === 429 \|\| res\.status === 413/);
+  assert.match(html, /retry_after/);
+  assert.match(html, /413/);
 });

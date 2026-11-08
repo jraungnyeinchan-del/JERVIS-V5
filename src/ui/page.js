@@ -91,6 +91,10 @@ main{
   font-size:19px; line-height:1; display:grid; place-items:center;
 }
 .attach.on{color:var(--accent); border-color:var(--accent)}
+button.stop{
+  background:var(--err); color:#fff; border:0; border-radius:10px;
+  padding:0 12px; font:inherit; font-weight:600;
+}
 .preview{
   display:flex; gap:8px; padding:0 12px 8px; background:var(--panel);
 }
@@ -182,6 +186,7 @@ export function htmlPage() {
   <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
   <button id="send">ပို့</button>
+  <button id="stop" class="stop" hidden>ရပ်</button>
 </div>
 
 <script>
@@ -192,6 +197,16 @@ export function htmlPage() {
   var log = document.getElementById("log");
   var input = document.getElementById("input");
   var sendBtn = document.getElementById("send");
+  var stopBtn = document.getElementById("stop");
+  // Holds the AbortController for the answer currently being received, so the
+  // owner can stop it and so a finished request never leaves a live controller.
+  var inflight = null;
+  // Generation counter for the answer currently being received. Pressing stop
+  // bumps it, so frames still in the pipeline from the abandoned request cannot
+  // write into a new bubble, and the abandoned promise chain cannot re-enable
+  // the composer a second time.
+  var gen = 0;
+  var activeReply = null;
   var statusEl = document.getElementById("status");
   var setupEl = document.getElementById("setup");
   var tokenEl = document.getElementById("token");
@@ -304,7 +319,11 @@ export function htmlPage() {
     }
 
     busy = true;
+    gen += 1;
+    var myGen = gen;
     sendBtn.disabled = true;
+    sendBtn.hidden = true;
+    stopBtn.hidden = false;
     input.value = "";
     input.style.height = "auto";
 
@@ -332,7 +351,14 @@ export function htmlPage() {
     var replyEl = bubble("", "bot");
     var replyText = "";
     var metaEl = null;
+    activeReply = {
+      gen: myGen,
+      el: replyEl,
+      length: function () { return replyText.length; }
+    };
     scrollDown();
+
+    inflight = new AbortController();
 
     fetch("/api/chat", {
       method: "POST",
@@ -340,9 +366,14 @@ export function htmlPage() {
         "content-type": "application/json",
         authorization: "Bearer " + t
       },
-      body: JSON.stringify({ messages: history.slice(-12) })
+      body: JSON.stringify({ messages: history.slice(-12) }),
+      // Aborting this closes the connection, which the Worker observes as a
+      // disconnect and uses to abort the provider request. Stopping therefore
+      // stops the spend, not just the display.
+      signal: inflight.signal
     })
       .then(function (res) {
+        if (myGen !== gen) throw new Error("answered");
         if (res.status === 401 || res.status === 503) {
           return res.json().then(function (b) {
             replyEl.remove();
@@ -353,6 +384,21 @@ export function htmlPage() {
               note("AI ပိတ်ထားသည် (503 · " + (b.code || "?") + ")\\n" +
                    "JERVIS_API_TOKEN နှင့် provider key ကို Cloudflare တွင် ထည့်ပါ။");
               setupEl.hidden = false;
+            }
+            scrollDown();
+            throw new Error("answered");
+          });
+        }
+        if (res.status === 429 || res.status === 413) {
+          // Both are the owner's own limits, not a fault. Say which, and what to
+          // do, otherwise the chip just shows a number the owner cannot act on.
+          return res.json().then(function (b) {
+            replyEl.remove();
+            if (res.status === 429) {
+              var wait = (b && b.details && b.details.retry_after) || 60;
+              note("မြန်လွန်းသည် (429) · " + wait + " စက္ကန့် စောင့်ပြီး ပြန်စမ်းပါ။");
+            } else {
+              note("ပို့လိုက်သည့် အရာ ကြီးလွန်းသည် (413) · ပိုသေးသော ပုံ သို့မဟုတ် စာတို ပို့ပါ။");
             }
             scrollDown();
             throw new Error("answered");
@@ -371,6 +417,7 @@ export function htmlPage() {
             if (r.done) return;
             buffer += decoder.decode(r.value, { stream: true });
             buffer = parseFrames(buffer, function (event, data) {
+              if (myGen !== gen) return;
               if (event === "delta") {
                 replyText += data.text || "";
                 replyEl.textContent = replyText;
@@ -395,12 +442,27 @@ export function htmlPage() {
       })
       .catch(function (err) {
         if (err && err.message === "answered") return;
+        var stopped = err && (err.name === "AbortError" || (inflight && inflight.signal.aborted));
+        if (stopped) {
+          // Keep whatever arrived: a half answer is often still useful.
+          if (replyEl.isConnected && !replyText) replyEl.remove();
+          else if (replyText) meta("ရပ်လိုက်သည် · " + replyText.length + " စာလုံး");
+          scrollDown();
+          return;
+        }
         if (replyEl.isConnected && !replyText) replyEl.remove();
         note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + (err && err.message ? err.message : "unknown"));
         scrollDown();
       })
       .then(function () {
+        // A stopped request already restored the composer and bumped the
+        // generation; re-running this would fight with the next request.
+        if (myGen !== gen) return;
         busy = false;
+        inflight = null;
+        activeReply = null;
+        stopBtn.hidden = true;
+        sendBtn.hidden = false;
         sendBtn.disabled = false;
       });
   }
@@ -484,6 +546,33 @@ export function htmlPage() {
   document.getElementById("removeImg").addEventListener("click", clearImage);
 
   sendBtn.addEventListener("click", send);
+
+  stopBtn.addEventListener("click", function () {
+    // Restore the composer NOW rather than waiting for the network layer to
+    // notice. If the reader never settles (a stalled connection, a proxy that
+    // swallows the FIN), waiting would leave the send button disabled forever
+    // and the page would look frozen -- which is exactly how this was found.
+    gen += 1;
+    busy = false;
+    stopBtn.hidden = true;
+    sendBtn.hidden = false;
+    sendBtn.disabled = false;
+
+    if (activeReply) {
+      var kept = activeReply.length();
+      if (kept > 0) meta("ရပ်လိုက်သည် · " + kept + " စာလုံး");
+      else if (activeReply.el.isConnected) activeReply.el.remove();
+      activeReply = null;
+    }
+
+    // Aborting closes the connection, which the Worker treats as a disconnect
+    // and uses to abort the provider request: stopping stops the spend.
+    if (inflight) {
+      try { inflight.abort(); } catch (e) { /* already settled */ }
+      inflight = null;
+    }
+    scrollDown();
+  });
 
   input.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.shiftKey) {
