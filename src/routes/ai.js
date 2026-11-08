@@ -1,5 +1,6 @@
 import { json, fail } from "../http/response.js";
 import { readJsonBody } from "../http/body.js";
+import { createSseResponse } from "../http/sse-stream.js";
 import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiError, AiErrorCode, isAiError, redactSecrets } from "../ai/errors.js";
 import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
@@ -181,43 +182,30 @@ export async function streamHandler(request, ctx) {
   }
 
   const { router } = createAi(env, options);
-  const encoder = new TextEncoder();
 
-  const stream = new ReadableStream({
-    async start(controller) {
-      const send = (event, data) => {
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-      };
-
-      try {
-        for await (const chunk of router.stream(normalized, { signal: options.signal })) {
-          if (chunk.type === "delta") send("delta", { text: chunk.delta });
-          else if (chunk.type === "meta") send("meta", chunk);
-          else if (chunk.type === "usage") send("usage", chunk);
-          else if (chunk.type === "done") send("done", chunk);
-          else if (chunk.type === "error")
-            send("error", { code: chunk.code, message: redactForClient(chunk.message, env) });
-        }
-      } catch (error) {
-        const aiError = isAiError(error)
-          ? error
-          : new AiError(AiErrorCode.UPSTREAM, "AI stream failed", { cause: error });
-        // Same redaction as errorResponse: the stream is already committed to a
-        // 200 status, so this string is the only thing the client sees.
-        send("error", { code: aiError.code, message: redactForClient(aiError.message, env) });
-      } finally {
-        controller.close();
+  // Same lifetime guarantee as /api/chat: a disconnected client aborts the
+  // provider request instead of leaving it generating unbilled-into-the-void
+  // tokens. See src/http/sse-stream.js.
+  return createSseResponse({
+    request,
+    externalSignal: options.signal,
+    run: async (send, signal) => {
+      for await (const chunk of router.stream(normalized, { signal })) {
+        if (chunk.type === "delta") send("delta", { text: chunk.delta });
+        else if (chunk.type === "meta") send("meta", chunk);
+        else if (chunk.type === "usage") send("usage", chunk);
+        else if (chunk.type === "done") send("done", chunk);
+        else if (chunk.type === "error")
+          send("error", { code: chunk.code, message: redactForClient(chunk.message, env) });
       }
     },
-  });
-
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      connection: "keep-alive",
+    onError: (send, error) => {
+      const aiError = isAiError(error)
+        ? error
+        : new AiError(AiErrorCode.UPSTREAM, "AI stream failed", { cause: error });
+      // Same redaction as errorResponse: the stream is already committed to a
+      // 200 status, so this string is the only thing the client sees.
+      send("error", { code: aiError.code, message: redactForClient(aiError.message, env) });
     },
   });
 }

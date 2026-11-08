@@ -81,9 +81,10 @@ export function groqOk(text, { promptTokens = 9, outputTokens = 5 } = {}) {
  */
 export async function callWorker(
   path,
-  { method = "GET", body, env = {}, options = {}, headers = {} } = {}
+  { method = "GET", body, env = {}, options = {}, headers = {}, signal } = {}
 ) {
   const init = { method, headers: { ...headers } };
+  if (signal) init.signal = signal;
   if (body !== undefined) {
     init.body = typeof body === "string" ? body : JSON.stringify(body);
     init.headers["content-type"] = "application/json";

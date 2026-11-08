@@ -494,3 +494,115 @@ test("OPTIONS on an API route is still answered by the CORS preflight", async ()
   assert.equal(res.headers.get("access-control-max-age"), "600");
   assert.equal(await res.text(), "");
 });
+
+/* ------------------------- stream lifetime / spend leak ------------------------ */
+
+/**
+ * A provider stream that never finishes, plus a flag recording whether the
+ * provider side was ever cancelled. This is the shape that leaks money: the
+ * model keeps generating until it hits maxOutputTokens, and nobody reads a byte.
+ *
+ * NOTE: these tests cannot use callWorker(), which awaits res.text() — reading an
+ * endless stream to completion is the definition of a hang. They drive the
+ * handler directly so the body is consumed frame by frame.
+ */
+function endlessProviderStream() {
+  const state = { started: false, cancelled: false };
+  const body = new ReadableStream({
+    start(controller) {
+      state.started = true;
+      controller.enqueue(
+        new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"first"}]}}]}\n\n')
+      );
+      // Deliberately never closed and never enqueued again: only cancellation or
+      // completion can end it.
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  return { state, body };
+}
+
+async function openStream(path, { signal } = {}) {
+  const { state, body } = endlessProviderStream();
+  const init = {
+    method: "POST",
+    headers: { ...AUTH, "content-type": "application/json" },
+    body: JSON.stringify(BODY),
+  };
+  if (signal) init.signal = signal;
+
+  const res = await handleRequest(new Request(`https://jervis.example${path}`, init), CHAT_ENV, {}, {
+    fetchImpl: async () =>
+      new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }),
+    sleep: async () => {},
+  });
+  return { state, res };
+}
+
+for (const path of ["/api/chat", "/api/ai/stream"]) {
+  test(`STREAM-1 (${path}): a client disconnect aborts the provider request`, async () => {
+    // Measured defect before this guard existed: 400 ms after the client
+    // aborted, the provider stream had still not been cancelled. On a metered
+    // provider that is real money spent generating text into a dead socket.
+    const client = new AbortController();
+    const { state, res } = await openStream(path, { signal: client.signal });
+
+    const reader = res.body.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.equal(state.started, true, "the provider stream must have started");
+
+    // The owner closes the tab.
+    client.abort();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    assert.equal(state.cancelled, true, "the provider stream must be cancelled on disconnect");
+    await reader.cancel().catch(() => {});
+  });
+}
+
+test("STREAM-2: cancelling the response body also aborts the provider", async () => {
+  // The other direction: the runtime throws the body away without the request
+  // signal ever aborting. Both routes must still stop the spend.
+  const { state, res } = await openStream("/api/chat");
+  await res.body.cancel();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(state.cancelled, true);
+});
+
+test("STREAM-3: a completed stream still closes cleanly and sends no error frame", async () => {
+  // The cancellation plumbing must not corrupt the normal path.
+  resetChatRateLimits();
+  const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}\n\n';
+
+  const { text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => new Response(sse, { status: 200 }),
+      sleep: async () => {},
+    },
+  });
+
+  assert.match(text, /event: delta/);
+  assert.equal(/event: error/.test(text), false, "a clean stream must not emit an error frame");
+});
+
+test("STREAM-4: sse-stream.js is the single implementation for both routes", async () => {
+  // Two hand-written copies of this logic is how the leak appeared twice. Guard
+  // against a future third copy: neither route may build its own ReadableStream.
+  const { readFile } = await import("node:fs/promises");
+  for (const file of ["../src/routes/chat.js", "../src/routes/ai.js"]) {
+    const src = await readFile(new URL(file, import.meta.url), "utf8");
+    assert.equal(
+      /new ReadableStream\(/.test(src),
+      false,
+      `${file} must delegate streaming to createSseResponse, not hand-roll it`
+    );
+    assert.match(src, /createSseResponse\(/);
+  }
+});

@@ -1,4 +1,5 @@
 import { readJsonBody } from "../http/body.js";
+import { createSseResponse } from "../http/sse-stream.js";
 import { fail } from "../http/response.js";
 import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiError, AiErrorCode, isAiError } from "../ai/errors.js";
@@ -48,10 +49,6 @@ export function resetChatRateLimits() {
   limiterLimit = 0;
 }
 
-function sse(encoder, event, data) {
-  return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-}
-
 export async function chatHandler(request, ctx = {}) {
   const { env = {}, options = {} } = ctx;
 
@@ -84,47 +81,36 @@ export async function chatHandler(request, ctx = {}) {
   }
 
   const { router } = createAi(env, options);
-  const encoder = new TextEncoder();
 
-  const stream = new ReadableStream({
-    async start(controller) {
-      const send = (event, data) => controller.enqueue(sse(encoder, event, data));
-
-      try {
-        for await (const chunk of router.stream(normalized, { signal: options.signal })) {
-          if (chunk.type === "delta") send("delta", { text: chunk.delta });
-          else if (chunk.type === "meta") send("meta", chunk);
-          else if (chunk.type === "usage") send("usage", chunk);
-          else if (chunk.type === "done") send("done", chunk);
-          else if (chunk.type === "error") {
-            send("error", {
-              code: chunk.code,
-              message: redactForClient(chunk.message, env),
-            });
-          }
+  // The stream ends when the work ends OR when the client disconnects,
+  // whichever comes first -- see src/http/sse-stream.js for why the second half
+  // matters (it was missing, so a closed tab kept paying for tokens).
+  return createSseResponse({
+    request,
+    externalSignal: options.signal,
+    run: async (send, signal) => {
+      for await (const chunk of router.stream(normalized, { signal })) {
+        if (chunk.type === "delta") send("delta", { text: chunk.delta });
+        else if (chunk.type === "meta") send("meta", chunk);
+        else if (chunk.type === "usage") send("usage", chunk);
+        else if (chunk.type === "done") send("done", chunk);
+        else if (chunk.type === "error") {
+          send("error", {
+            code: chunk.code,
+            message: redactForClient(chunk.message, env),
+          });
         }
-      } catch (error) {
-        const aiError = isAiError(error)
-          ? error
-          : new AiError(AiErrorCode.UPSTREAM, "AI request failed", { cause: error });
-        // Headers are already sent (200), so the only way to report this is a frame.
-        send("error", {
-          code: aiError.code,
-          message: redactForClient(aiError.message, env),
-        });
-      } finally {
-        controller.close();
       }
     },
-  });
-
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      connection: "keep-alive",
+    onError: (send, error) => {
+      const aiError = isAiError(error)
+        ? error
+        : new AiError(AiErrorCode.UPSTREAM, "AI request failed", { cause: error });
+      // Headers are already sent (200), so the only way to report this is a frame.
+      send("error", {
+        code: aiError.code,
+        message: redactForClient(aiError.message, env),
+      });
     },
   });
 }
