@@ -294,3 +294,115 @@ test("PAGE-7: the emitted page has no unescaped newline inside a JS string", () 
   // being brittle about formatting.
   assert.equal(bad.length, 0, `suspicious unterminated call: ${bad[0]}`);
 });
+
+/* ================================================================== */
+/* IMAGE SAFETY — a text-only provider must never answer about a photo */
+/* ================================================================== */
+
+test("IMG-1: a request with an image is never routed to a text-only provider", async () => {
+  resetChatRateLimits();
+  // Groq is configured but declares vision:false. Gemini has no key, so it is
+  // ineligible as well. The correct outcome is a clear UNSUPPORTED error — NOT a
+  // text-only answer that silently ignored the picture.
+  let groqCalls = 0;
+  let geminiCalls = 0;
+
+  const { res, text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: {
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "ဒီပုံထဲမှာ ဘာရှိလဲ" },
+            { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUg==" },
+          ],
+        },
+      ],
+    },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false",
+      JERVIS_API_TOKEN: AUTH_TOKEN,
+      GROQ_API_KEY: FAKE_GROQ_KEY, // text-only
+    },
+    headers: AUTH,
+    options: {
+      fetchImpl: async (url) => {
+        if (String(url).includes("groq.com")) groqCalls += 1;
+        else geminiCalls += 1;
+        return geminiOk("wrong");
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(res.status, 200, "the stream has already started, so the error is a frame");
+  assert.equal(groqCalls, 0, "SECURITY: a text-only provider must not be asked about an image");
+  assert.equal(geminiCalls, 0, "Gemini has no key and must be skipped");
+  assert.match(text, /event: error/);
+  assert.match(text, /ai_unsupported|ai_not_configured/);
+});
+
+test("IMG-2: stream with an image prefers the vision-capable provider", async () => {
+  resetChatRateLimits();
+  const calls = [];
+  const upstreamSse =
+    'data: {"candidates":[{"content":{"parts":[{"text":"ပုံထဲမှာ ကြောင်"}]}}]}\n\n';
+
+  await callWorker("/api/chat", {
+    method: "POST",
+    body: {
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "ဒီပုံထဲမှာ ဘာရှိလဲ" },
+            { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUg==" },
+          ],
+        },
+      ],
+    },
+    env: CHAT_ENV,
+    headers: AUTH,
+    options: {
+      fetchImpl: async (url) => {
+        calls.push(String(url));
+        return new Response(upstreamSse, { status: 200 });
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.ok(calls.length > 0, "a provider should have been called");
+  assert.match(calls[0], /generativelanguage\.googleapis\.com/, "image must go to Gemini");
+  assert.equal(calls.some((u) => u.includes("groq.com")), false, "Groq must be skipped");
+});
+
+test("IMG-3: text-only requests still flow to Groq normally", async () => {
+  resetChatRateLimits();
+  const calls = [];
+  const groqSse =
+    'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n';
+
+  await callWorker("/api/chat", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env: {
+      ENVIRONMENT: "development",
+      AUTH_FAIL_CLOSED: "false",
+      JERVIS_API_TOKEN: AUTH_TOKEN,
+      GROQ_API_KEY: FAKE_GROQ_KEY, // only Groq configured, no images
+    },
+    headers: AUTH,
+    options: {
+      fetchImpl: async (url) => {
+        calls.push(String(url));
+        return new Response(groqSse, { status: 200 });
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(calls.some((u) => u.includes("groq.com")), true, "Groq must still serve text");
+});

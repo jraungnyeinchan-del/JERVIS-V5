@@ -24,13 +24,36 @@ import { hasImages } from "./contract.js";
  * a different verdict is a policy bypass dressed up as resilience.
  */
 
-/** Provider must expose the capability, be configured, and not throw internally. */
+/**
+ * Provider must expose the capability, be configured, and not throw internally.
+ *
+ * IMAGES ARE A HARD ELIGIBILITY CONSTRAINT FOR EVERY CAPABILITY, NOT JUST vision.
+ *
+ * A text-only provider builds its request with `messageToText()`, which keeps
+ * only `type === "text"` parts and DROPS images. So if a request containing an
+ * image were routed to such a provider for `generate`/`classify`/`summarize` or
+ * `stream`, the image would be silently discarded and the model would answer
+ * from the caption text alone — confidently, and wrongly.
+ *
+ * That is exactly the failure the Groq adapter header warns about ("a wrong
+ * answer is not a fallback"). Guarding only the `vision` capability left the
+ * same hole open on the streaming failover path, where an image sent to
+ * /api/chat could fall through to Groq and lose the picture without any error.
+ *
+ * Result: a request with images is only ever served by a provider that declares
+ * `vision: true`; otherwise the caller gets a clear UNSUPPORTED error instead of
+ * a plausible-looking wrong answer.
+ */
 function isEligible(provider, capability, request) {
   if (!provider || provider.configured === false) return false;
   const caps = provider.capabilities || {};
+  const requestHasImages = hasImages(request.messages);
+
+  if (requestHasImages && !caps.vision) return false;
+
   if (capability === "vision") {
     if (!caps.vision) return false;
-    if (!hasImages(request.messages)) return false;
+    if (!requestHasImages) return false;
     return true;
   }
   return caps[capability] !== false;
