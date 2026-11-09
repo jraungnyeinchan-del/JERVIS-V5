@@ -98,7 +98,35 @@ qcs4IiQlCIB19hLy3aOR2BsfA9cBwAbSTkGyEMzhA5a
 
 ## 📥 ၃ ခုကို GitHub ထဲ ထည့်ခြင်း
 
-**လမ်း:** GitHub → ဒီ repository → **Settings** → ဘယ်ဘက် **Secrets and variables** → **Actions** → **New repository secret**
+**လမ်း (တိုက်ရိုက်):** ဖုန်း browser တွင် ဒီ URL ကို ရိုက်ထည့်ပါ —
+
+```
+github.com/jraungnyeinchan-del/JERVIS-V5/settings/secrets/actions
+```
+
+ထို့နောက် ညာဘက် အပေါ်ထောင့် **New repository secret** (အစိမ်းရောင် button)။
+
+### 🔍 "Secret ဆိုတာ ရှာမတွေ့ဘူး" ဆိုလျှင်
+
+**အကြောင်းရင်း #1 — GitHub app (ဖုန်း app) ကို သုံးနေတာ**
+ဖုန်း GitHub app တွင် **Settings လုံးဝ မရှိပါ**။ Secrets ကို app မှာ ဘယ်တော့မှ
+မတွေ့နိုင်ပါ။ **Chrome / Firefox / Safari** ဖြင့် ဖွင့်ရမည်။
+
+**အကြောင်းရင်း #2 — Mobile layout က Settings tab ကို ဖျောက်ထားတာ**
+Browser တွင် repo ဖွင့်ပြီး အပေါ်က tab တန်း (Code · Issues · Pull requests · Actions · …)
+ကို ဘေးသို့ ဆွဲပါ။ **Settings** က အနောက်ဆုံးတွင် ရှိသည်။
+မတွေ့လျှင် Chrome menu (⋮) → **Desktop site** ကို အမှန်ခြစ်ပါ။
+
+**အကြောင်းရင်း #3 — Account မှားနေတာ**
+ညာဘက် အပေါ်ထောင့် profile ကို နှိပ်ပြီး **`jraungnyeinchan-del`** ဖြစ်မဖြစ် စစ်ပါ။
+အခြား account ဖြစ်နေလျှင် Settings ကို မြင်ရမည် မဟုတ်ပါ။
+
+**အကြောင်းရင်း #4 — Settings ထဲ ရောက်ပြီး ဘေးဘက်စာရင်း မတွေ့တာ**
+Mobile မှာ ဘေးဘက်စာရင်းက စာမျက်နှာ အပေါ်ပိုင်းတွင် ရှိသည်။
+**Secrets and variables** → နှိပ် → **Actions** ကို ရွေး။
+
+> ⚠️ **Settings ကို လုံးဝ မမြင်ရလျှင်** — ထို repo ရဲ့ admin မဟုတ်လို့ ဖြစ်နိုင်သည်။
+> ထိုအခါ Actions → Deploy → Run လုပ်ပြီး ရလာသော error ကို ပို့ပါ။
 
 | Name (အတိအကျ ရိုက်ပါ) | Value |
 |---|---|

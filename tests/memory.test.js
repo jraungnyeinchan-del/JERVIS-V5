@@ -220,3 +220,20 @@ test("MEM-13: the token recipe prints its own length, so the owner never counts 
   assert.match(doc, /START:\$t:END/, "the key must be delimited so the copy boundaries are visible");
   assert.match(doc, /မရေတွက်ရဘဲ|မရေတွက်ဘဲ/, "and the guide must say counting is unnecessary");
 });
+
+test("MEM-14: the guide says the GitHub app has no Settings screen", async () => {
+  // The owner searched for Secrets and could not find them. The repository is
+  // private and the phone app has no repository Settings at all, so the search
+  // could never have succeeded. Naming the dead end is the fix, plus a direct
+  // URL that skips navigation entirely.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/SECRETS-3-STEPS.md", import.meta.url), "utf8");
+
+  assert.match(
+    doc,
+    /github\.com\/jraungnyeinchan-del\/JERVIS-V5\/settings\/secrets\/actions/,
+    "a direct URL must be given"
+  );
+  assert.match(doc, /app တွင် \*\*Settings လုံးဝ မရှိပါ\*\*/, "the app dead end must be named");
+  assert.match(doc, /Desktop site/, "the mobile-layout workaround must be present");
+});
