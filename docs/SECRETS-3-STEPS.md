@@ -1,0 +1,113 @@
+# 🔑 Secrets ၃ ခု ယူနည်း — ဖုန်းမှ တစ်ချက်ချင်း
+
+ဤစာမျက်နှာက **တစ်ကြိမ်တည်း** လုပ်ရမည့် အလုပ်ဖြစ်သည်။ ပြီးသွားလျှင် JERVIS အလုပ်လုပ်မည်။
+
+**ကျွန်ုပ် မလုပ်နိုင်တာ:** ဤ secret ၃ ခုကို သင့် Cloudflare account မှ ဆွဲထုတ်ခြင်း။
+Cloudflare ကို sandbox မှ မချိတ်နိုင်ပါ (`000`)။ ဒါကြောင့် သင့်လက်ထဲက တစ်ချက်တည်း လိုအပ်သည်။
+**သင့် token ကို chat ထဲ မပို့ပါနှင့်။** ကျွန်ုပ် တောင်းမည် မဟုတ်ပါ။
+
+---
+
+## ① `CLOUDFLARE_API_TOKEN`
+
+Cloudflare Dashboard ဖွင့်ပါ → ညာဘက် အပေါ်ထောင့် profile → **My Profile** → **API Tokens** → **Create Token**
+
+**"Edit Cloudflare Workers"** template ကို ရွေးပါ (အလွယ်ဆုံး)။
+ထို့နောက် **Continue → Create Token**။
+
+တစ်ချက်သာ ရပြီး ပြ pow မရပါ။ **ချက်ချင်း copy** လုပ်ပါ။
+
+> ✅ လိုအပ်သော permission: `Workers Scripts:Edit` + `Workers AI:Read`
+> ❌ Account အားလုံးကို ပေးသော Global API Key ကို မသုံးပါနှင့်။
+
+---
+
+## ② `CLOUDFLARE_ACCOUNT_ID`
+
+Dashboard ရဲ့ **Workers & Pages** ကို ဖွင့်ပါ။ ညာဘက် sidebar (သို့) URL ထဲတွင် ရှိသည်:
+
+```
+dash.cloudflare.com/<ဒီနေရာက ၃၂ လုံး စာလုံး>/workers-and-pages
+```
+
+ဒါမှမဟုတ်: Dashboard → **Workers & Pages** → အောက်ဆုံးသို့ ဆွဲ → **Account ID** → copy
+
+> ဒါက လျှို့ဝှက်ချက် မဟုတ်ပါ၊ ဒါပေမယ့် secret အဖြစ်ပဲ ထည့်ပါ။
+
+---
+
+## ③ `JERVIS_API_TOKEN`
+
+ဒါက **သင် ကိုယ်တိုင် ဖန်တီးရမည်**။ ကျွန်ုပ် မဖန်တီးပေးနိုင်ပါ — ကျွန်ုပ် ဖန်တီးလိုက်ရင် သင့် app ရဲ့ သော့ကို ကျွန်ုပ် သိသွားမည်။
+
+**ဖုန်းမှာ လွယ်ဆုံးနည်း:** Termux ဖွင့်ပြီး —
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+`node` မရှိရင် —
+```bash
+cat /dev/urandom | base64 | head -c 43
+```
+
+ရလာတဲ့ စာလုံးရှည်ရှည်ကို **မှတ်ထားပါ**။ ဒါက သင့် JERVIS ရဲ့ သော့။
+JERVIS ဖွင့်တဲ့အခါ ဒါကို ရိုက်ထည့်ရမည်။
+
+> ⚠️ ဒါကို ဘယ်သူ့ကိုမှ မပို့ပါနှင့်။ ကျွန်ုပ်ကိုလည်း မပို့ပါနှင့်။
+
+---
+
+## 📥 ၃ ခုကို GitHub ထဲ ထည့်ခြင်း
+
+**လမ်း:** GitHub → ဒီ repository → **Settings** → ဘယ်ဘက် **Secrets and variables** → **Actions** → **New repository secret**
+
+| Name (အတိအကျ ရိုက်ပါ) | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | ① မှ ရလာတာ |
+| `CLOUDFLARE_ACCOUNT_ID` | ② မှ ရလာတာ |
+| `JERVIS_API_TOKEN` | ③ မှ ရလာတာ |
+
+**Name ကို စာလုံးအကြီးအသေး တိတိကျကျ** ရိုက်ရမည်။ တစ်လုံး မှားလျှင် deploy က မတွေ့ပါ။
+
+### ထည့်လိုလျှင် ထည့် (မထည့်လည်း ရသည်)
+
+| Name | ဘာအတွက် | မထည့်လျှင် |
+|---|---|---|
+| `GEMINI_API_KEY` | အကောင်းဆုံး model၊ ပုံ ဖတ်နိုင်သည် | Workers AI က ဖြေမည် |
+| `GROQ_API_KEY` | မြန်သော အရန် | Workers AI → LLM7 က ဖြေမည် |
+
+> ဤ ၂ ခုကို မထည့်လည်း **JERVIS အလုပ်လုပ်မည်**။ Workers AI က key မလိုပါ။
+> Gemini က မြန်မာမှာ မရနိုင်လို့ သင့်အတွက် မလိုအပ်ပါ။
+> **ပုံပို့ချင်မှသာ** Gemini လိုအပ်မည် — Workers AI တွင် vision မရှိပါ။
+
+---
+
+## 🚀 ပြီးလျှင် deploy လုပ်ခြင်း
+
+**Actions** tab → **Deploy** → **Run workflow** → branch `arena/16acde89-jervis-v5` ရွေး → environment **staging** → **Run**
+
+၃–၅ မိနစ် စောင့်ပါ။ အောင်လျှင် အစိမ်း ✅ ဖြစ်မည်။
+
+**ပြီးလျှင်:** Actions → **AI smoke test** → **Run workflow**
+ဒါက **တကယ့် Workers AI ကို မေးမည်** — သင့် account အလုပ်လုပ်၊ မ ကို ပြမည်။
+အဖြေ မြန်မာလို ပြန်လျှင် ✅ **AI အလုပ်လုပ်သည်။**
+
+---
+
+## ⚠️ တစ်ခု သတိထားပါ
+
+**Actions → Deploy** မှာ **production** ကို ရွေးလျှင် **တကယ့် live site** ဆီ deploy လုပ်မည်။
+ပထမဆုံး အကြိမ်မှာ **staging** ကို ရွေးပါ။ စမ်းပြီး ကောင်းမှ production သုံးပါ။
+
+---
+
+## 🆘 တစ်ခုခု မအောင်လျှင်
+
+Error message ကို ကျွန်ုပ်ကို ပို့ပါ (secret မပါဘဲ)။ ကျွန်ုပ် ရှာပေးမည်။
+
+| Error | အဓိပ္ပာယ် |
+|---|---|
+| `Missing repository secret` | ③ ခုထဲက တစ်ခု မထည့်ရသေး (သို့) နာမည် မှား |
+| `Authentication error` / `403` | `CLOUDFLARE_API_TOKEN` သက်တမ်းကုန် (သို့) permission မလုံလောက် |
+| `Authentication failed` Worker ထဲ | `JERVIS_API_TOKEN` ကို Worker ဆီ မပို့ရသေး — workflow က ပို့ပေးမည်၊ re-run လုပ်ပါ |

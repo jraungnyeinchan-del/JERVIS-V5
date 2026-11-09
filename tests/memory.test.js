@@ -168,3 +168,26 @@ test("MEM-10: the free-resources page exists and marks what is actually enabled"
   assert.match(doc, /မထည့်ဘူး/, "and what was deliberately skipped must be listed");
   assert.match(doc, /Vectorize/, "with the reason, not just the omission");
 });
+
+test("MEM-11: the secrets guide names all three secrets exactly as the workflow reads them", async () => {
+  // A guide that misspells a secret name costs the owner an hour on a phone and
+  // produces a failure message that does not mention the typo. So the names in
+  // the doc are checked against the names in the workflow, not against a copy.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/SECRETS-3-STEPS.md", import.meta.url), "utf8");
+  const workflow = await readFile(
+    new URL("../.github/workflows/deploy.yml", import.meta.url),
+    "utf8"
+  );
+
+  const used = new Set([...workflow.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]));
+  assert.ok(used.size >= 3, "the workflow should reference at least three secrets");
+
+  for (const name of used) {
+    assert.ok(doc.includes(`\`${name}\``), `the guide must document ${name}`);
+  }
+
+  // And it must not ask the owner to paste a secret into chat.
+  assert.match(doc, /မပို့ပါနှင့်/, "the guide must tell the owner not to send secrets in chat");
+  assert.match(doc, /staging/);
+});
