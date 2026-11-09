@@ -260,3 +260,27 @@ test("MEM-15: the Termux deploy script never writes a credential into the repo",
     }
   }
 });
+
+test("MEM-16: START-HERE leads with what not to do, and the repo is private", async () => {
+  // Three instructions in a row sent the owner into failures: `git clone` on a
+  // private repo (asks for a password they do not have), `pkg install nodejs-lts`
+  // (an aborted 160 MB download), and an Actions button that does not exist.
+  // The cheapest fix is a page whose first section is the list of dead ends,
+  // followed by the one path that needs no tooling at all.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/START-HERE.md", import.meta.url), "utf8");
+
+  const stop = doc.indexOf("🛑");
+  const go = doc.indexOf("လမ်းတစ်ခုတည်း");
+  assert.ok(stop > 0, "there must be a stop-list section");
+  assert.ok(go > stop, "the go-path must come after the stop-list");
+
+  for (const dead of ["git clone", "pkg install nodejs-lts", "Run workflow"]) {
+    assert.ok(doc.slice(stop, go).includes(dead), `${dead} must be named as a dead end`);
+  }
+
+  // The settings that break a deploy must be exact, not paraphrased.
+  assert.match(doc, /npx wrangler deploy --env staging/);
+  assert.match(doc, /arena\/16acde89-jervis-v5/);
+  assert.match(doc, /private/, "the owner must be told the repo is private before cloning it");
+});
