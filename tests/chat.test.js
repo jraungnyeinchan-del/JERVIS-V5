@@ -1345,3 +1345,40 @@ test("SYS-2: the language rule asks for matching, not Burmese-always", async () 
   assert.match(src, /same language the user wrote in/);
   assert.equal(/always (reply|answer) in Burmese/i.test(src), false);
 });
+
+test("GUIDE-3: the phone guide puts the keyless path first", async () => {
+  // The owner cannot create a Gemini key from their country. A guide that opens
+  // with "get a Gemini key" tells them the product does not work for them. The
+  // keyless path must come first, and the API-key table must not call optional
+  // keys mandatory.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/DEPLOY-FROM-PHONE.md", import.meta.url), "utf8");
+
+  const keyless = doc.indexOf("လမ်းကြောင်း A — key မပါဘဲ");
+  const keyed = doc.indexOf("လမ်းကြောင်း B — Gemini key");
+  assert.ok(keyless > 0 && keyed > 0, "both routes must be documented");
+  assert.ok(keyless < keyed, "the keyless route must come first");
+
+  // The three mandatory secrets are the Cloudflare ones plus the owner token.
+  assert.match(doc, /`JERVIS_API_TOKEN` \| \*\*မဖြစ်မနေ\*\*/);
+  assert.match(doc, /`GEMINI_API_KEY` \| ရလျှင်/);
+  assert.equal(/`GEMINI_API_KEY` \| \*\*မဖြစ်မနေ\*\*/.test(doc), false);
+});
+
+test("GUIDE-4: the guide and the workflow agree on which secrets are required", async () => {
+  // A guide that says "no key needed" and a workflow that refuses to deploy
+  // without one is worse than either alone: the owner follows the guide exactly
+  // and the deploy fails. Both files must name the same mandatory set.
+  const { readFile } = await import("node:fs/promises");
+  const wf = await readFile(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
+
+  // Only JERVIS_API_TOKEN is gated in the workflow.
+  const gate = wf.slice(wf.indexOf("Refuse to deploy"), wf.indexOf("Push secrets"));
+  assert.match(gate, /JERVIS_API_TOKEN/);
+  // Match a GATE, not a mention: the step's comment explains that Gemini is
+  // optional, and naming it there is the point. What must not exist is a check
+  // that fails the job when it is empty.
+  assert.equal(/-z "\$GEMINI_API_KEY"/.test(gate), false, "Gemini must not be a hard requirement");
+  assert.equal(/Missing repository secret.*GEMINI_API_KEY/.test(gate), false);
+  assert.match(wf, /GEMINI_API_KEY not set; the keyless provider/, "and it must say what happens instead");
+});

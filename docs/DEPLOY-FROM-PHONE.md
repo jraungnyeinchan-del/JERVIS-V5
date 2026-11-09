@@ -43,6 +43,10 @@
 | 3 | GitHub တွင် secret **၅ ခု** ထည့် | ၄ မိနစ် |
 | 4 | Actions → Run workflow | ၂ မိနစ် |
 
+> **ချက်ချင်း မလုပ်နိုင်လျှင်:** လမ်းကြောင်း A ဖြင့် ယခု deploy လုပ်ပါ၊ နောက်မှ
+> `GEMINI_API_KEY` secret ကို ထည့်ပြီး ပြန် run လုပ်ပါ။ ကုဒ် ပြင်ရန် မလိုပါ။
+> နောက်တစ်ကြိမ် deploy လုပ်လျှင် Gemini ကို အလိုအလျောက် ဦးစားပေးသုံးမည်။
+
 ---
 
 ## ⚠️ အရေးကြီးဆုံး — မလုပ်ရသောအရာ
@@ -299,17 +303,20 @@ Browser ထဲက token ပျက်သွားမည်။ Cloudflare တွ�
 | မှားလျှင် | တိတ်တဆိတ် ပျက်မည် | Log တွင် အနီရောင် ပြမည် |
 | Test မရှိဘဲ deploy | ဖြစ်နိုင် | **မဖြစ်နိုင်** (test ကျလျှင် ရပ်) |
 
-## အဆင့် ၁ — GitHub အကောင့်တွင် Secret ၅ ခု ထည့်ပါ
+## အဆင့် ၁ — GitHub အကောင့်တွင် Secret ထည့်ပါ
 
 **github.com/jraungnyeinchan-del/JERVIS-V5** → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
 
-| အမည် | တန်ဖိုး | ဘယ်မှာရမလဲ |
-|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API token | အောက်တွင် ကြည့် |
-| `CLOUDFLARE_ACCOUNT_ID` | သင့် account ID | အောက်တွင် ကြည့် |
-| `JERVIS_API_TOKEN` | သင် ဖန်တီးထားသော token | အဆင့် ၁.၃ |
-| `GEMINI_API_KEY` | Gemini key | အဆင့် ၁.၁ |
-| `GROQ_API_KEY` | Groq key (မဖြစ်မနေ မဟုတ်) | အဆင့် ၁.၂ |
+| အမည် | လိုအပ်? | တန်ဖိုး | ဘယ်မှာရမလဲ |
+|---|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | **မဖြစ်မနေ** | Cloudflare API token | အောက်တွင် ကြည့် |
+| `CLOUDFLARE_ACCOUNT_ID` | **မဖြစ်မနေ** | သင့် account ID | အောက်တွင် ကြည့် |
+| `JERVIS_API_TOKEN` | **မဖြစ်မနေ** | သင် ဖန်တီးထားသော token | အဆင့် ၁.၃ |
+| `GEMINI_API_KEY` | ရလျှင် (ပုံပို့ရန်) | Gemini key | အဆင့် ၁.၁ |
+| `GROQ_API_KEY` | ရလျှင် (အရန်) | Groq key | အဆင့် ၁.၂ |
+
+> **Gemini key မရလျှင် လုံးဝ ပြဿနာ မရှိပါ။** ပထမ ၃ ခုသာ ထည့်ပါ။
+> Workers AI က key မပါဘဲ ဖြေပေးမည် (တစ်ရက် neuron ၁၀,၀၀၀၊ ပုံပို့ မရပါ)။
 
 ### `CLOUDFLARE_API_TOKEN` ရယူနည်း
 1. **dash.cloudflare.com** → ညာဘက်အပေါ် profile → **My Profile**
