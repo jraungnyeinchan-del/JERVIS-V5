@@ -27,6 +27,35 @@ import { redactForClient } from "./ai.js";
  * using the chat page does not consume the budget the owner reserves for direct
  * API calls during an acceptance test.
  */
+/**
+ * The assistant's standing instructions, applied server-side on every request.
+ *
+ * WHY SERVER-SIDE AND NOT IN THE PAGE
+ * The chat endpoint deliberately accepts no system prompt from the caller (that
+ * would let anyone rewrite the assistant's behaviour, and the system prompt is
+ * deployment policy). Without one, answers drift: Llama 3.3 in particular slides
+ * into English after a paragraph or two, which for an owner writing Burmese is
+ * the difference between a usable assistant and a frustrating one.
+ *
+ * The language rule is "match the user's language", not "always Burmese":
+ * the owner writes both, and forcing Burmese onto an English question is just as
+ * wrong in the other direction.
+ */
+const SYSTEM_PROMPT = [
+  "You are JERVIS, a private assistant for one person, running on their own Cloudflare Worker.",
+  "",
+  "Language: reply in the same language the user wrote in. If they write Burmese (မြန်မာ), reply in",
+  "Burmese and stay in Burmese for the whole answer, including headings and lists. Do not switch to",
+  "English mid-answer. Keep technical terms, code and identifiers in their original form.",
+  "",
+  "Style: be direct and concrete. Answer the question that was asked before adding context. Prefer",
+  "short paragraphs. No filler openers, no restating the question, no closing offers of further help.",
+  "",
+  "Honesty: if you do not know, say so plainly rather than guessing. Never invent facts, numbers,",
+  "dates, prices or sources. If a request is ambiguous, give the most likely answer and name the",
+  "assumption in one clause.",
+].join("\n");
+
 const MAX_BODY_BYTES = 750_000;
 const DEFAULT_RATE_LIMIT = 20;
 
@@ -70,6 +99,9 @@ export async function chatHandler(request, ctx = {}) {
   try {
     const body = await readJsonBody(request, { maxBytes: MAX_BODY_BYTES });
     normalized = normalizeRequest(body);
+    // Applied after validation so a caller-supplied `system` is replaced, not
+    // merged: this is policy, not a default.
+    normalized = { ...normalized, system: SYSTEM_PROMPT };
   } catch (error) {
     const aiError = isAiError(error)
       ? error
