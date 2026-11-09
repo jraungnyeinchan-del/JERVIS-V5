@@ -5,6 +5,7 @@ import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiError, AiErrorCode, isAiError } from "../ai/errors.js";
 import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
 import { redactForClient } from "./ai.js";
+import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search.js";
 
 /**
  * POST /api/chat — the streaming endpoint the phone UI actually uses.
@@ -57,6 +58,22 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 const MAX_BODY_BYTES = 750_000;
+
+/** The most recent user message, flattened to text. Used to decide on a search. */
+function lastUserMessageText(messages = []) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message?.role !== "user") continue;
+    if (typeof message.content === "string") return message.content;
+    if (Array.isArray(message.content)) {
+      return message.content
+        .filter((part) => part && part.type === "text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join(" ");
+    }
+  }
+  return "";
+}
 const DEFAULT_RATE_LIMIT = 20;
 
 let limiter = null;
@@ -112,6 +129,45 @@ export async function chatHandler(request, ctx = {}) {
     });
   }
 
+  /**
+   * Optional retrieval, before the model runs.
+   *
+   * BUDGET: the Tavily free tier is 1,000 credits/month and a search costs 1
+   * credit, so a search is only done when the question looks like it needs
+   * current information. Spending one on "hello" would burn the month in a
+   * week.
+   *
+   * FAILURE: never fatal. If search is unconfigured, rate-limited, or down, the
+   * answer proceeds without it and the caller is told the search did not happen
+   * — a silent failure here would produce a confident answer with no retrieval,
+   * which is the exact outcome this tool exists to prevent.
+   */
+  let searchInfo = null;
+  const lastUserText = lastUserMessageText(normalized.messages);
+  if (env.TAVILY_API_KEY && needsSearch(lastUserText)) {
+    const startedAt = Date.now();
+    try {
+      const search = await searchWeb(lastUserText, {
+        apiKey: env.TAVILY_API_KEY,
+        fetchImpl: options.fetchImpl,
+        now: options.now,
+      });
+      const context = formatSearchContext(search);
+      if (context) {
+        normalized = { ...normalized, system: `${SYSTEM_PROMPT}\n\n${context}` };
+        searchInfo = { used: true, results: search.results.length, latency_ms: Date.now() - startedAt };
+      } else {
+        searchInfo = { used: false, reason: "no_results", latency_ms: Date.now() - startedAt };
+      }
+    } catch (error) {
+      searchInfo = {
+        used: false,
+        reason: isAiError(error) ? error.code : "search_failed",
+        latency_ms: Date.now() - startedAt,
+      };
+    }
+  }
+
   const { router } = createAi(env, options);
 
   // The stream ends when the work ends OR when the client disconnects,
@@ -121,6 +177,9 @@ export async function chatHandler(request, ctx = {}) {
     request,
     externalSignal: options.signal,
     run: async (send, signal) => {
+      // Told to the page before the first token so the owner can see whether the
+      // answer was based on a live search or on the model's training alone.
+      if (searchInfo) send("search", searchInfo);
       for await (const chunk of router.stream(normalized, { signal })) {
         if (chunk.type === "delta") send("delta", { text: chunk.delta });
         else if (chunk.type === "meta") send("meta", chunk);

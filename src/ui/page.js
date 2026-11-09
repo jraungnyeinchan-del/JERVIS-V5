@@ -615,6 +615,16 @@ export function htmlPage() {
                 replyText += data.text || "";
                 replyEl.textContent = replyText;
                 scrollDown();
+              } else if (event === "search") {
+                // Telling the owner whether the answer was grounded in a live
+                // search is not decoration: a confidently worded answer from
+                // training data and one from a page fetched a second ago look
+                // identical on screen, and they are not the same thing.
+                if (data.used) {
+                  meta("ရှာဖွေမှု · ရလဒ် " + data.results + " ခု");
+                } else if (data.reason && data.reason !== "no_results") {
+                  meta("ရှာဖွေမှု မရပါ · " + data.reason);
+                }
               } else if (event === "meta") {
                 metaEl = meta("via " + data.provider + (data.failover ? " (failover)" : ""));
               } else if (event === "error") {
