@@ -299,3 +299,115 @@ test("provider still works in an environment with no global fetch", async () => 
   assert.equal(gemini.configured, false);
   await assert.rejects(() => gemini.generate(request), AiError);
 });
+
+/* ------------------------------------------------------------------ */
+/* LLM7 — the zero-signup provider                                     */
+/* ------------------------------------------------------------------ */
+
+import { createLlm7Provider, buildLlm7Body, LLM7_ANONYMOUS_TOKEN } from "../src/ai/providers/llm7.js";
+import { createAi, resetUsageTrackers } from "../src/ai/index.js";
+
+const llm7Request = normalizeRequest({
+  messages: [{ role: "user", content: "မင်္ဂလာပါ" }],
+  system: "You are JERVIS.",
+});
+
+test("LLM7-1: off by default, so nothing leaves the account unasked", async () => {
+  // The privacy default matters more than the convenience. A free third-party
+  // gateway is fine when chosen and wrong when assumed.
+  const provider = createLlm7Provider({});
+  assert.equal(provider.configured, false);
+  await assert.rejects(
+    () => provider.generate(llm7Request),
+    (error) => error.code === AiErrorCode.NOT_CONFIGURED && /LLM7_ENABLED/.test(error.message)
+  );
+
+  const off = createAi({});
+  assert.equal(off.providers.llm7.configured, false);
+  assert.equal(off.router.describe().some((p) => p.name === "llm7"), false);
+});
+
+test("LLM7-2: enabled adds it to the chain, last", () => {
+  resetUsageTrackers();
+  const ai = createAi({ LLM7_ENABLED: "true" });
+  const names = ai.router.describe().map((p) => p.name);
+  assert.equal(names.at(-1), "llm7", "the zero-signup provider is the last resort");
+  assert.equal(ai.providers.llm7.configured, true);
+});
+
+test("LLM7-3: only a real affirmative enables it", () => {
+  for (const value of ["false", "0", "", "no", undefined]) {
+    assert.equal(createAi({ LLM7_ENABLED: value }).providers.llm7.configured, false, String(value));
+  }
+  for (const value of ["true", true, "1"]) {
+    assert.equal(createAi({ LLM7_ENABLED: value }).providers.llm7.configured, true, String(value));
+  }
+});
+
+test("LLM7-4: anonymous requests still send a bearer, not an empty header", async () => {
+  // An empty `Bearer ` is rejected by some OpenAI-compatible proxies; the
+  // gateway expects a value and ignores it on the free tier.
+  let seen;
+  const provider = createLlm7Provider({
+    enabled: true,
+    fetchImpl: async (url, init) => {
+      seen = init;
+      return groqOk("မင်္ဂလာပါ။ JERVIS ဖြစ်ပါသည်။");
+    },
+  });
+
+  const result = await provider.generate(llm7Request);
+  assert.equal(seen.headers.authorization, `Bearer ${LLM7_ANONYMOUS_TOKEN}`);
+  assert.equal(result.provider, "llm7");
+  assert.match(result.text, /JERVIS/);
+});
+
+test("LLM7-5: a configured token is used and never echoed in an error", async () => {
+  const secret = "llm7_TESTTOKEN_should_never_leak_0000";
+  let seen;
+  const provider = createLlm7Provider({
+    enabled: true,
+    apiToken: secret,
+    fetchImpl: async (url, init) => {
+      seen = init;
+      // The failure path is where a token usually leaks: the upstream echoes
+      // it back in the error body and it lands in a log.
+      return jsonResponse({ error: { message: `invalid key ${secret}` } }, { status: 401 });
+    },
+  });
+
+  assert.equal((await provider.generate(llm7Request).catch((e) => e)).code, AiErrorCode.AUTH);
+  assert.equal(seen.headers.authorization, `Bearer ${secret}`);
+
+  const surfaced = await provider.generate(llm7Request).catch((e) => e);
+  assert.equal(JSON.stringify(surfaced).includes(secret), false, "token must be redacted");
+});
+
+test("LLM7-6: an image request is refused, not answered from the caption", async () => {
+  const provider = createLlm7Provider({ enabled: true, fetchImpl: fakeFetch([]) });
+  await assert.rejects(
+    () => provider.vision(llm7Request),
+    (error) => error.code === AiErrorCode.UNSUPPORTED
+  );
+});
+
+test("LLM7-7: the body is OpenAI-shaped and carries no extra fields", () => {
+  const body = buildLlm7Body({ ...llm7Request, model: "gpt-oss:20b" });
+  assert.equal(body.model, "gpt-oss:20b");
+  assert.equal(body.messages.at(-1).content, "မင်္ဂလာပါ");
+  // The system prompt travels as a message, not as a top-level field some
+  // OpenAI-compatible proxies silently ignore.
+  assert.equal(body.messages[0].role, "system");
+  assert.equal("system" in body, false);
+});
+
+test("LLM7-8: the endpoint is a literal, so no caller can redirect the request", async () => {
+  // The adapter accepts `endpoint` for tests only. In production it must come
+  // from the fixed constant, never from request input — the same SSRF rule the
+  // search tool follows.
+  const source = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../src/ai/providers/llm7.js", import.meta.url), "utf8")
+  );
+  assert.match(source, /LLM7_DEFAULT_ENDPOINT = "https:\/\/api\.llm7\.io\/v1"/);
+  assert.equal(/endpoint\s*=[^,\n]*request\./.test(source), false, "endpoint must never derive from the request");
+});

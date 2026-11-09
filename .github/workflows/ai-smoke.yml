@@ -1,0 +1,140 @@
+# Is the AI actually answering? Run this from the Actions tab on a phone.
+#
+# WHY THIS EXISTS
+# Every test in this repo mocks the model. Mocking proves the request is shaped
+# correctly and that failures degrade gracefully; it cannot prove that the
+# account has Workers AI enabled, that the model name still exists, or that a
+# Burmese prompt comes back in Burmese. Those three facts were unverified, and
+# the owner cannot verify them from the Cloudflare dashboard on a phone.
+#
+# WHAT IT DOES
+# Calls Workers AI through Cloudflare's REST endpoint using the same
+# CLOUDFLARE_API_TOKEN the deploy workflow already uses. That exercises the real
+# account and the real model with no mock anywhere in the path.
+#
+# It is READ-ONLY with respect to the Worker: it deploys nothing, changes no
+# secret, and touches no production route. It runs only when dispatched.
+#
+# WHAT ITS FAILURE MEANS
+#   * "Authentication error"  -> CLOUDFLARE_API_TOKEN is missing or expired.
+#   * "403 / not authorized"  -> the token lacks the Workers AI permission.
+#   * "model not found"       -> the model name in wrangler.jsonc is stale.
+#   * an answer in Burmese    -> the AI works; the app can answer.
+#
+# A red run here does NOT mean the app is broken. The binding path used in
+# production is a different transport from this REST call. It means the account
+# or the model needs attention.
+
+name: AI smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Prompt to send"
+        required: false
+        default: "မင်္ဂလာပါ။ မြန်မာလို တိုတိုဖြေပါ — JERVIS ဆိုတာ ဘာလဲ။"
+      model:
+        description: "Workers AI model id (blank = read from wrangler.jsonc)"
+        required: false
+        default: ""
+
+jobs:
+  probe:
+    name: Ask Workers AI a real question
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the token exists
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=0
+          [ -z "$CF_TOKEN" ] && { echo "::error::Missing secret CLOUDFLARE_API_TOKEN"; missing=1; }
+          [ -z "$CF_ACCOUNT" ] && { echo "::error::Missing secret CLOUDFLARE_ACCOUNT_ID"; missing=1; }
+          if [ "$missing" = "1" ]; then
+            echo "Nothing was called. Add the secrets, then run again."
+            exit 1
+          fi
+
+      - name: Resolve the model from config
+        id: model
+        env:
+          INPUT_MODEL: ${{ github.event.inputs.model }}
+          WORKERS_AI_MODEL: ${{ vars.WORKERS_AI_MODEL }}
+        run: |
+          model="$INPUT_MODEL"
+          if [ -z "$model" ]; then model="$WORKERS_AI_MODEL"; fi
+          if [ -z "$model" ]; then
+            # Read the committed model so this probe cannot silently test a
+            # different model than the one the Worker will use.
+            model=$(node -e '
+              const fs=require("fs");
+              let s=fs.readFileSync("wrangler.jsonc","utf8");
+              s=s.replace(/^\s*\/\/.*$/gm,"");
+              const m=s.match(/"WORKERS_AI_MODEL"\s*:\s*"([^"]+)"/);
+              process.stdout.write(m?m[1]:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+            ')
+          fi
+          echo "model=$model" >> "$GITHUB_OUTPUT"
+          echo "Testing model: $model"
+
+      - name: Ask the model
+        id: ask
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MODEL: ${{ steps.model.outputs.model }}
+          PROMPT: ${{ github.event.inputs.prompt }}
+        run: |
+          # Timeout so a hung request fails the job instead of the runner's limit.
+          curl -sS --max-time 90 \
+            -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/ai/run/$MODEL" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$(node -e 'process.stdout.write(JSON.stringify({messages:[{role:"user",content:process.env.PROMPT}],max_tokens:256}))')" \
+            -o /tmp/ai.json -w 'HTTP %{http_code}\n' | tee /tmp/http.txt
+
+          code=$(grep -o '[0-9]*' /tmp/http.txt | head -1)
+          if [ "$code" != "200" ]; then
+            echo "::error::Workers AI returned HTTP $code"
+            echo "--- response body (first 800 chars) ---"
+            head -c 800 /tmp/ai.json
+            echo ""
+            echo "See the header of .github/workflows/ai-smoke.yml for what each code means."
+            exit 1
+          fi
+
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("/tmp/ai.json","utf8"));
+            if (r.success === false) {
+              console.log("API reported failure:", JSON.stringify(r.errors));
+              process.exit(1);
+            }
+            const text = r.result?.response ?? JSON.stringify(r.result);
+            const clean = String(text).trim();
+
+            console.log("=== ANSWER ===");
+            console.log(clean.slice(0, 1500));
+            console.log("=== END ===");
+
+            // Did it actually answer in Burmese? A model that replies in English
+            // is technically "working" but is the wrong answer for this app.
+            const burmese = (clean.match(/[\u1000-\u109F]/g) || []).length;
+            console.log(`Answer length: ${clean.length} chars, Burmese chars: ${burmese}`);
+
+            const lines = [];
+            lines.push("### Workers AI answered");
+            lines.push("");
+            lines.push(`Model: \`"$MODEL"\``.replace(/\$MODEL/g, process.env.MODEL || ""));
+            lines.push("");
+            lines.push(`- Response length: **${clean.length}** chars`);
+            lines.push(`- Burmese characters: **${burmese}** ${burmese > 0 ? "(answered in Burmese)" : "(answered in another script — check the prompt)"}`);
+            lines.push("");
+            lines.push("First 400 chars:");
+            lines.push("");
+            lines.push("> " + clean.slice(0, 400).replace(/\n/g, "\n> "));
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY ?? "/dev/null", lines.join("\n") + "\n");
+          '

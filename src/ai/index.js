@@ -1,6 +1,7 @@
 import { createGeminiProvider, GEMINI_DEFAULT_MODEL } from "./providers/gemini.js";
 import { createGroqProvider, GROQ_DEFAULT_MODEL } from "./providers/groq.js";
 import { createWorkersAiProvider, WORKERS_AI_DEFAULT_MODEL } from "./providers/workers-ai.js";
+import { createLlm7Provider, LLM7_DEFAULT_MODEL } from "./providers/llm7.js";
 import { createAiRouter } from "./router.js";
 import { createUsageTracker } from "./usage.js";
 
@@ -35,7 +36,23 @@ export function getAiConfig(env = {}) {
       model: env.WORKERS_AI_MODEL || WORKERS_AI_DEFAULT_MODEL,
       timeoutMs: numberOr(env.AI_TIMEOUT_MS, 30_000),
     },
+    // The zero-signup provider. `enabled` is the whole switch: without an
+    // explicit opt-in this provider reports configured:false and the router
+    // never picks it, so no conversation leaves the Cloudflare account unless
+    // the owner said it may.
+    llm7: {
+      enabled: isTruthy(env.LLM7_ENABLED),
+      apiToken: env.LLM7_API_TOKEN,
+      model: env.LLM7_MODEL || LLM7_DEFAULT_MODEL,
+      timeoutMs: numberOr(env.AI_TIMEOUT_MS, 30_000),
+      retries: numberOr(env.AI_RETRIES, 1),
+    },
   };
+}
+
+/** Only an explicit affirmative turns a provider on; "false" must not. */
+function isTruthy(value) {
+  return value === true || value === "true" || value === "1" || value === 1;
 }
 
 function numberOr(value, fallback) {
@@ -91,6 +108,7 @@ export function createAi(env = {}, options = {}) {
   const gemini = createGeminiProvider({ ...config.gemini, fetchImpl, sleep, now });
   const groq = createGroqProvider({ ...config.groq, fetchImpl, sleep, now });
   const workersAi = createWorkersAiProvider({ ...config.workersAi, now });
+  const llm7 = createLlm7Provider({ ...config.llm7, fetchImpl, sleep, now });
 
   /**
    * ORDER DEPENDS ON WHAT IS CONFIGURED, DELIBERATELY.
@@ -107,15 +125,20 @@ export function createAi(env = {}, options = {}) {
    * secret: it is the one provider that cannot stop working because a key was
    * rotated, revoked or never obtainable.
    */
+  //
+  // LLM7 goes LAST, and only when opted in. It is the zero-signup provider, so
+  // its job is to answer when everything else is out of quota or unconfigured —
+  // which makes it the last resort by definition, not a headliner.
   const chain = config.gemini.apiKey
     ? [gemini, workersAi, groq]
     : [workersAi, gemini, groq];
+  if (config.llm7.enabled) chain.push(llm7);
 
   const usage = options.usage || getUsageTracker(env, now);
 
   const router = createAiRouter({ providers: chain, usage, logger, now });
 
-  return { router, usage, providers: { gemini, groq, workersAi } };
+  return { router, usage, providers: { gemini, groq, workersAi, llm7 } };
 }
 
 /** Secret-free capability snapshot for /api/health. */
@@ -143,6 +166,17 @@ export function getAiCapabilities(env = {}) {
       configured: Boolean(config.groq.apiKey),
       vision: false,
       stream: true,
+    },
+    zero_signup: {
+      provider: "llm7",
+      model: config.llm7.model,
+      // Reports the opt-in, not the token: the anonymous tier works without
+      // one, so a token is not what makes this provider usable.
+      configured: config.llm7.enabled,
+      needs_key: false,
+      vision: false,
+      stream: true,
+      note: "Third-party gateway. Off unless LLM7_ENABLED=true.",
     },
   };
 }
