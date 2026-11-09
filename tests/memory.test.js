@@ -237,3 +237,26 @@ test("MEM-14: the guide says the GitHub app has no Settings screen", async () =>
   assert.match(doc, /app တွင် \*\*Settings လုံးဝ မရှိပါ\*\*/, "the app dead end must be named");
   assert.match(doc, /Desktop site/, "the mobile-layout workaround must be present");
 });
+
+test("MEM-15: the Termux deploy script never writes a credential into the repo", async () => {
+  // The whole point of this script is that the owner never has to find a
+  // Settings screen again. If it stored the token inside the checkout, a later
+  // `git add -A` would publish it -- the exact failure the project must not
+  // have. Credentials go to $HOME, with a restrictive mode, or nowhere.
+  const { readFile } = await import("node:fs/promises");
+  const script = await readFile(new URL("../install/deploy.sh", import.meta.url), "utf8");
+
+  assert.match(script, /CRED="\$HOME\/\.jervis-cf"/, "credentials must live outside the repo");
+  assert.equal(/CRED=.*JERVIS-V5/.test(script), false, "never inside the checkout");
+  assert.match(script, /chmod 600/, "and must not be world-readable");
+
+  // Refuses rather than deploying with an empty token.
+  assert.match(script, /Token မထည့်ပါ/);
+
+  // A bare `wrangler deploy` targets production with only a warning.
+  for (const line of script.split("\n")) {
+    if (/npx.*wrangler deploy/.test(line)) {
+      assert.match(line, /--env/, `a deploy line must name its environment: ${line.trim()}`);
+    }
+  }
+});
