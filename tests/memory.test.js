@@ -284,3 +284,27 @@ test("MEM-16: START-HERE leads with what not to do, and the repo is private", as
   assert.match(doc, /arena\/16acde89-jervis-v5/);
   assert.match(doc, /private/, "the owner must be told the repo is private before cloning it");
 });
+
+test("MEM-17: the click-by-click guide matches wrangler.jsonc, not a guess", async () => {
+  // The dashboard project name must match the name in wrangler.jsonc or the
+  // deploy fails with a message that does not mention naming. The doc must
+  // quote the real names, so they are read out of the config here.
+  const { readFile } = await import("node:fs/promises");
+  const raw = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
+
+  const doc = await readFile(new URL("../docs/CLOUDFLARE-CLICKS.md", import.meta.url), "utf8");
+
+  assert.ok(doc.includes(config.env.staging.name), "staging name must match the config exactly");
+  assert.match(doc, /npx wrangler deploy --env staging/);
+
+  // Picking the Pages tab produces a project that cannot run this Worker, and
+  // the mistake is invisible until the build fails.
+  assert.match(doc, /`Pages` tab ကို မရွေးပါနှင့်|Pages မဟုတ်/);
+
+  // The default deploy command reaches production; the doc must say so.
+  assert.match(doc, /production.*ထိ|prod.*ထိ/);
+
+  // And the secret must be typed Secret, not Text, or it is readable later.
+  assert.match(doc, /\*\*Secret\*\*/);
+});
