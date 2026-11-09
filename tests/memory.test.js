@@ -1,0 +1,170 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  ensureSchema,
+  saveTurn,
+  loadRecent,
+  searchTurns,
+  deleteConversation,
+} from "../src/storage/d1-memory.js";
+
+/**
+ * A stand-in for the D1 binding, matching the prepare/bind/run/all shape.
+ * It records what SQL was issued so the tests can assert on the queries as well
+ * as the results -- a query that silently returns everything is a bug a
+ * result-only test would miss.
+ */
+function fakeDb({ throwOnPrepare = false } = {}) {
+  const rows = [];
+  const statements = [];
+  return {
+    rows,
+    statements,
+    prepare(sql) {
+      if (throwOnPrepare) throw new Error("D1 unavailable");
+      statements.push(sql.replace(/\s+/g, " ").trim());
+      const stmt = { args: [] };
+      stmt.bind = (...args) => {
+        stmt.args = args;
+        return stmt;
+      };
+      stmt.run = async () => {
+        if (/INSERT INTO messages/.test(sql)) {
+          rows.push({
+            id: rows.length + 1,
+            conversation_id: stmt.args[0],
+            role: stmt.args[1],
+            content: stmt.args[2],
+            created_at: stmt.args[3],
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (/DELETE FROM messages/.test(sql)) {
+          const before = rows.length;
+          for (let i = rows.length - 1; i >= 0; i -= 1) {
+            if (rows[i].conversation_id === stmt.args[0]) rows.splice(i, 1);
+          }
+          return { meta: { changes: before - rows.length } };
+        }
+        return { meta: { changes: 0 } };
+      };
+      stmt.all = async () => {
+        if (/LIKE/.test(sql)) {
+          const needle = String(stmt.args[0]).replace(/%/g, "");
+          return { results: rows.filter((r) => r.content.includes(needle)).slice(-stmt.args[1]) };
+        }
+        return {
+          results: rows.filter((r) => r.conversation_id === stmt.args[0]).slice(-stmt.args[1]),
+        };
+      };
+      return stmt;
+    },
+  };
+}
+
+test("MEM-3: schema creation is idempotent and indexed", async () => {
+  const db = fakeDb();
+  await ensureSchema(db);
+  assert.ok(db.statements.some((s) => /CREATE TABLE IF NOT EXISTS messages/.test(s)));
+  // Without the index, "last 20 turns of this conversation" scans the table on
+  // every request, and D1 bills row reads.
+  assert.ok(db.statements.some((s) => /CREATE INDEX IF NOT EXISTS/.test(s)));
+});
+
+test("MEM-4: turns are stored and returned oldest-first", async () => {
+  const db = fakeDb();
+  await ensureSchema(db);
+  await saveTurn(db, { conversationId: "c1", role: "user", content: "first" });
+  await saveTurn(db, { conversationId: "c1", role: "assistant", content: "second" });
+  await saveTurn(db, { conversationId: "c2", role: "user", content: "other conversation" });
+
+  const recent = await loadRecent(db, { conversationId: "c1", limit: 10 });
+  assert.deepEqual(
+    recent.map((r) => r.content),
+    ["first", "second"],
+    "ordering matters: a prompt needs the conversation in the order it happened"
+  );
+  assert.equal(
+    recent.some((r) => r.content === "other conversation"),
+    false,
+    "conversations must not bleed into each other"
+  );
+});
+
+test("MEM-5: a failing database never breaks the answer", async () => {
+  // The rule from usage accounting, applied to memory: persisting a copy must
+  // never cost the owner the reply they are waiting for.
+  assert.equal(await saveTurn(null, { conversationId: "x", role: "user", content: "hi" }), false);
+  assert.equal(await saveTurn(fakeDb({ throwOnPrepare: true }), { conversationId: "x", role: "user", content: "hi" }), false);
+  assert.equal(await saveTurn(fakeDb(), { conversationId: "", role: "user", content: "hi" }), false);
+  assert.equal(await saveTurn(fakeDb(), { conversationId: "x", role: "system", content: "hi" }), false);
+  assert.equal(await saveTurn(fakeDb(), { conversationId: "x", role: "user", content: "" }), false);
+});
+
+test("MEM-6: stored content is truncated, so one huge message cannot fill the database", async () => {
+  // D1's free tier is 5 GB. A single pasted log file must not become a permanent
+  // 8 MB row that is then re-sent on every subsequent turn.
+  const db = fakeDb();
+  await ensureSchema(db);
+  await saveTurn(db, { conversationId: "c1", role: "user", content: "x".repeat(50_000) });
+  assert.ok(db.rows[0].content.length <= 8_000, `stored ${db.rows[0].content.length} chars`);
+});
+
+test("MEM-7: search is bounded and refuses a one-character query", async () => {
+  // LIKE over a small table beats standing up Vectorize, but an unbounded query
+  // string is a bill and an unindexed scan. Two-character minimum, result cap.
+  const db = fakeDb();
+  await ensureSchema(db);
+  await saveTurn(db, { conversationId: "c1", role: "user", content: "invoice for November" });
+  await saveTurn(db, { conversationId: "c1", role: "user", content: "invoice for December" });
+
+  assert.deepEqual(await searchTurns(db, { query: "i" }), [], "a 1-char query is refused");
+  const hits = await searchTurns(db, { query: "invoice", limit: 1 });
+  assert.equal(hits.length, 1, "the limit must be honoured");
+});
+
+test("MEM-8: forgetting works — a delete really deletes", async () => {
+  // "Forget this conversation" must be a real deletion, not an archive flag.
+  // The owner asked for their data to be gone; keeping a copy would be a lie.
+  const db = fakeDb();
+  await ensureSchema(db);
+  await saveTurn(db, { conversationId: "c1", role: "user", content: "secret" });
+  await saveTurn(db, { conversationId: "c2", role: "user", content: "keep me" });
+
+  const removed = await deleteConversation(db, { conversationId: "c1" });
+  assert.equal(removed, 1);
+  assert.equal(db.rows.some((r) => r.conversation_id === "c1"), false);
+  assert.equal(db.rows.some((r) => r.conversation_id === "c2"), true, "other conversations survive");
+});
+
+test("MEM-9: the D1 binding ships disabled, so a missing id cannot break a deploy", async () => {
+  // A placeholder database_id in wrangler.jsonc looks harmless and fails at
+  // deploy time, when the owner is on a phone with no way to read the error.
+  // A working deployment matters more than a feature that is not yet enabled,
+  // so the binding is documented and commented out until the owner creates the
+  // database and pastes a real id.
+  const { readFile } = await import("node:fs/promises");
+  const config = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+
+  assert.equal(/^\s*"d1_databases"/m.test(config), false, "the prod D1 block must stay commented out");
+  assert.match(config, /wrangler d1 create/, "but the exact command must be documented in place");
+
+  // The AI binding, by contrast, must be live: it is what makes the keyless
+  // provider work at all.
+  assert.match(config, /^\s*"ai":\s*\{/m);
+});
+
+test("MEM-10: the free-resources page exists and marks what is actually enabled", async () => {
+  // The owner asked for everything free. This page is the answer, and it must
+  // stay honest: a feature listed as enabled that is not is worse than absent.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/FREE-RESOURCES.md", import.meta.url), "utf8");
+
+  assert.match(doc, /Workers AI/);
+  assert.match(doc, /D1/);
+  assert.match(doc, /Tavily/);
+  assert.match(doc, /ဖွင့်ရန် ၁ ခြေလှမ်းသာ/, "the D1 step must be spelled out");
+  assert.match(doc, /မထည့်ဘူး/, "and what was deliberately skipped must be listed");
+  assert.match(doc, /Vectorize/, "with the reason, not just the omission");
+});

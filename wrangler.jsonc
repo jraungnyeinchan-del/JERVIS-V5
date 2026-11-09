@@ -21,6 +21,24 @@
   "ai": {
     "binding": "AI"
   },
+
+  // ---------------------------------------------------------------------
+  // MEMORY — D1 (free: 5M row reads/day, 100K writes/day, 5 GB).
+  //
+  // Created once by the owner with:
+  //   npx wrangler d1 create jervis-memory
+  // then paste the database_id returned into the two blocks below.
+  //
+  // Until that is done this binding is inert and memory simply does not persist;
+  // the chat still works. Nothing here is required for a working deployment.
+  // ---------------------------------------------------------------------
+  // "d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "jervis-memory",
+  //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
+  //   }
+  // ],
   "vars": {
     "APP_NAME": "JERVIS V5",
     "APP_VERSION": "5.0.0",
@@ -74,6 +92,13 @@
       "ai": {
         "binding": "AI"
       },
+      // "d1_databases": [
+      //   {
+      //     "binding": "DB",
+      //     "database_name": "jervis-memory-staging",
+      //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
+      //   }
+      // ],
       "vars": {
         "APP_NAME": "JERVIS V5 (staging)",
         "APP_VERSION": "5.0.0-staging",
