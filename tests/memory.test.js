@@ -191,3 +191,19 @@ test("MEM-11: the secrets guide names all three secrets exactly as the workflow 
   assert.match(doc, /မပို့ပါနှင့်/, "the guide must tell the owner not to send secrets in chat");
   assert.match(doc, /staging/);
 });
+
+test("MEM-12: the token recipe works with only a shell — no node, no npm", async () => {
+  // The first version of the guide told the owner to run `node -e`, on a phone
+  // running Termux where node is not installed. It printed "The program node is
+  // not installed" and stopped the whole setup. A bootstrap instruction that
+  // needs a runtime the device does not have is not an instruction.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/SECRETS-3-STEPS.md", import.meta.url), "utf8");
+
+  // The node one-liner may stay as an alternative, but must not be the only path.
+  assert.match(doc, /tr -dc 'A-Za-z0-9'/, "a shell-only recipe must be present");
+
+  // And the doc must not imply node is already there.
+  const nodeBlockIsPrimary = /^### .*နည်း ၁[\s\S]*?node -e/m.test(doc.split("## ④")[0] ?? doc);
+  assert.equal(nodeBlockIsPrimary, false, "the node recipe must not be the primary path");
+});
