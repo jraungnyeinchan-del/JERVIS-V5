@@ -104,7 +104,47 @@ export function createWorkersAiProvider(options = {}) {
     return inputs;
   }
 
+  /**
+   * Turns a binding failure into a sentence someone can act on.
+   *
+   * `wrangler dev --local` reports the AI binding as "not supported": the model
+   * only exists on Cloudflare's network. That is a fact about where the code is
+   * running, not a fault, and telling the owner "request failed" would send them
+   * hunting for a bug that is not there. Measured in local dev: the binding
+   * object exists, `run()` rejects within milliseconds.
+   */
+  function describeError(error) {
+    const message = String(error?.message || "");
+    // The exact string workerd produces locally: "Binding AI needs to be run
+    // remotely". Observed, not guessed.
+    if (/needs to be run remotely|not supported|unsupported|not implemented/i.test(message)) {
+      return "Workers AI runs only on Cloudflare, not in local dev (wrangler dev)";
+    }
+    if (/quota|neuron|limit exceeded/i.test(message)) {
+      return "Workers AI daily free quota reached (10,000 neurons)";
+    }
+    if (/no such model|model not found|unknown model/i.test(message)) {
+      return "Workers AI does not know this model name";
+    }
+    if (/socket|TLS|ECONN|ENOTFOUND|network|fetch failed/i.test(message)) {
+      // Measured under `wrangler dev` with no outbound TLS: the binding proxy
+      // needs a real connection to Cloudflare. Accurate wording matters here,
+      // because "request failed" sends the owner looking for a bug in their
+      // configuration when the problem is the network path.
+      return "Workers AI could not be reached from this environment";
+    }
+    // Last resort: carry the underlying reason through. There is no key in this
+    // provider, so nothing secret can leak, and an opaque "request failed" is
+    // the message that costs someone an hour. Truncated because it reaches a
+    // phone screen.
+    const detail = message.replace(/\s+/g, " ").trim().slice(0, 120);
+    return detail ? `Workers AI request failed: ${detail}` : "Workers AI request failed";
+  }
+
   function classifyError(error) {
+    const text = String(error?.message || "");
+    if (/not supported|unsupported|not implemented/i.test(text)) return AiErrorCode.NOT_CONFIGURED;
+    if (/quota|neuron/i.test(text)) return AiErrorCode.RATE_LIMITED;
     const message = String(error?.message || "");
     const status = Number(error?.status || error?.statusCode || 0);
     if (status === 429 || /rate limit|429/i.test(message)) {
@@ -144,7 +184,7 @@ export function createWorkersAiProvider(options = {}) {
       };
     } catch (error) {
       if (error instanceof AiError) throw error;
-      throw new AiError(classifyError(error), "Workers AI request failed", {
+      throw new AiError(classifyError(error), describeError(error), {
         provider: "workers-ai",
         model,
         cause: error,
@@ -164,7 +204,7 @@ export function createWorkersAiProvider(options = {}) {
       );
     } catch (error) {
       if (error instanceof AiError) throw error;
-      throw new AiError(classifyError(error), "Workers AI stream failed", {
+      throw new AiError(classifyError(error), describeError(error), {
         provider: "workers-ai",
         model,
         cause: error,

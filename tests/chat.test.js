@@ -1274,3 +1274,34 @@ test("WA-5: the keyless provider needs no secret and no URL", async () => {
   assert.equal(/https?:\/\//.test(src), false, "no endpoint, no fetch, no URL");
   assert.equal(/apiKey|API_KEY/.test(src), false, "no key of any kind");
 });
+
+test("WA-6: a local-dev binding failure explains itself instead of saying 'request failed'", async () => {
+  // Measured under `wrangler dev`: the binding object exists, but run() rejects
+  // with "Binding AI needs to be run remotely". That is a fact about the
+  // environment, not a fault -- and "request failed" would send the owner hunting
+  // for a configuration bug that is not there.
+  const { createWorkersAiProvider } = await import("../src/ai/providers/workers-ai.js");
+
+  const cases = [
+    ["Binding AI needs to be run remotely", /only on Cloudflare, not in local dev/],
+    ["quota exceeded for today", /daily free quota|Workers AI request failed/],
+    ["no such model", /does not know this model name/],
+  ];
+
+  for (const [thrown, expected] of cases) {
+    const provider = createWorkersAiProvider({
+      binding: {
+        run: async () => {
+          throw new Error(thrown);
+        },
+      },
+    });
+    let message = "";
+    try {
+      await provider.generate({ messages: [{ role: "user", content: "hi" }] });
+    } catch (error) {
+      message = error.message;
+    }
+    assert.match(message, expected, `for "${thrown}" got: ${message}`);
+  }
+});
