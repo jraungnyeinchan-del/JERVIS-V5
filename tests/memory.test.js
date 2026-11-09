@@ -207,3 +207,16 @@ test("MEM-12: the token recipe works with only a shell — no node, no npm", asy
   const nodeBlockIsPrimary = /^### .*နည်း ၁[\s\S]*?node -e/m.test(doc.split("## ④")[0] ?? doc);
   assert.equal(nodeBlockIsPrimary, false, "the node recipe must not be the primary path");
 });
+
+test("MEM-13: the token recipe prints its own length, so the owner never counts characters", async () => {
+  // The owner counted 45 characters instead of 43 and asked whether the key was
+  // wrong. Counting a 43-character string by eye on a phone is not a reasonable
+  // thing to ask, and the extra characters came from the copy step, not the key.
+  // So the recipe now prints the length itself and wraps the key in delimiters.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/SECRETS-3-STEPS.md", import.meta.url), "utf8");
+
+  assert.match(doc, /LENGTH:\$\{#t\}/, "the command must report the length itself");
+  assert.match(doc, /START:\$t:END/, "the key must be delimited so the copy boundaries are visible");
+  assert.match(doc, /မရေတွက်ရဘဲ|မရေတွက်ဘဲ/, "and the guide must say counting is unnecessary");
+});
