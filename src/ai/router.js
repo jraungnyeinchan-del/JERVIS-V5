@@ -67,12 +67,22 @@ export function createAiRouter(options = {}) {
   const {
     primary,
     fallback,
+    providers,
     usage,
     logger = console,
     now = Date.now,
   } = options;
 
-  const chain = [primary, fallback].filter(Boolean);
+  /**
+   * `providers` takes priority over the legacy primary/fallback pair so the
+   * chain length can grow (Gemini + Workers AI + Groq) without this module
+   * learning about any particular provider. Primary/fallback is kept because the
+   * existing tests construct two-provider routers directly, and that shape is
+   * still exactly right for them.
+   */
+  const chain = (Array.isArray(providers) && providers.length ? providers : [primary, fallback])
+    .filter(Boolean)
+    .filter((provider, index, all) => all.indexOf(provider) === index);
 
   function describe() {
     return chain.map((provider) => ({

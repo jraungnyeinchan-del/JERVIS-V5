@@ -79,17 +79,20 @@ jobs:
           npm run check
           npm test
 
-      - name: Refuse to deploy without the required secrets
+      - name: Refuse to deploy without the one secret that matters
+        # Workers AI needs no key: it runs on the account that hosts the Worker,
+        # via a binding. So GEMINI_API_KEY is OPTIONAL here. Requiring it would
+        # have blocked exactly the owner this was built for -- someone who cannot
+        # create a Gemini key from their country -- from deploying at all.
+        #
+        # JERVIS_API_TOKEN stays mandatory. Without it the Worker fails closed and
+        # every request gets 503, which is not a deployment worth making.
         env:
           JERVIS_API_TOKEN: ${{ secrets.JERVIS_API_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          missing=""
-          [ -z "$JERVIS_API_TOKEN" ] && missing="$missing JERVIS_API_TOKEN"
-          [ -z "$GEMINI_API_KEY" ] && missing="$missing GEMINI_API_KEY"
-          if [ -n "$missing" ]; then
-            echo "::error::Missing repository secret(s):$missing"
-            echo "Add them in Settings -> Secrets and variables -> Actions, then run again."
+          if [ -z "$JERVIS_API_TOKEN" ]; then
+            echo "::error::Missing repository secret: JERVIS_API_TOKEN"
+            echo "Add it in Settings -> Secrets and variables -> Actions, then run again."
             echo "Nothing was deployed."
             exit 1
           fi
@@ -118,11 +121,19 @@ jobs:
           fi
 
           printf '%s' "$JERVIS_API_TOKEN" | npx wrangler secret put JERVIS_API_TOKEN "${ENV_ARGS[@]}"
-          printf '%s' "$GEMINI_API_KEY"   | npx wrangler secret put GEMINI_API_KEY   "${ENV_ARGS[@]}"
+
+          # Provider keys are optional. Workers AI (the keyless provider, bound in
+          # wrangler.jsonc) answers without any of them, and it is the only
+          # provider that works in a country where Gemini is unavailable.
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf '%s' "$GEMINI_API_KEY" | npx wrangler secret put GEMINI_API_KEY "${ENV_ARGS[@]}"
+          else
+            echo "GEMINI_API_KEY not set; the keyless provider (Workers AI) will answer."
+          fi
           if [ -n "$GROQ_API_KEY" ]; then
             printf '%s' "$GROQ_API_KEY" | npx wrangler secret put GROQ_API_KEY "${ENV_ARGS[@]}"
           else
-            echo "GROQ_API_KEY not set; the fallback provider will be unavailable."
+            echo "GROQ_API_KEY not set; that fallback will be unavailable."
           fi
 
       - name: Deploy

@@ -1141,3 +1141,136 @@ test("MEM-3: the page bounds its own frame buffer too", async () => {
   assert.match(html, /buffer\.length > MAX_FRAME_CHARS/);
   assert.match(html, /oversized frame/);
 });
+
+/* --------------------- keyless provider (Workers AI) --------------------- */
+
+/** A fake AI binding shaped like the real one: stream of SSE frames, or an object. */
+function fakeAiBinding({ fail = false } = {}) {
+  const state = { calls: 0, inputs: [] };
+  return {
+    state,
+    async run(model, inputs) {
+      state.calls += 1;
+      state.inputs.push(inputs);
+      if (fail) throw new Error("quota exceeded");
+      if (inputs.stream) {
+        const enc = new TextEncoder();
+        return new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode('data: {"response":"မင်္ဂလာပါ"}\n\n'));
+            c.enqueue(enc.encode('data: {"response":"။ JERVIS"}\n\n'));
+            c.close();
+          },
+        });
+      }
+      return { response: "မင်္ဂလာပါ။ JERVIS အသင့်ပါ။" };
+    },
+  };
+}
+
+const KEYLESS_ENV = {
+  ENVIRONMENT: "staging",
+  AUTH_FAIL_CLOSED: "true",
+  JERVIS_API_TOKEN: AUTH_TOKEN,
+};
+
+test("WA-1: with NO API keys at all, a chat message is still answered", async () => {
+  // The reason this provider exists. A Gemini key cannot be created from every
+  // country, so an owner there deploys successfully and then gets nothing. With
+  // the `ai` binding present and zero keys, JERVIS must answer.
+  resetChatRateLimits();
+  const AI = fakeAiBinding();
+
+  const { text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: { ...KEYLESS_ENV, AI },
+    headers: AUTH,
+  });
+
+  assert.match(text, /"provider":"workers-ai"/, "the keyless provider must serve it");
+  assert.match(text, /မင်္ဂလာပါ/);
+  assert.match(text, /event: done/);
+  assert.equal(AI.state.calls, 1);
+});
+
+test("WA-2: with a Gemini key present, Gemini stays first", async () => {
+  // The keyless provider is a safety net, not a replacement. When a key exists
+  // it must not silently take over: Gemini is the better model and the only one
+  // that accepts images.
+  resetChatRateLimits();
+  const AI = fakeAiBinding();
+  const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"from gemini"}]},"finishReason":"STOP"}]}\n\n';
+
+  const { text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: BODY,
+    env: { ...KEYLESS_ENV, AI, GEMINI_API_KEY: FAKE_GEMINI_KEY },
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => new Response(sse, { status: 200 }),
+      sleep: async () => {},
+    },
+  });
+
+  assert.match(text, /"provider":"gemini"/);
+  assert.equal(AI.state.calls, 0, "the keyless provider must not be reached first");
+});
+
+test("WA-3: an image is never handed to the keyless text provider", async () => {
+  // Same invariant as IMG-1, for the new provider. Workers AI text models are
+  // text-only; sending an image would either error or, worse, answer from the
+  // caption alone.
+  resetChatRateLimits();
+  const AI = fakeAiBinding();
+  let geminiCalled = false;
+
+  await callWorker("/api/chat", {
+    method: "POST",
+    body: {
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "what is this" },
+            { type: "image", mimeType: "image/jpeg", data: "A".repeat(200) },
+          ],
+        },
+      ],
+    },
+    env: { ...KEYLESS_ENV, AI, GEMINI_API_KEY: FAKE_GEMINI_KEY },
+    headers: AUTH,
+    options: {
+      fetchImpl: async () => {
+        geminiCalled = true;
+        return new Response('data: {"candidates":[{"content":{"parts":[{"text":"a cat"}]}}]}\n\n', { status: 200 });
+      },
+      sleep: async () => {},
+    },
+  });
+
+  assert.equal(geminiCalled, true, "the image must go to the vision provider");
+  assert.equal(AI.state.calls, 0, "the text-only provider must be skipped entirely");
+});
+
+test("WA-4: /api/health reports the keyless provider separately", async () => {
+  // The owner's only diagnostic question when they have no keys is "will it
+  // reply at all?". That must be answerable from health without reading code.
+  const { body } = await callWorker("/api/health", { env: { ...KEYLESS_ENV, AI: fakeAiBinding() } });
+  assert.equal(body.capabilities.ai_keyless.provider, "workers-ai");
+  assert.equal(body.capabilities.ai_keyless.configured, true);
+  assert.equal(body.capabilities.ai_keyless.needs_key, false);
+  assert.equal(body.capabilities.ai_primary.configured, false, "no Gemini key in this env");
+});
+
+test("WA-5: the keyless provider needs no secret and no URL", async () => {
+  // It is an in-account RPC through the binding. There is no request URL a
+  // caller could influence, so it adds nothing to the SSRF surface -- and no
+  // secret to rotate. Asserting the absence is the point.
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/ai/providers/workers-ai.js", import.meta.url), "utf8");
+
+  assert.match(src, /env\.AI|binding\.run/, "it must go through the binding");
+  assert.equal(/https?:\/\//.test(src), false, "no endpoint, no fetch, no URL");
+  assert.equal(/apiKey|API_KEY/.test(src), false, "no key of any kind");
+});

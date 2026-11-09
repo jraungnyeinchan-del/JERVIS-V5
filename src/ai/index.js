@@ -1,5 +1,6 @@
 import { createGeminiProvider, GEMINI_DEFAULT_MODEL } from "./providers/gemini.js";
 import { createGroqProvider, GROQ_DEFAULT_MODEL } from "./providers/groq.js";
+import { createWorkersAiProvider, WORKERS_AI_DEFAULT_MODEL } from "./providers/workers-ai.js";
 import { createAiRouter } from "./router.js";
 import { createUsageTracker } from "./usage.js";
 
@@ -25,6 +26,14 @@ export function getAiConfig(env = {}) {
       model: env.GROQ_MODEL || GROQ_DEFAULT_MODEL,
       timeoutMs: numberOr(env.AI_TIMEOUT_MS, 30_000),
       retries: numberOr(env.AI_RETRIES, 1),
+    },
+    // No key by design: this provider reaches the model through the `ai`
+    // binding on the account that already runs this Worker. See the adapter
+    // header for why that matters to an owner who cannot obtain a Gemini key.
+    workersAi: {
+      binding: env.AI,
+      model: env.WORKERS_AI_MODEL || WORKERS_AI_DEFAULT_MODEL,
+      timeoutMs: numberOr(env.AI_TIMEOUT_MS, 30_000),
     },
   };
 }
@@ -79,20 +88,48 @@ export function createAi(env = {}, options = {}) {
   const config = getAiConfig(env);
   const { fetchImpl, sleep, now, logger } = options;
 
-  const primary = createGeminiProvider({ ...config.gemini, fetchImpl, sleep, now });
-  const fallback = createGroqProvider({ ...config.groq, fetchImpl, sleep, now });
+  const gemini = createGeminiProvider({ ...config.gemini, fetchImpl, sleep, now });
+  const groq = createGroqProvider({ ...config.groq, fetchImpl, sleep, now });
+  const workersAi = createWorkersAiProvider({ ...config.workersAi, now });
+
+  /**
+   * ORDER DEPENDS ON WHAT IS CONFIGURED, DELIBERATELY.
+   *
+   * With a Gemini key present, Gemini stays first: it is the better model and
+   * the image path requires it.
+   *
+   * With NO key at all, Workers AI goes first. That is the whole point of this
+   * provider -- an owner who could not create a Gemini key must still get an
+   * answer, and putting an unconfigured provider first would waste a failover
+   * hop on every single message.
+   *
+   * Workers AI is always kept in the chain, last or first, because it needs no
+   * secret: it is the one provider that cannot stop working because a key was
+   * rotated, revoked or never obtainable.
+   */
+  const chain = config.gemini.apiKey
+    ? [gemini, workersAi, groq]
+    : [workersAi, gemini, groq];
 
   const usage = options.usage || getUsageTracker(env, now);
 
-  const router = createAiRouter({ primary, fallback, usage, logger, now });
+  const router = createAiRouter({ providers: chain, usage, logger, now });
 
-  return { router, usage, providers: { primary, fallback } };
+  return { router, usage, providers: { gemini, groq, workersAi } };
 }
 
 /** Secret-free capability snapshot for /api/health. */
 export function getAiCapabilities(env = {}) {
   const config = getAiConfig(env);
   return {
+    workers_ai: {
+      provider: "workers-ai",
+      model: config.workersAi.model,
+      configured: Boolean(env.AI && typeof env.AI.run === "function"),
+      vision: false,
+      stream: true,
+      needs_key: false,
+    },
     primary: {
       provider: "gemini",
       model: config.gemini.model,

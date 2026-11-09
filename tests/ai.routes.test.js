@@ -307,13 +307,25 @@ test("POST /api/ai/stream emits SSE meta/delta/done events", async () => {
 });
 
 test("GET /api/ai/providers lists capabilities without secrets", async () => {
+  // CHANGED: the chain grew from two providers to three. Workers AI was added
+  // because Gemini keys cannot be obtained in every country, and Workers AI
+  // needs no key at all -- it runs on the Cloudflare account that already hosts
+  // the Worker. With a Gemini key present, Gemini stays first (better model, and
+  // the only one that accepts images); Workers AI is next so an answer arrives
+  // even when both keyed providers fail; Groq is last.
+  //
+  // This is a real behaviour change, not a test fix: the length assertion was
+  // correct when the chain had two members and is wrong now.
   fresh();
   const { res, body } = await callWorker("/api/ai/providers", { env: ENV });
   assert.equal(res.status, 200);
-  assert.equal(body.providers.length, 2);
-  assert.equal(body.providers[0].name, "gemini");
-  assert.equal(body.providers[1].name, "groq");
-  assert.equal(body.providers[1].capabilities.vision, false);
+  assert.deepEqual(
+    body.providers.map((p) => p.name),
+    ["gemini", "workers-ai", "groq"],
+    "keyed primary first, keyless provider second, keyed fallback last"
+  );
+  assert.equal(body.providers[1].capabilities.vision, false, "Workers AI text models are text-only");
+  assert.equal(body.providers[2].capabilities.vision, false);
   assert.ok(!JSON.stringify(body).includes(FAKE_GEMINI_KEY));
 });
 

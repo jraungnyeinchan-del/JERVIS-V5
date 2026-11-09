@@ -1,27 +1,60 @@
-# 🚀 မနက်ဖန် မနက် — JERVIS အလုပ်လုပ်နေစေရန် (၁၀ မိနစ်)
+# 🚀 မနက်ဖန် မနက် — JERVIS အလုပ်လုပ်နေစေရန် (၅ မိနစ်)
+
+> **Gemini key မရဘူးလား?** **ကောင်းပါပြီ — key မလိုပါ။**
+> JERVIS တွင် **Cloudflare Workers AI** ပါဝင်သည်။ ၎င်းသည် သင့် Cloudflare အကောင့်ထဲမှာတင်
+> အလုပ်လုပ်သည် — **key မလို၊ region မေးခွန်း မရှိ၊ အခမဲ့**။
+> အောက်က **လမ်းကြောင်း A** ကို လိုက်ပါ။
 
 ဤစာမျက်နှာက **အပေါ်ဆုံးမှ စဖတ်ပါ**။ အောက်က အပိုင်းများက အသေးစိတ် ရှင်းလင်းချက် ဖြစ်သည်။
 
-## လုပ်ရမည့်အရာ ၄ ခုသာ
+---
 
-| # | လုပ်ရမည် | အချိန် | ဘယ်မှာ |
-|---|---|---|---|
-| 1 | API key ၂ ခု ယူ | ၃ မိနစ် | AI Studio, Groq |
-| 2 | ကိုယ်ပိုင် token ၁ ခု ဖန်တီး | ၁ မိနစ် | uuidgenerator.net |
-| 3 | GitHub တွင် secret ၅ ခု ထည့် | ၄ မိနစ် | GitHub → Settings |
-| 4 | Actions → Run workflow | ၂ မိနစ် | GitHub |
+## လမ်းကြောင်း A — key မပါဘဲ (Gemini မရလျှင် ဤဟာ)
 
-ပြီးလျှင် → **ဖုန်း home screen တွင် ထည့်ပါ** → သုံးပါ။
+| # | လုပ်ရမည် | အချိန် |
+|---|---|---|
+| 1 | ကိုယ်ပိုင် token ၁ ခု ဖန်တီး (uuidgenerator.net) | ၁ မိနစ် |
+| 2 | Cloudflare API token + Account ID ယူ | ၂ မိနစ် |
+| 3 | GitHub secret **၃ ခု** ထည့် | ၂ မိနစ် |
+| 4 | Actions → Run workflow | ၁ မိနစ် |
+
+**Secret ၃ ခုသာ:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `JERVIS_API_TOKEN`
+
+> **AI key မလိုပါ။** Workers AI က binding ဖြင့် အလုပ်လုပ်သည် — secret မဟုတ်ပါ။
+> `wrangler.jsonc` ထဲတွင် ကျွန်ုပ် ထည့်ပြီးသား ဖြစ်သည်။ သင် ဘာမှ ထပ်လုပ်ရန် မလိုပါ။
+
+| အရာ | လမ်းကြောင်း A | လမ်းကြောင်း B |
+|---|---|---|
+| အဖြေ ရ | ✅ | ✅ |
+| မြန်မာလို ဖြေ | ✅ (Llama 3.3) | ✅ (Gemini) |
+| ပုံပို့ | ❌ | ✅ |
+| ကန့်သတ် | တစ်ရက် neuron ၁၀,၀၀၀ (~အဖြေ ၈၀) | Gemini free tier |
+| ကုန်ကျ | $0 | $0 |
+| လိုအပ် | Cloudflare အကောင့်သာ | + Gemini key |
+
+---
+
+## လမ်းကြောင်း B — Gemini key ရလျှင် (ပိုကောင်းသည်၊ ပုံပို့ရသည်)
+
+| # | လုပ်ရမည် | အချိန် |
+|---|---|---|
+| 1 | Gemini key + Groq key ယူ | ၃ မိနစ် |
+| 2 | ကိုယ်ပိုင် token ဖန်တီး | ၁ မိနစ် |
+| 3 | GitHub တွင် secret **၅ ခု** ထည့် | ၄ မိနစ် |
+| 4 | Actions → Run workflow | ၂ မိနစ် |
+
+---
 
 ## ⚠️ အရေးကြီးဆုံး — မလုပ်ရသောအရာ
 - key များကို **ဤ chat ထဲ မပို့ပါနှင့်**
 - Cloudflare dashboard ၏ **Git integration နှင့် GitHub Actions နှစ်ခုစလုံး မဖွင့်ပါနှင့်** (deploy တိုက်မိမည်)
-- Production ကို မစမ်းမီ staging တွင် အဆင့် ၅ စာရင်း အားလုံး အောင်ပါစေ
+- Production ကို မစမ်းမီ staging တွင် စစ်ဆေးစာရင်း အားလုံး အောင်ပါစေ
 
 ---
 
 # ဖုန်းကနေ JERVIS ကို Deploy လုပ်နည်း
 ### Deploy JERVIS from your phone — the whole thing, step by step
+
 
 ဒီလမ်းညွှန်က သင့် Android ဖုန်းတစ်လုံးတည်းနှင့် **၁၅ မိနစ်အတွင်း** JERVIS ကို အသုံးပြုနိုင်အောင် လုပ်ပေးမည်။ ကွန်ပျူတာ မလိုပါ။ Terminal မလိုပါ။
 
@@ -103,11 +136,14 @@ Deploy ပြီးလျှင် Worker ကို ဖွင့်ပါ:
 
 Secret တစ်ခုချင်းစီအတွက် **+ Add** နှိပ်ပါ:
 
-| # | Type | Name | Value |
-|---|---|---|---|
-| 1 | **Secret** | `JERVIS_API_TOKEN` | အဆင့် ၁.၃ တွင် ဖန်တီးထားသော token |
-| 2 | **Secret** | `GEMINI_API_KEY` | အဆင့် ၁.၁ key |
-| 3 | **Secret** | `GROQ_API_KEY` | အဆင့် ၁.၂ key |
+| # | Type | Name | Value | လိုအပ်? |
+|---|---|---|---|---|
+| 1 | **Secret** | `JERVIS_API_TOKEN` | အဆင့် ၁.၃ တွင် ဖန်တီးထားသော token | **မဖြစ်မနေ** |
+| 2 | **Secret** | `GEMINI_API_KEY` | အဆင့် ၁.၁ key | ရလျှင် ထည့်ပါ |
+| 3 | **Secret** | `GROQ_API_KEY` | အဆင့် ၁.၂ key | ရလျှင် ထည့်ပါ |
+
+> **`JERVIS_API_TOKEN` သာ မဖြစ်မနေ ဖြစ်သည်။** Provider key များ မထည့်လျှင်လည်း
+> Workers AI (keyless provider) က ဖြေပေးမည်။
 
 ⚠️ **Type ကို "Secret" ဟု ရွေးရမည်** — "Text" မဟုတ်ပါ။ Text ဖြစ်လျှင် dashboard တွင် ဖတ်နိုင်မည်။
 

@@ -40,6 +40,17 @@ export function getCapabilities(env = {}) {
       vision: ai.fallback.vision,
       stream: ai.fallback.stream,
     },
+    // The keyless provider. Surfaced separately because it answers the only
+    // question that matters to an owner who could not obtain a Gemini key:
+    // "will JERVIS reply at all?" -- and the answer is yes if this is true.
+    ai_keyless: {
+      provider: ai.workers_ai.provider,
+      model: ai.workers_ai.model,
+      configured: ai.workers_ai.configured,
+      vision: ai.workers_ai.vision,
+      stream: ai.workers_ai.stream,
+      needs_key: false,
+    },
     web_search: {
       provider: "tavily",
       configured: Boolean(env.TAVILY_API_KEY),

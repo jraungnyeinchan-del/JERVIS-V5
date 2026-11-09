@@ -437,6 +437,14 @@ export function htmlPage() {
         }
         var p = (h.capabilities && h.capabilities.ai_primary) || {};
         var f = (h.capabilities && h.capabilities.ai_fallback) || {};
+        // The keyless provider (Workers AI) answers without any API key. If it is
+        // bound, JERVIS works -- so it must not be reported as needing a key.
+        // This is the case for an owner who could not obtain a Gemini key at all.
+        var k = (h.capabilities && h.capabilities.ai_keyless) || {};
+        if (k.configured) {
+          setChip(env + " · အသင့် (" + (k.provider || "keyless") + ")", "on");
+          return;
+        }
         if (!p.configured && !f.configured) {
           // NOT a token problem, so do not open the token box -- the owner would
           // type a token that is already set and still be stuck. This one can

@@ -6,6 +6,21 @@
   "observability": {
     "enabled": true
   },
+
+  // ---------------------------------------------------------------------
+  // WORKERS AI — the provider that needs no API key.
+  //
+  // This is a BINDING, not a secret: the model runs on the same Cloudflare
+  // account that hosts this Worker, so there is nothing to paste, store, rotate
+  // or leak. It matters because a Gemini key cannot be created from every
+  // country; without this, those owners deploy successfully and then get no
+  // answer at all.
+  //
+  // Free tier: 10,000 neurons/day (roughly 80 medium Llama 3.3 answers).
+  // ---------------------------------------------------------------------
+  "ai": {
+    "binding": "AI"
+  },
   "vars": {
     "APP_NAME": "JERVIS V5",
     "APP_VERSION": "5.0.0",
@@ -14,6 +29,7 @@
     // --- Stage 6: AI provider layer (non-secret settings only) ---
     // API keys are NEVER here. Set them with `wrangler secret put`.
     "GEMINI_MODEL": "gemini-3.8-flash",
+    "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "GROQ_MODEL": "llama-3.3-70b-versatile",
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
@@ -53,12 +69,18 @@
       // Informational only: the derived name is authoritative.
       "name": "jervis-v5-staging",
 
+      // Bindings are not inherited from the top level; staging must restate it
+      // or the staging Worker would have no AI at all.
+      "ai": {
+        "binding": "AI"
+      },
       "vars": {
         "APP_NAME": "JERVIS V5 (staging)",
         "APP_VERSION": "5.0.0-staging",
         "ENVIRONMENT": "staging",
 
         "GEMINI_MODEL": "gemini-3.8-flash",
+        "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
         "GROQ_MODEL": "llama-3.3-70b-versatile",
 
         // Tighter than production on purpose: surface real failures instead of
