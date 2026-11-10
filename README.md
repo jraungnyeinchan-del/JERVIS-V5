@@ -2,16 +2,20 @@
 
 Independent AI agent backend on Cloudflare Workers.
 
-**Current stage:** verified backend foundation (routes, config, tests).
-The agent features (planning, tools, memory, research) are **not built yet**.
+**Current stage:** Stage 6 — AI provider integration layer (Gemini primary,
+Groq fallback). Memory, research, tools and planning are **not built yet**.
 
 ## Status — verified, not assumed
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 7/7 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 4.90 KiB bundle |
-| Live runtime (`wrangler dev` + curl) | ✅ `/` 200, `/api/health` 200, unknown 404, wrong method 405 |
+| Unit tests (`npm test`) | ✅ 154/154 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 70.61 KiB bundle (17.36 KiB gzip) |
+| Live runtime (`wrangler dev` + curl) | ✅ auth, fail-closed, CORS, usage, 400/401/403/503 verified |
+| Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
+| Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
+| Final audit of PR #2 | ⚠️ REQUEST CHANGES — 4 findings, remediated (`docs/PR-2-INDEPENDENT-FINAL-AUDIT.md`, `docs/PR-2-AUDIT-REMEDIATION.md`) |
+| **Real provider call with a live key** | ❌ **never succeeded — all tests use mocks** |
 | Deployed to Cloudflare | ❌ not yet |
 
 ## Endpoints
@@ -19,7 +23,28 @@ The agent features (planning, tools, memory, research) are **not built yet**.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/` | Landing payload — confirms the Worker is alive |
-| `GET` | `/api/health` | Health JSON: version, uptime, which capabilities are configured |
+| `GET` | `/api/health` | Health JSON: version, uptime, capabilities, auth status |
+| `POST` | `/api/ai/generate` | Completion (Gemini → Groq failover) |
+| `POST` | `/api/ai/stream` | SSE stream: `meta` → `delta`* → `done` |
+| `POST` | `/api/ai/vision` | Image + text completion (Gemini only) |
+| `POST` | `/api/ai/classify` | Strict JSON classification, temperature 0 |
+| `POST` | `/api/ai/summarize` | Faithful summarization |
+| `GET` | `/api/ai/providers` | Secret-free provider/capability snapshot |
+| `GET` | `/api/ai/usage` | Per-isolate usage counters |
+
+### Quick example
+
+```bash
+curl -X POST https://<worker>/api/ai/generate \
+  -H "authorization: Bearer $JERVIS_API_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"messages":[{"role":"user","content":"ဟယ်လို JERVIS"}],"system":"Reply in Burmese."}'
+```
+
+```json
+{ "ok": true, "text": "...", "provider": "gemini",
+  "model": "gemini-3.8-flash", "failover": false }
+```
 
 `/api/health` reports secrets as **booleans only** (`configured: true/false`).
 It never returns an API key.
@@ -28,29 +53,53 @@ It never returns an API key.
 
 ```
 src/
-  index.js            Worker entry point + top-level error boundary
-  http/response.js    JSON response helpers (ok / fail / notFound)
-  http/router.js      explicit method+path router
-  config/app.js       non-secret config + capability flags
-  routes/system.js    GET / and GET /api/health
-tests/worker.test.js  node:test suite, runs against the real fetch handler
-docs/AUDIT.md         repository audit report
-wrangler.jsonc        Worker configuration
+  index.js              Worker entry point + top-level error boundary
+  http/response.js      JSON response helpers (ok / fail / notFound)
+  http/router.js        explicit method+path router
+  http/body.js          JSON body reading + size limits
+  http/auth.js          bearer auth, constant-time compare, rate limiter
+  config/app.js         non-secret config + capability flags
+  routes/system.js      GET / and GET /api/health
+  routes/ai.js          /api/ai/* endpoints
+  ai/contract.js        normalized request shape + validation
+  ai/errors.js          AiError taxonomy (code → status/retry/failover)
+  ai/http.js            timeouts, retries, Retry-After, SSE parsing
+  ai/router.js          capability-aware failover
+  ai/usage.js           token/request accounting
+  ai/index.js           env → provider wiring
+  ai/providers/         gemini.js, groq.js
+tests/                  node:test suites (85 tests, no network)
+docs/AUDIT.md           stage-5 audit report
+docs/STAGE-6-AI-PROVIDERS.md  stage-6 report (bugs found, security review)
+wrangler.jsonc          Worker configuration
 ```
 
 ## Local development
 
 ```bash
 npm install
-npm test          # run tests
+npm test          # run tests (offline, no network)
 npm run dev       # local server on http://localhost:8787
 npm run check     # syntax check all source
 npm run deploy:dry  # verify the bundle builds
+npm run verify    # check + test + dry-run build, in one command
 ```
+
+⚠️ **Local calls need authentication too.** A fresh `.dev.vars` has no
+`JERVIS_API_TOKEN`, and the AI endpoints are **fail-closed** by default — they
+return `503 auth_not_configured`. To open them on your own machine, set both:
+
+```
+ENVIRONMENT=development
+AUTH_FAIL_CLOSED=false
+```
+
+`ENVIRONMENT=development` alone is **not** enough.
 
 ## Secrets
 
-Secrets are **never** committed. `.gitignore` blocks `.dev.vars` and `.env*`.
+Secrets are **never** committed. `.gitignore` blocks `.dev.vars`, `.dev.vars.*`
+(per-environment, e.g. `.dev.vars.staging`), and `.env*`.
 
 **Local:** copy `.dev.vars.example` to `.dev.vars` and fill in values.
 
@@ -59,12 +108,92 @@ Secrets are **never** committed. `.gitignore` blocks `.dev.vars` and `.env*`.
 ```bash
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put GROQ_API_KEY
+npx wrangler secret put JERVIS_API_TOKEN   # guards /api/ai/* — set this!
 npx wrangler secret put TAVILY_API_KEY
 ```
 
+Or on a phone: Cloudflare Dashboard → Workers & Pages → `jervis-v5` →
+Settings → Variables and Secrets → add each as type **Secret**.
+
+> 🔒 **Authentication is fail-closed by default, in every environment.**
+> If `JERVIS_API_TOKEN` is missing, every `/api/ai/*` request is refused with
+> `503 auth_not_configured`. A missing secret never opens the wallet.
+
+**The policy, exactly** (implemented in `src/http/auth.js`):
+
+| `ENVIRONMENT` | `AUTH_FAIL_CLOSED` | Result | `auth.state` |
+|---|---|---|---|
+| `production` | any value — **ignored** | **fail closed** | `disabled` |
+| `staging` | any value — **ignored** | **fail closed** | `disabled` |
+| *unset* | any value | **fail closed** | `disabled` |
+| any other value (e.g. `preview`) | any value | **fail closed** | `disabled` |
+| `development` / `local` | unset, `true`, or anything else | **fail closed** | `disabled` |
+| `development` / `local` | **`false`** (explicit) | open — documented local-only exception | `open` |
+| any | token is set and verified | token required | `enforced` |
+
+- **Production and staging can never disable fail-closed.** The protected-
+  environment floor is evaluated *before* the flag, so no variable, typo, or
+  future edit can open them. `AUTH_FAIL_CLOSED` only ever affects
+  `development`/`local`.
+- **An unset variable never disables authentication.** Only the literal string
+  `false` opts out, and only in a local environment.
+- `/api/health` reports `auth.state`, `auth.environment`, and
+  `auth.policy_source` so the posture is auditable from a browser.
+
+**Required staging secrets** (each environment has its OWN secret store —
+secrets are never inherited):
+
+```bash
+npx wrangler secret put GEMINI_API_KEY      --env staging
+npx wrangler secret put GROQ_API_KEY        --env staging
+npx wrangler secret put JERVIS_API_TOKEN    --env staging
+```
+
+Use **different values** from production, and never omit `--env staging`:
+without it the command writes to the **production** Worker.
+
+### CORS
+
+Browser access is an **allowlist**, never `*` (these endpoints spend credits).
+Set `ALLOWED_ORIGINS` (comma-separated) in `wrangler.jsonc` / Dashboard:
+
+```
+"ALLOWED_ORIGINS": "https://your-frontend.pages.dev"
+```
+
+Default is `http://localhost:8787,http://127.0.0.1:8787` for local dev. An
+unlisted origin gets `403` on preflight, so a misconfiguration is obvious.
+
 ## Not yet implemented
 
-D1 database, KV cache, R2 storage bindings; Gemini/Groq AI client; Tavily search;
-memory; tool execution; planning loop; Cloudflare Pages frontend.
+D1 database, KV cache, R2 storage bindings; Tavily web search; memory; tool
+execution; planning loop; vision/voice beyond image input; Cloudflare Pages
+frontend.
 
-See `docs/AUDIT.md` for the full audit, findings and next stages.
+**Known limitations of the AI layer** (details in `docs/STAGE-6-AI-PROVIDERS.md`):
+- Rate limiting and usage counters are per Worker isolate, not durable.
+- Groq cannot serve vision requests (no vision model in its production tier),
+  so image requests require Gemini.
+- **No provider call has been verified with a real key yet. All provider tests
+  use mocks.**
+- Rate limiting is **per Worker isolate**, not distributed (30/min *per isolate*).
+- `/api/ai/usage` accumulates within one isolate but is **not durable** and is
+  not shared across isolates or locations. It is not a cost control until it is
+  D1-backed (Stage 7). The payload states this in its `durable`/`note` fields.
+- Gemini thinking levels are resolved per model: `minimal` is rejected by
+  `gemini-3.8-flash`, so it is downgraded automatically.
+
+See `docs/AUDIT.md` for the stage-5 audit and `docs/STAGE-6-AI-PROVIDERS.md`
+for the stage-6 report.
+
+## Roadmap
+
+| Stage | Scope | Status |
+|---|---|---|
+| 5 | Backend foundation | ✅ merged |
+| 6 | AI provider layer (Gemini + Groq) | ✅ implemented, audited, 108 tests — awaiting one live provider call |
+| 7 | D1 + KV persistent memory | ⏳ next |
+| 8 | Web research (Tavily) | ⏳ |
+| 9 | Autonomous agent engine | ⏳ |
+| 10 | Vision and voice | ⏳ |
+| 11–17 | Hardening, frontend, projects, perf, E2E, deploy, Android | ⏳ |

@@ -1,0 +1,879 @@
+/**
+ * JERVIS V5 — the browser UI, served as one self-contained HTML document.
+ *
+ * WHY ONE FILE, NO FRAMEWORK, NO BUILD STEP
+ * The owner uses an Android phone through the Cloudflare dashboard. A bundler
+ * or a Pages deployment would add a second thing to maintain, a second place to
+ * put the API token, and a second origin to add to CORS. This page is served by
+ * the same Worker that answers the API, so:
+ *   - there is no build step and nothing to publish separately,
+ *   - the browser calls `/api/chat` on the SAME origin (no CORS preflight),
+ *   - an update is just a new Worker deployment.
+ *
+ * SECURITY NOTES (these are load-bearing, not decoration)
+ *  1. The bearer token lives in the phone's localStorage only. It is never
+ *     embedded in this HTML, never sent anywhere except this origin, and can be
+ *     wiped with the "sign out" button.
+ *  2. All model output is written with `textContent`, never `innerHTML`. Model
+ *     output is untrusted text; assigning it as HTML would be script injection.
+ *  3. There is no `eval`, no `new Function`, no dynamic import.
+ *  4. The response sends a strict Content-Security-Policy, so even a mistake
+ *     above could not load remote script.
+ */
+
+/** Escapes text for safe inclusion in HTML text nodes. */
+export function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+const STYLES = `
+:root{
+  --bg:#0b0f14; --panel:#131a23; --panel-2:#1a2431; --line:#243040;
+  --fg:#e6edf6; --dim:#8b9bb0; --accent:#4da3ff; --ok:#3ecf8e;
+  --warn:#ffb020; --err:#ff5f6d; --user:#1d2b3d;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* Author styles beat the UA sheet, so any element given a display value stayed
+   visible even with the hidden attribute set. .preview is display:flex, so the
+   empty preview box (border, broken image, delete button) sat on the page from
+   load until this rule existed. Measured with getComputedStyle before the fix:
+   preview.hidden=true, display=flex. */
+[hidden]{display:none !important}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--fg);
+  font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Myanmar",sans-serif;
+  display:flex; flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+header{
+  display:flex; align-items:center; gap:10px; justify-content:space-between;
+  padding:12px 14px; border-bottom:1px solid var(--line);
+  background:rgba(11,15,20,.95); position:sticky; top:0; z-index:5;
+  backdrop-filter:blur(8px);
+}
+h1{margin:0; font-size:17px; letter-spacing:.5px; font-weight:650}
+h1 b{color:var(--accent); font-weight:650}
+.chip{
+  font-size:11.5px; padding:4px 9px; border-radius:999px;
+  border:1px solid var(--line); color:var(--dim); white-space:nowrap;
+}
+.chip.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
+.chip.off{color:var(--warn); border-color:#4d3d1f; background:#201860}
+.chip.err{color:var(--err); border-color:#4d1f24; background:#200e10}
+main{
+  flex:1; overflow-y:auto; padding:14px;
+  display:flex; flex-direction:column; gap:12px;
+  -webkit-overflow-scrolling:touch;
+}
+.msg{
+  max-width:92%; padding:11px 14px; border-radius:16px;
+  white-space:pre-wrap; word-wrap:break-word; overflow-wrap:anywhere;
+  animation:pop .16s ease-out;
+}
+@keyframes pop{from{opacity:0; transform:translateY(4px)}to{opacity:1;transform:none}}
+.msg.user{align-self:flex-end; background:var(--user); border:1px solid #27384f; border-bottom-right-radius:6px}
+.msg.bot{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:6px}
+.msg.note{
+  align-self:center; background:#201318; border:1px solid #4d1f24;
+  color:#ffc2c6; font-size:13.5px; max-width:100%;
+}
+.msg.note code{color:#fff; background:#00000055; padding:1px 5px; border-radius:5px}
+.meta{
+  align-self:flex-start; font-size:11px; color:var(--dim);
+  margin:-6px 0 0 6px; letter-spacing:.2px;
+}
+.composer{
+  display:flex; gap:8px; padding:10px 12px 14px; align-items:flex-end;
+  border-top:1px solid var(--line); background:var(--panel);
+}
+.attach{
+  min-width:46px; width:46px; height:46px; padding:0; border-radius:13px;
+  background:var(--panel-2); color:var(--dim); border:1px solid var(--line);
+  font-size:19px; line-height:1; display:grid; place-items:center;
+}
+.attach.on{color:var(--accent); border-color:var(--accent)}
+button.stop{
+  background:var(--err); color:#fff; border:0; border-radius:10px;
+  padding:0 12px; font:inherit; font-weight:600;
+}
+.preview{
+  display:flex; gap:8px; padding:0 12px 8px; background:var(--panel);
+}
+.preview img{
+  width:58px; height:58px; object-fit:cover; border-radius:10px;
+  border:1px solid var(--line);
+}
+.preview .rm{
+  align-self:center; background:transparent; border:0; color:var(--err);
+  font-size:12.5px; padding:4px 6px; min-width:0;
+}
+.msg img.photo{
+  display:block; max-width:100%; border-radius:10px; margin-top:6px;
+}
+textarea{
+  flex:1; resize:none; min-height:46px; max-height:140px;
+  background:var(--panel-2); color:var(--fg);
+  border:1px solid var(--line); border-radius:13px;
+  padding:12px 13px; font:inherit; outline:none;
+}
+textarea:focus{border-color:var(--accent)}
+button{
+  font:inherit; font-weight:600; border:0; border-radius:13px;
+  padding:0 18px; background:var(--accent); color:#04121f;
+  min-width:76px; cursor:pointer;
+}
+button:disabled{opacity:.45; cursor:default}
+button.ghost{background:transparent; color:var(--dim); border:1px solid var(--line); min-width:0; padding:0 12px; font-size:13px}
+.setup{
+  padding:12px 14px; border-top:1px solid var(--line); background:#12181f;
+  font-size:13.5px; color:var(--dim);
+}
+.setup input{
+  width:100%; margin:8px 0; background:var(--panel-2); color:var(--fg);
+  border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:inherit;
+}
+.setup .row{display:flex; gap:8px; align-items:center}
+.hint{font-size:12px; color:var(--dim); line-height:1.5}
+`;
+
+/**
+ * The page. Kept as a function so the caller controls status codes and headers,
+ * and so the token can never be interpolated into the document.
+ */
+/**
+ * Web app manifest. Served as JSON with the page, so the Worker stays one
+ * deployment with no static assets to keep in sync.
+ */
+export function webManifest() {
+  return {
+    name: "JERVIS V5",
+    short_name: "JERVIS",
+    description: "JERVIS V5 — ကိုယ်ပိုင် AI",
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    background_color: "#0b0f14",
+    theme_color: "#0b0f14",
+    lang: "my",
+    icons: [
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+    ],
+  };
+}
+
+/**
+ * App icon, inline as SVG.
+ *
+ * WHY SVG AND NOT PNG: a PNG would be a binary blob in the repository that
+ * nobody can edit and that has to be re-cut for every size. This is 300 bytes of
+ * text, renders crisply at every density, and Android accepts it for a home
+ * screen shortcut. It draws the same "J" as the header.
+ */
+export function appIcon() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+<rect width="192" height="192" rx="40" fill="#0b0f14"/>
+<rect x="24" y="24" width="144" height="144" rx="28" fill="#131a23" stroke="#243040" stroke-width="2"/>
+<text x="96" y="132" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif"
+ font-size="96" font-weight="700" fill="#4da3ff" text-anchor="middle">J</text>
+</svg>`;
+}
+
+export function htmlPage() {
+  // NOTE: everything between the script tags is served as-is. It contains no
+  // backticks so this outer template literal stays unambiguous.
+  return `<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>JERVIS V5</title>
+<!-- Home-screen install. The owner will add this to an Android home screen on
+     day one; without a manifest and a theme colour the icon is a generic globe
+     and the status bar is white on a dark page. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0f14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<style>${STYLES}</style>
+</head>
+<body>
+<header>
+  <h1>JERVIS <b>V5</b></h1>
+  <button class="ghost" id="newchat">အသစ်</button>
+  <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
+</header>
+
+<main id="log">
+  <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
+</main>
+
+<section class="setup" id="setup" hidden>
+  <div><b>API token လိုအပ်ပါသည်</b></div>
+  <button class="ghost" id="selftest" style="margin-top:8px">AI စမ်းသပ်စစ်ဆေး</button>
+<div class="hint">
+    Cloudflare Dashboard → Workers &amp; Pages → သင့် Worker → Settings →
+    Variables and Secrets မှ <code>JERVIS_API_TOKEN</code> တန်ဖိုးကို ထည့်ပါ။
+    ဤဖုန်းထဲတွင်သာ သိမ်းထားမည်။
+  </div>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Bearer token">
+  <div class="row">
+    <button id="save">သိမ်းမည်</button>
+    <button class="ghost" id="forget">ဖျက်မည်</button>
+  </div>
+</section>
+
+<div class="preview" id="preview" hidden>
+  <img id="previewImg" alt="">
+  <button class="rm" id="removeImg">ဖျက်မည်</button>
+</div>
+
+<div class="composer">
+  <button class="attach" id="attach" aria-label="ပုံ ထည့်">＋</button>
+  <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
+  <button id="send">ပို့</button>
+  <button id="stop" class="stop" hidden>ရပ်</button>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TOKEN_KEY = "jervis.token";
+  var log = document.getElementById("log");
+  var input = document.getElementById("input");
+  var sendBtn = document.getElementById("send");
+  var stopBtn = document.getElementById("stop");
+  // Holds the AbortController for the answer currently being received, so the
+  // owner can stop it and so a finished request never leaves a live controller.
+  var inflight = null;
+  // Generation counter for the answer currently being received. Pressing stop
+  // bumps it, so frames still in the pipeline from the abandoned request cannot
+  // write into a new bubble, and the abandoned promise chain cannot re-enable
+  // the composer a second time.
+  var gen = 0;
+  var activeReply = null;
+  var statusEl = document.getElementById("status");
+  var setupEl = document.getElementById("setup");
+  var tokenEl = document.getElementById("token");
+
+  var history = [];
+  var busy = false;
+
+  /**
+   * Conversation persistence.
+   *
+   * On a phone the tab is killed constantly -- switching apps is enough -- and a
+   * page reload used to erase the whole conversation with no warning. The
+   * history is kept in localStorage so reopening the page restores it, images
+   * included (they were already pruned to fit, see pruneHistory).
+   *
+   * Stored under the same-origin localStorage the token already uses, so nothing
+   * new leaves the device. A corrupt or oversized entry is discarded rather than
+   * crashing the page: losing the transcript is annoying, a blank screen is worse.
+   */
+  var HISTORY_KEY = "jervis.history";
+  var HISTORY_KEEP = 40;      // turns kept on disk
+  var HISTORY_STORE_MAX = 900 * 1024;
+
+  function saveHistory() {
+    try {
+      var trimmed = history.slice(-HISTORY_KEEP);
+      // Text only: an unsent image can be re-sent, and a stored one would crowd
+      // the body limit that pruneHistory exists to respect.
+      var plain = trimmed.map(function (m) {
+        var text = typeof m.content === "string"
+          ? m.content
+          : m.content.filter(function (p) { return p.type === "text"; })
+              .map(function (p) { return p.text; }).join(" ");
+        return { role: m.role, content: text };
+      });
+      var json = JSON.stringify(plain);
+      if (json.length > HISTORY_STORE_MAX) return;
+      localStorage.setItem(HISTORY_KEY, json);
+    } catch (e) { /* private mode or quota: session only */ }
+  }
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(HISTORY_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      for (var i = 0; i < parsed.length; i += 1) {
+        var m = parsed[i];
+        if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") continue;
+        history.push({ role: m.role, content: m.content });
+        // Rebuild the transcript as text nodes. Never innerHTML.
+        bubble(m.content, m.role === "user" ? "user" : "bot");
+      }
+      if (history.length) scrollDown();
+    } catch (e) { history.length = 0; }
+  }
+
+  function clearHistory() {
+    history.length = 0;
+    try { localStorage.removeItem(HISTORY_KEY); } catch (e) { /* ignore */ }
+    // Keep the greeting bubble, drop everything else.
+    while (log.children.length > 1) log.removeChild(log.lastChild);
+  }
+
+  function token() {
+    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  }
+  function setToken(v) {
+    try {
+      if (v) localStorage.setItem(TOKEN_KEY, v);
+      else localStorage.removeItem(TOKEN_KEY);
+    } catch (e) { /* private mode: session only */ }
+  }
+
+  // Untrusted text goes in as a text node, never as HTML.
+  function bubble(text, kind) {
+    var el = document.createElement("div");
+    el.className = "msg " + (kind || "bot");
+    el.textContent = text;
+    log.appendChild(el);
+    return el;
+  }
+
+  function meta(text) {
+    var el = document.createElement("div");
+    el.className = "meta";
+    el.textContent = text;
+    log.appendChild(el);
+    return el;
+  }
+
+  function note(text) {
+    var el = document.createElement("div");
+    el.className = "msg note";
+    el.textContent = text;
+    log.appendChild(el);
+    return el;
+  }
+
+  /**
+   * Keeps the conversation history inside the Worker's body limit.
+   *
+   * MEASURED DEFECT THIS FIXES
+   * Each photo is up to 600 kB of base64 and was kept in the history array
+   * forever, and that array is resent on every turn. Two photos put the request body at
+   * 1,229,038 characters against a 750,000-byte limit, so from then on EVERY
+   * message failed with 413 -- including plain text questions -- and the error
+   * blamed the image the owner had not sent. The chat was permanently broken
+   * with no way back except reloading the page.
+   *
+   * Old images are replaced with a short placeholder rather than dropped: the
+   * shape of the conversation stays (the model still sees that a picture was
+   * sent and what was asked about it), only the pixels go. The newest turns are
+   * never touched, so following up on the photo just sent always works.
+   */
+  // 640 KiB of history plus the question text and JSON wrapper stays under the
+  // Worker's 750,000-byte limit. One full-size photo (600 KiB before base64,
+  // ~614 kB of characters) fits; two never can, which is the point.
+  var HISTORY_BUDGET = 640 * 1024;
+
+  function historySize() {
+    return JSON.stringify(history).length;
+  }
+
+  function pruneHistory(keepFrom) {
+    if (historySize() <= HISTORY_BUDGET) return false;
+    var changed = false;
+    for (var i = 0; i < history.length - keepFrom; i += 1) {
+      var m = history[i];
+      if (!m || !Array.isArray(m.content)) continue;
+      var hasImage = false;
+      for (var j = 0; j < m.content.length; j += 1) {
+        if (m.content[j] && m.content[j].type === "image") hasImage = true;
+      }
+      if (!hasImage) continue;
+      m.content = m.content.map(function (part) {
+        return part && part.type === "image" ? { type: "text", text: "[ပုံ · နေရာလွတ်ရန် ဖျက်လိုက်သည်]" } : part;
+      });
+      changed = true;
+      if (historySize() <= HISTORY_BUDGET) break;
+    }
+    return changed;
+  }
+
+  function scrollDown() {
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function setChip(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = "chip" + (cls ? " " + cls : "");
+  }
+
+  var aiKeyNoticed = false;
+
+  function checkHealth() {
+    fetch("/api/health", { headers: { accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (h) {
+        var a = h.auth || {};
+        var env = h.environment || "?";
+        if (a.state === "enforced") {
+          setChip(env + " · လုံခြုံပြီး", "on");
+        } else if (a.state === "disabled") {
+          setChip(env + " · token မရှိ", "err");
+          setupEl.hidden = false;
+        } else if (a.state === "open") {
+          setChip(env + " · ဖွင့်ထား", "off");
+        } else {
+          setChip(env, "");
+        }
+        var p = (h.capabilities && h.capabilities.ai_primary) || {};
+        var f = (h.capabilities && h.capabilities.ai_fallback) || {};
+        // The keyless provider (Workers AI) answers without any API key. If it is
+        // bound, JERVIS works -- so it must not be reported as needing a key.
+        // This is the case for an owner who could not obtain a Gemini key at all.
+        var k = (h.capabilities && h.capabilities.ai_keyless) || {};
+        if (k.configured) {
+          setChip(env + " · အသင့် (" + (k.provider || "keyless") + ")", "on");
+          return;
+        }
+        if (!p.configured && !f.configured) {
+          // NOT a token problem, so do not open the token box -- the owner would
+          // type a token that is already set and still be stuck. This one can
+          // only be fixed in Cloudflare, so say so once and leave the composer
+          // alone.
+          setChip(env + " · AI key မရှိ", "err");
+          if (!aiKeyNoticed) {
+            aiKeyNoticed = true;
+            note("AI key မထည့်ရသေးပါ။ Cloudflare → Settings → Variables and Secrets " +
+                 "တွင် GEMINI_API_KEY ထည့်ပါ။");
+          }
+        }
+      })
+      .catch(function () { setChip("ဆက်သွယ်၍ မရပါ", "err"); });
+  }
+
+  // Minimal SSE frame parser for the relay format used by /api/chat.
+  // Same ceiling as the Worker's own reader (src/ai/http.js). The browser has
+  // more memory than an isolate, but a tab that swallows an unbounded string
+  // still hangs, and the owner's phone is the weakest device in the chain.
+  var MAX_FRAME_CHARS = 1024 * 1024;
+
+  function parseFrames(buffer, onFrame) {
+    var idx = buffer.indexOf("\\n\\n");
+    while (idx !== -1) {
+      var raw = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      var event = "message";
+      var data = "";
+      raw.split("\\n").forEach(function (line) {
+        if (line.indexOf("event:") === 0) event = line.slice(6).trim();
+        else if (line.indexOf("data:") === 0) data += line.slice(5).trim();
+      });
+      if (data) {
+        var parsed = null;
+        try { parsed = JSON.parse(data); } catch (e) { parsed = null; }
+        if (parsed) onFrame(event, parsed);
+      }
+      idx = buffer.indexOf("\\n\\n");
+    }
+    return buffer;
+  }
+
+  function send() {
+    if (busy) return;
+    var text = input.value.trim();
+    if (!text && !pendingImage) return;
+
+    var t = token();
+    if (!t) {
+      setupEl.hidden = false;
+      note("API token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
+      return;
+    }
+
+    busy = true;
+    gen += 1;
+    var myGen = gen;
+    sendBtn.disabled = true;
+    sendBtn.hidden = true;
+    stopBtn.hidden = false;
+    input.value = "";
+    input.style.height = "auto";
+
+    var shot = pendingImage;
+    var userEl = bubble(text, "user");
+    if (shot) {
+      // Shown from the local data URL only; nothing is fetched from a remote host.
+      var thumb = document.createElement("img");
+      thumb.className = "photo";
+      thumb.alt = "attached image";
+      thumb.src = shot;
+      userEl.appendChild(thumb);
+    }
+
+    // The contract accepts a string or a part array. Images go to Gemini, and
+    // the router now refuses to send them to a text-only provider.
+    var userContent = shot
+      ? [{ type: "text", text: text || "ဒီပုံကို ရှင်းပြပါ" },
+         { type: "image", mimeType: "image/jpeg", data: shot.split(",")[1] }]
+      : text;
+
+    history.push({ role: "user", content: userContent });
+    clearImage();
+    saveHistory();
+
+    var replyEl = bubble("", "bot");
+    var replyText = "";
+    var metaEl = null;
+    activeReply = {
+      gen: myGen,
+      el: replyEl,
+      length: function () { return replyText.length; }
+    };
+    scrollDown();
+
+    // Never let the body exceed what the Worker accepts. Only the turn just
+    // added is protected: keeping the previous turn's photo too is precisely
+    // what pushed the body over the limit.
+    pruneHistory(1);
+
+    inflight = new AbortController();
+
+    fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t
+      },
+      body: JSON.stringify({ messages: history.slice(-12) }),
+      // Aborting this closes the connection, which the Worker observes as a
+      // disconnect and uses to abort the provider request. Stopping therefore
+      // stops the spend, not just the display.
+      signal: inflight.signal
+    })
+      .then(function (res) {
+        if (myGen !== gen) throw new Error("answered");
+        if (res.status === 401 || res.status === 503) {
+          return res.json().then(function (b) {
+            replyEl.remove();
+            if (res.status === 401) {
+              note("token မမှန်ပါ (401)။ အပေါ်တွင် ပြန်ထည့်ပါ။");
+              setupEl.hidden = false;
+            } else {
+              note("AI ပိတ်ထားသည် (503 · " + (b.code || "?") + ")\\n" +
+                   "JERVIS_API_TOKEN နှင့် provider key ကို Cloudflare တွင် ထည့်ပါ။");
+              setupEl.hidden = false;
+            }
+            scrollDown();
+            throw new Error("answered");
+          });
+        }
+        if (res.status === 429 || res.status === 413) {
+          // Both are the owner's own limits, not a fault. Say which, and what to
+          // do, otherwise the chip just shows a number the owner cannot act on.
+          return res.json().then(function (b) {
+            replyEl.remove();
+            if (res.status === 429) {
+              var wait = (b && b.details && b.details.retry_after) || 60;
+              note("မြန်လွန်းသည် (429) · " + wait + " စက္ကန့် စောင့်ပြီး ပြန်စမ်းပါ။");
+            } else {
+              note("ပို့လိုက်သည့် အရာ ကြီးလွန်းသည် (413) · စကားဝိုင်း ရှည်လွန်းသည် · page ကို refresh လုပ်ပြီး အသစ် ပြန်စပါ။");
+            }
+            scrollDown();
+            throw new Error("answered");
+          });
+        }
+        if (!res.ok || !res.body) {
+          throw new Error("HTTP " + res.status);
+        }
+
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return;
+            buffer += decoder.decode(r.value, { stream: true });
+            if (buffer.length > MAX_FRAME_CHARS) {
+              // Give up rather than grow without limit; the caller's catch shows
+              // the owner a message instead of freezing the tab.
+              throw new Error("server sent an oversized frame");
+            }
+            buffer = parseFrames(buffer, function (event, data) {
+              if (myGen !== gen) return;
+              if (event === "delta") {
+                replyText += data.text || "";
+                replyEl.textContent = replyText;
+                scrollDown();
+              } else if (event === "search") {
+                // Telling the owner whether the answer was grounded in a live
+                // search is not decoration: a confidently worded answer from
+                // training data and one from a page fetched a second ago look
+                // identical on screen, and they are not the same thing.
+                if (data.used) {
+                  meta("ရှာဖွေမှု · ရလဒ် " + data.results + " ခု");
+                } else if (data.reason && data.reason !== "no_results") {
+                  meta("ရှာဖွေမှု မရပါ · " + data.reason);
+                }
+              } else if (event === "meta") {
+                metaEl = meta("via " + data.provider + (data.failover ? " (failover)" : ""));
+              } else if (event === "error") {
+                // A mid-stream failure arrives AFTER text has already been shown.
+                // Deleting the bubble (the old behaviour) threw that text away and
+                // left the owner with a bare error and no way to get the rest.
+                // Keep what arrived, mark it, and say the one useful thing they can
+                // do: ask again.
+                if (replyText) {
+                  meta("ရပ်သွားသည် · " + (data.code || "?"));
+                  note("အဖြေ အလယ်တွင် ရပ်သွားသည် · " + (data.message || data.code || "") +
+                       " · ထပ်မေးပါ။");
+                } else {
+                  replyEl.remove();
+                  note("အမှား · " + (data.code || "?") + " · " + (data.message || ""));
+                }
+                scrollDown();
+              }
+            });
+            return pump();
+          });
+        }
+        return pump();
+      })
+      .then(function () {
+        if (replyText) {
+          history.push({ role: "assistant", content: replyText });
+          saveHistory();
+        } else if (replyEl.isConnected) replyEl.remove();
+        scrollDown();
+      })
+      .catch(function (err) {
+        if (err && err.message === "answered") return;
+        var stopped = err && (err.name === "AbortError" || (inflight && inflight.signal.aborted));
+        if (stopped) {
+          // Keep whatever arrived: a half answer is often still useful.
+          if (replyEl.isConnected && !replyText) replyEl.remove();
+          else if (replyText) meta("ရပ်လိုက်သည် · " + replyText.length + " စာလုံး");
+          scrollDown();
+          return;
+        }
+        if (replyEl.isConnected && !replyText) replyEl.remove();
+        note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + (err && err.message ? err.message : "unknown"));
+        scrollDown();
+      })
+      .then(function () {
+        // A stopped request already restored the composer and bumped the
+        // generation; re-running this would fight with the next request.
+        if (myGen !== gen) return;
+        busy = false;
+        inflight = null;
+        activeReply = null;
+        stopBtn.hidden = true;
+        sendBtn.hidden = false;
+        sendBtn.disabled = false;
+      });
+  }
+
+  /* ------------------------------ images ------------------------------ */
+  // One image at a time, downscaled on the device before upload. Sending a raw
+  // 4 MB camera photo would blow past the Worker's 750 kB body limit; a phone
+  // photo re-encoded to ~1280px stays well inside it and still reads fine.
+  var pendingImage = null;
+  var fileEl = document.getElementById("file");
+  var attachBtn = document.getElementById("attach");
+  var previewEl = document.getElementById("preview");
+  var previewImg = document.getElementById("previewImg");
+
+  var MAX_EDGE = 1280;
+  // The Worker rejects bodies over 750,000 bytes. A data URL of N chars carries
+  // roughly N chars of base64, which is what actually goes over the wire, so the
+  // budget must leave room for the JSON wrapper and the text. 600 kB of data URL
+  // lands comfortably under it; anything larger would 413 on the server.
+  var MAX_BYTES = 600 * 1024;
+
+  function clearImage() {
+    pendingImage = null;
+    previewEl.hidden = true;
+    previewImg.removeAttribute("src");
+    attachBtn.classList.remove("on");
+    fileEl.value = "";
+  }
+
+  function downscale(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var scale = Math.min(1, MAX_EDGE / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement("canvas");
+        canvas.width = cw; canvas.height = ch;
+        canvas.getContext("2d").drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+
+        // Step quality down until the payload fits.
+        var q = 0.85;
+        var out = canvas.toDataURL("image/jpeg", q);
+        while (out.length > MAX_BYTES && q > 0.35) {
+          q -= 0.15;
+          out = canvas.toDataURL("image/jpeg", q);
+        }
+        if (out.length > MAX_BYTES) {
+          var half = document.createElement("canvas");
+          half.width = Math.max(1, cw >> 1);
+          half.height = Math.max(1, ch >> 1);
+          half.getContext("2d").drawImage(canvas, 0, 0, half.width, half.height);
+          out = half.toDataURL("image/jpeg", 0.6);
+        }
+        resolve(out);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("image decode failed")); };
+      img.src = url;
+    });
+  }
+
+  attachBtn.addEventListener("click", function () { fileEl.click(); });
+
+  fileEl.addEventListener("change", function () {
+    var f = fileEl.files && fileEl.files[0];
+    if (!f) return;
+    downscale(f)
+      .then(function (dataUrl) {
+        pendingImage = dataUrl;
+        previewImg.src = dataUrl;
+        previewEl.hidden = false;
+        attachBtn.classList.add("on");
+        scrollDown();
+      })
+      .catch(function () { note("ပုံ ဖတ်၍ မရပါ။ အခြားပုံ စမ်းပါ။"); });
+  });
+
+  document.getElementById("removeImg").addEventListener("click", clearImage);
+
+  sendBtn.addEventListener("click", send);
+
+  stopBtn.addEventListener("click", function () {
+    // Restore the composer NOW rather than waiting for the network layer to
+    // notice. If the reader never settles (a stalled connection, a proxy that
+    // swallows the FIN), waiting would leave the send button disabled forever
+    // and the page would look frozen -- which is exactly how this was found.
+    gen += 1;
+    busy = false;
+    stopBtn.hidden = true;
+    sendBtn.hidden = false;
+    sendBtn.disabled = false;
+
+    if (activeReply) {
+      var kept = activeReply.length();
+      if (kept > 0) meta("ရပ်လိုက်သည် · " + kept + " စာလုံး");
+      else if (activeReply.el.isConnected) activeReply.el.remove();
+      activeReply = null;
+    }
+
+    // Aborting closes the connection, which the Worker treats as a disconnect
+    // and uses to abort the provider request: stopping stops the spend.
+    if (inflight) {
+      try { inflight.abort(); } catch (e) { /* already settled */ }
+      inflight = null;
+    }
+    scrollDown();
+  });
+
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  input.addEventListener("input", function () {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 140) + "px";
+  });
+
+  document.getElementById("save").addEventListener("click", function () {
+    var v = tokenEl.value.trim();
+    if (!v) return;
+    setToken(v);
+    tokenEl.value = "";
+    setupEl.hidden = true;
+    note("token သိမ်းပြီးပါပြီ။");
+    checkHealth();
+  });
+
+  document.getElementById("forget").addEventListener("click", function () {
+    setToken("");
+    note("token ဖျက်ပြီးပါပြီ။");
+    setupEl.hidden = false;
+  });
+
+  if (!token()) setupEl.hidden = false;
+  loadHistory();
+
+  /**
+   * "Does it actually work?" in one tap.
+   *
+   * /api/health can only report whether a key is PRESENT. A key that was pasted
+   * with a trailing space, or revoked an hour ago, looks perfectly healthy there
+   * and fails on the first real question -- which is the worst possible moment
+   * to find out. This calls the one endpoint that makes a real generation call
+   * and translates the result into a sentence the owner can act on.
+   */
+  document.getElementById("selftest").addEventListener("click", function () {
+    var t = token();
+    if (!t) {
+      setupEl.hidden = false;
+      note("token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
+      return;
+    }
+    var box = note("စစ်ဆေးနေသည်…");
+    fetch("/api/ai/selftest", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json().then(function (b) { return { status: r.status, b: b }; }); })
+      .then(function (x) {
+        var b = x.b || {};
+        if (b.verdict === "working") {
+          var a = (b.attempts || [])[0] || {};
+          setChip("AI အလုပ်လုပ်သည်", "on");
+          box.textContent = "AI အလုပ်လုပ်သည် · " + (a.provider || "?") + " · " +
+            (a.latency_ms || "?") + " ms";
+          return;
+        }
+        if (b.verdict === "no_provider_configured") {
+          setChip("AI key မရှိ", "err");
+          box.textContent = "AI key မထည့်ရသေးပါ။ Cloudflare → Settings → Variables and Secrets " +
+            "တွင် GEMINI_API_KEY ထည့်ပါ။";
+          return;
+        }
+        var first = (b.attempts || [])[0] || {};
+        setChip("AI မအလုပ်လုပ်", "err");
+        box.textContent = "AI မအလုပ်လုပ်ပါ · " + (first.code || b.verdict || "?") +
+          ". key မှန်/မမှန် Cloudflare တွင် ပြန်စစ်ပါ။";
+      })
+      .catch(function () {
+        box.textContent = "စစ်ဆေး၍ မရပါ · အင်တာနက် ပြန်စမ်းပါ။";
+      });
+  });
+
+  document.getElementById("newchat").addEventListener("click", function () {
+    if (busy) return;
+    clearHistory();
+    note("စကားဝိုင်း အသစ် စပြီ။");
+  });
+
+  checkHealth();
+})();
+</script>
+</body>
+</html>`;
+}

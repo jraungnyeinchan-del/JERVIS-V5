@@ -1,7 +1,25 @@
 import { createRouter } from "./http/router.js";
 import { fail } from "./http/response.js";
 import { getConfig, getCapabilities } from "./config/app.js";
-import { rootHandler, healthHandler } from "./routes/system.js";
+import {
+  rootHandler,
+  healthHandler,
+  pageHandler,
+  manifestHandler,
+  iconHandler,
+} from "./routes/system.js";
+import { chatHandler } from "./routes/chat.js";
+import { handlePreflight, withCors } from "./http/cors.js";
+import {
+  generateHandler,
+  streamHandler,
+  visionHandler,
+  classifyHandler,
+  summarizeHandler,
+  providersHandler,
+  usageHandler,
+  selftestHandler,
+} from "./routes/ai.js";
 
 /**
  * JERVIS V5 — Worker entry point.
@@ -19,35 +37,92 @@ let startedAt = null;
 function buildRouter() {
   const router = createRouter();
 
-  router.get("/", rootHandler);
+  // The page is the primary surface for the owner's phone. The JSON landing
+  // payload moved to /api (same shape as before, so nothing is lost).
+  router.get("/", pageHandler);
+  // A shared link ending in /index.html is a normal thing for a person to type
+  // or for an old bookmark to contain; serving the page is friendlier than JSON.
+  router.get("/index.html", pageHandler);
+  router.get("/manifest.webmanifest", manifestHandler);
+  router.get("/icon.svg", iconHandler);
+  // Browsers ask for these unprompted. Answering with a redirect to the SVG
+  // keeps the console quiet without inventing a binary.
+  router.get("/favicon.ico", iconHandler);
+  router.get("/apple-touch-icon.png", iconHandler);
+  router.get("/api", rootHandler);
   router.get("/api/health", healthHandler);
+
+  // Stage 6 — AI provider integration layer
+  router.post("/api/ai/generate", generateHandler);
+  router.post("/api/ai/stream", streamHandler);
+  router.post("/api/ai/vision", visionHandler);
+  router.post("/api/ai/classify", classifyHandler);
+  router.post("/api/ai/summarize", summarizeHandler);
+  router.get("/api/ai/providers", providersHandler);
+  router.get("/api/ai/usage", usageHandler);
+  router.get("/api/ai/selftest", selftestHandler);
+
+  // Stage 6.5 — the streaming endpoint the phone UI calls.
+  router.post("/api/chat", chatHandler);
 
   return router;
 }
 
+/**
+ * The live Worker export.
+ *
+ * IMPORTANT: the exported `fetch` takes exactly the three arguments Cloudflare
+ * passes. Earlier revisions accepted a fourth, test-only "options" argument
+ * here; that seam has been moved to `handleRequest` so the production entry
+ * point has no parameter that could conceivably be influenced by a caller.
+ */
 export default {
   async fetch(request, env, ctx) {
-    const router = buildRouter();
-    const config = getConfig(env);
-
-    if (startedAt === null) startedAt = Date.now();
-
-    try {
-      return await router.handle(request, {
-        env,
-        ctx,
-        config,
-        capabilities: getCapabilities(env),
-        routes: router.list(),
-        startedAt,
-      });
-    } catch (error) {
-      // Never leak internals (stack traces, env, tokens) to the client.
-      console.error("[jervis] unhandled error:", error?.message);
-      return fail("Internal server error", {
-        status: 500,
-        code: "internal_error",
-      });
-    }
+    return handleRequest(request, env, ctx);
   },
 };
+
+/**
+ * Testable core. Kept as a named export rather than a method on the default
+ * export so the deployable surface stays minimal.
+ *
+ * @param {Request} request
+ * @param {object} env
+ * @param {object} ctx
+ * @param {object} [options] dependency-injection seam (fetch/sleep/now/logger).
+ *   Only the test suite passes this; the runtime never does.
+ */
+export async function handleRequest(request, env, ctx, options = {}) {
+  const router = buildRouter();
+  const config = getConfig(env);
+
+  if (startedAt === null) startedAt = Date.now();
+
+  try {
+    // CORS preflight is answered before auth: the browser sends OPTIONS without
+    // the Authorization header, so it can never pass an auth check. No data is
+    // returned by a preflight, so this is not a bypass.
+    const preflight = handlePreflight(request, env);
+    if (preflight) return preflight;
+
+    const response = await router.handle(request, {
+      env,
+      ctx,
+      config,
+      capabilities: getCapabilities(env),
+      routes: router.list(),
+      startedAt,
+      options,
+    });
+
+    return withCors(response, request, env);
+  } catch (error) {
+    // Never leak internals (stack traces, env, tokens) to the client.
+    console.error("[jervis] unhandled error:", error?.message);
+    return withCors(
+      fail("Internal server error", { status: 500, code: "internal_error" }),
+      request,
+      env
+    );
+  }
+}

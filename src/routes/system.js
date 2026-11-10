@@ -1,5 +1,6 @@
 import { ok } from "../http/response.js";
-import { getConfig } from "../config/app.js";
+import { authStatus } from "../http/auth.js";
+import { htmlPage, webManifest, appIcon } from "../ui/page.js";
 
 /**
  * GET /
@@ -16,11 +17,45 @@ export function rootHandler(request, { config }) {
 }
 
 /**
+ * GET /
+ * The chat interface. Served by this same Worker so the page and the API share
+ * one origin: no CORS preflight, no second deployment, no build step.
+ *
+ * The token is NEVER embedded here. It is entered on the device and kept in
+ * localStorage, so serving this page to anyone reveals nothing.
+ *
+ * CSP is strict on purpose. 'unsafe-inline' is required for the single inline
+ * <style>/<script> block; everything else is locked to this origin, so even a
+ * mistake in the page could not load or connect to a third-party host.
+ */
+export function pageHandler() {
+  return new Response(htmlPage(), {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY",
+      "content-security-policy":
+        "default-src 'none'; " +
+        "style-src 'unsafe-inline'; " +
+        "script-src 'unsafe-inline'; " +
+        "connect-src 'self'; " +
+        "img-src 'self' data:; " +
+        "base-uri 'none'; " +
+        "form-action 'none'; " +
+        "frame-ancestors 'none'",
+    },
+  });
+}
+
+/**
  * GET /api/health
  * Operational health check. Returns valid JSON and the registered routes.
  * Never returns secret values — only whether each secret is present.
  */
-export function healthHandler(request, { config, capabilities, routes, startedAt }) {
+export function healthHandler(request, { config, capabilities, routes, startedAt, env }) {
   const now = Date.now();
   return ok({
     status: "healthy",
@@ -36,6 +71,40 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
       colo: typeof globalThis.__cf_colo === "string" ? globalThis.__cf_colo : undefined,
     },
     capabilities,
+    auth: authStatus(env),
     routes,
+  });
+}
+
+/**
+ * GET /manifest.webmanifest
+ * Lets the owner install the page to an Android home screen as a standalone
+ * app instead of a bookmark with a generic globe icon.
+ */
+export function manifestHandler() {
+  return new Response(JSON.stringify(webManifest()), {
+    status: 200,
+    headers: {
+      "content-type": "application/manifest+json; charset=utf-8",
+      // Short and revalidatable: a stale manifest would pin an old name or
+      // start_url on the home screen long after it changed.
+      "cache-control": "public, max-age=3600",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+/** GET /icon.svg */
+export function iconHandler() {
+  return new Response(appIcon(), {
+    status: 200,
+    headers: {
+      "content-type": "image/svg+xml; charset=utf-8",
+      "cache-control": "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+      // An SVG served from our own origin can run script if opened directly;
+      // this header stops it. The page never embeds untrusted SVG.
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+    },
   });
 }

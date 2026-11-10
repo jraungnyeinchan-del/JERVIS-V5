@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import worker from "../src/index.js";
+import worker, { handleRequest } from "../src/index.js";
 
 /** Invokes the Worker exactly like the runtime would. */
 async function call(path, { method = "GET", env = {} } = {}) {
   const request = new Request(`https://jervis.example${path}`, { method });
-  const res = await worker.fetch(request, env, {});
+  const res = await handleRequest(request, env, {});
   const text = await res.text();
   let body;
   assert.doesNotThrow(() => {
@@ -15,8 +15,27 @@ async function call(path, { method = "GET", env = {} } = {}) {
   return { res, body, text };
 }
 
-test("GET / returns 200 with valid JSON and online status", async () => {
-  const { res, body } = await call("/");
+async function callRaw(path) {
+  const request = new Request(`https://jervis.example${path}`);
+  const res = await handleRequest(request, {}, {});
+  return { res, text: await res.text() };
+}
+
+test("GET / serves the chat page, not JSON", async () => {
+  // CHANGED in Stage 6.5: `/` used to return the JSON landing payload. It now
+  // serves the owner's chat UI so the phone has something usable, and the JSON
+  // payload moved to /api (asserted in the next test) rather than being lost.
+  const { res, text } = await callRaw("/");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  assert.match(text, /<!doctype html>/i);
+  assert.match(text, /JERVIS/);
+  // The page must never carry a credential.
+  assert.equal(/bearer\s+[A-Za-z0-9._-]{10,}/i.test(text.replace(/Bearer " \+ t/g, "")), false);
+});
+
+test("GET /api returns the original JSON landing payload", async () => {
+  const { res, body } = await call("/api");
   assert.equal(res.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.status, "online");
@@ -49,11 +68,11 @@ test("uptime_ms is a sane non-negative number (regression: frozen module-scope c
 });
 
 test("health reports unconfigured secrets as false, never values", async () => {
-  const { body } = await call("/api/health", { env: {} });
+  const { body } = await call("/api/health", { env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" } });
   assert.equal(body.capabilities.ai_primary.configured, false);
 
   const { body: configured } = await call("/api/health", {
-    env: { GEMINI_API_KEY: "test-key-do-not-leak" },
+    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "test-key-do-not-leak" },
   });
   assert.equal(configured.capabilities.ai_primary.configured, true);
   assert.ok(
@@ -79,4 +98,11 @@ test("responses are not cached and carry nosniff", async () => {
   const { res } = await call("/api/health");
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("the deployed fetch export exposes no injectable options parameter", () => {
+  // Regression guard: a test-only DI seam must never sit on the production
+  // entry point. Cloudflare calls fetch(request, env, ctx); a 4th parameter
+  // would be an undocumented surface that could be probed.
+  assert.equal(worker.fetch.length, 3);
 });
