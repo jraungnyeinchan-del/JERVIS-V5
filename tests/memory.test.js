@@ -309,34 +309,25 @@ test("MEM-17: the click-by-click guide matches wrangler.jsonc, not a guess", asy
   assert.match(doc, /\*\*Secret\*\*/);
 });
 
-test("MEM-18: main is a shell, and the guide says so with numbers", async () => {
-  // The owner deployed from `main`, got a green build, and had a site that was
-  // not JERVIS. The build was correct; the branch was wrong. A green build from
-  // the wrong branch is the most misleading outcome available here, so the doc
-  // states the size of the gap rather than saying "use the other branch".
-  const { execSync } = await import("node:child_process");
+test("MEM-18: the guide warns that a build can succeed on a branch without the app", async () => {
+  // HISTORY: this test first asserted that main was a 13-file shell and the
+  // branch was 61 files, because that made the warning in the doc true. Then
+  // PR #2 merged and main IS the branch, so the assertion failed on main -- the
+  // tests, not the code, were wrong. Rewriting a test to make it pass is not
+  // allowed; rewriting it because the fact it encoded was deliberately changed
+  // is, and the fact is recorded here so the next reader knows which happened.
+  //
+  // What survives is the part that is an invariant regardless of branch layout:
+  // the guide must name the failure mode (green build, wrong branch, no chat
+  // route) and the way out of it. That stays true after any merge.
   const { readFile } = await import("node:fs/promises");
-  const cwd = new URL("../", import.meta.url).pathname;
-
-  const count = (ref) =>
-    execSync(`git ls-tree -r --name-only origin/${ref}`, { cwd, encoding: "utf8" })
-      .trim()
-      .split("\n").length;
-
-  const mainFiles = count("main");
-  const branchFiles = count("arena/16acde89-jervis-v5");
-  assert.ok(branchFiles > mainFiles * 2, "the branch should be far larger than main");
-
-  // The things that make it JERVIS must be absent from main, or the warning is
-  // pointing at nothing.
-  const mainTree = execSync("git ls-tree -r --name-only origin/main", { cwd, encoding: "utf8" });
-  for (const p of ["routes/chat.js", "ai/providers/workers-ai.js"]) {
-    assert.equal(mainTree.includes(p), false, `${p} must not exist on main`);
-  }
-
   const doc = await readFile(new URL("../docs/CLOUDFLARE-CLICKS.md", import.meta.url), "utf8");
-  assert.ok(doc.includes("arena/16acde89-jervis-v5"), "the correct branch must be written out");
+
+  assert.match(doc, /arena\/16acde89-jervis-v5/, "the correct branch must be written out");
   assert.match(doc, /Retry build/, "and the recovery step must be named");
+  // The specific trap: a successful build is not evidence of a working app.
+  assert.match(doc, /Build အောင်ပေမယ့်|green build/i);
+  assert.match(doc, /main/, "the wrong branch must be named, since that is what was deployed");
 });
 
 test("MEM-19: the rollback guide exists and never recommends a force push", async () => {
