@@ -123,6 +123,14 @@ Cloudflare က GitHub repo ကို သူ့ဆာဗာပေါ်တွင�
 
 ---
 
+## 🔙 တစ်ခုခု မှားသွားလျှင်
+
+**Workers & Pages** → `jervis-v5` → **Deployments** → version အဟောင်း → **Rollback**
+
+၁၀ စက္ကန့်အတွင်း ပြန်ရမည်။ အသေးစိတ် → `docs/ROLLBACK.md`
+
+---
+
 ## 📚 ကျန် doc များ (ဤလမ်း အောင်မြင်မှ ဖတ်ပါ)
 
 - `docs/FREE-RESOURCES.md` — အခမဲ့ ဝန်ဆောင်မှု အားလုံး

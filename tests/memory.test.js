@@ -338,3 +338,27 @@ test("MEM-18: main is a shell, and the guide says so with numbers", async () => 
   assert.ok(doc.includes("arena/16acde89-jervis-v5"), "the correct branch must be written out");
   assert.match(doc, /Retry build/, "and the recovery step must be named");
 });
+
+test("MEM-19: the rollback guide exists and never recommends a force push", async () => {
+  // The owner chose to merge, and asked for it to be easy to undo. Cloudflare
+  // keeps every version, so the fastest rollback is the dashboard, not git --
+  // but only if the owner knows it is there. The one thing the guide must never
+  // suggest is `git reset --hard` + force push, which removes the ability to
+  // roll back at all.
+  const { readFile } = await import("node:fs/promises");
+  const doc = await readFile(new URL("../docs/ROLLBACK.md", import.meta.url), "utf8");
+
+  assert.match(doc, /Rollback|Deploy version/, "dashboard rollback must come first");
+  assert.match(doc, /git revert/, "the safe git path must be named");
+
+  // Force-push may only appear as a prohibition.
+  for (const line of doc.split("\n")) {
+    if (/force push|--force/.test(line)) {
+      assert.match(line, /မလုပ်ပါနှင့်|never|❌/, `force push must only appear as a warning: ${line.trim()}`);
+    }
+  }
+  assert.equal(/git reset --hard\s*\n?\s*git push/.test(doc), false);
+
+  // And the exact symptom of the most likely failure must be diagnosable.
+  assert.match(doc, /503/, "a 503 must be explained as the missing token");
+});
