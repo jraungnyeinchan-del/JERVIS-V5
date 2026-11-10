@@ -175,6 +175,77 @@ Browser တွင် URL ဖွင့်ပါ →
 
 ---
 
+# 🔴 "Build အောင်ပေမယ့် JERVIS မဟုတ်ဘူး" — ဒါက အဖြစ်များဆုံး အမှား
+
+Build က အစိမ်း ✅ ဖြစ်ပေမယ့် site က JERVIS **မဟုတ်ပါ**။ ဘာကြောင့်လဲ:
+
+## အမှား ၁ — `main` branch ကို သုံးနေတာ 🔴 အကြီးဆုံး
+
+screenshot တွင် **`main`** ဟု ပြထားသည်။
+
+**`main` branch က code အဟောင်း ဖြစ်သည်:**
+- File **၁၃** ခုသာ (ကျွန်ုပ်တို့ branch တွင် **၆၁** ခု)
+- `/api/chat` **မရှိ** → chat လုပ်လို့ မရ
+- Workers AI **မရှိ** → AI မရှိ
+- Page UI **မရှိ**
+
+ထို့ကြောင့် **Build အောင်တာ မှန်တယ်** — ဒါပေမယ့် **မှားတဲ့ code** ကို deploy ဖြစ်နေတယ်။
+
+**ပြင်ရမည်:**
+1. `jervis-v5` → **Settings** → **Builds** (သို့ **Build configuration**)
+2. **Branch** ကို ပြောင်းပါ:
+
+```
+arena/16acde89-jervis-v5
+```
+
+3. **Deploy command** ကိုလည်း ပြောင်းပါ:
+
+```
+npx wrangler deploy --env staging
+```
+
+4. **Save** → **Retry build**
+
+> ⚠️ Branch ကို `main` ထားရင် ဘယ်တော့မှ JERVIS မရပါ။
+
+---
+
+## အမှား ၂ — Project name က `jervis-v5` (production)
+
+Screenshot တွင် ဘယ်ဘက် က **`jervis-v5`** ဖြစ်သည်။ ဒါက **production** Worker။
+ဒါပေမယ့် Deploy command က `npx wrangler deploy` (env မပါ) — ဒါက `wrangler.jsonc`
+ထဲက `name` = `jervis-v5` ကို deploy လုပ်မည်။ **ကိုက်နေတယ်။**
+
+**Staging လိုလျှင်** project အသစ် လုပ်ပါ (Project name: `jervis-v5-staging`)။
+**Production ကို ရှေ့ဆက် သုံးလိုလျှင်** — ဒါလည်း ရသည်၊ ဒါပေမယ့်
+`ENVIRONMENT` ကို `staging` ပြောင်းထားပါ (အောက်တွင် ကြည့်)။
+
+---
+
+## အမှား ၃ — `ENVIRONMENT` variable မရှိ
+
+`wrangler.jsonc` ထဲက `vars` ကို Cloudflare dashboard က **မဖတ်ပါ** —
+`wrangler deploy` ကသာ ဖတ်သည်။ ဒါပေမယ့် ဤအခြေအနေတွင် `wrangler deploy` က
+`wrangler.jsonc` ကို သုံးလို့ **vars ကို ရမည်**။ ✅ ဒါက ပြဿနာ မဟုတ်ပါ။
+
+> ဒါပေမယ့် စစ်ရန်: Settings → Variables and Secrets တွင်
+> `ENVIRONMENT` = `production` ရှိမရှိ ကြည့်ပါ။
+
+---
+
+# ✅ အတိုဆုံး ပြင်နည်း (၃ ခလုတ်)
+
+```
+1. Settings → Builds → Branch  : arena/16acde89-jervis-v5
+2. Deploy command             : npx wrangler deploy --env staging
+3. Save  →  Retry build
+```
+
+ပြီးလျှင် **Variables and Secrets** → Add → **Secret** → `JERVIS_API_TOKEN`
+
+---
+
 # 🆘 ကျရှုံးလျှင် — error ကို ဤသို့ ဖတ်ပါ
 
 | Build log တွင် မြင်ရမည် | အဓိပ္ပာယ် | ဖြေရှင်းချက် |

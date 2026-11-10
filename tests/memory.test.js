@@ -308,3 +308,33 @@ test("MEM-17: the click-by-click guide matches wrangler.jsonc, not a guess", asy
   // And the secret must be typed Secret, not Text, or it is readable later.
   assert.match(doc, /\*\*Secret\*\*/);
 });
+
+test("MEM-18: main is a shell, and the guide says so with numbers", async () => {
+  // The owner deployed from `main`, got a green build, and had a site that was
+  // not JERVIS. The build was correct; the branch was wrong. A green build from
+  // the wrong branch is the most misleading outcome available here, so the doc
+  // states the size of the gap rather than saying "use the other branch".
+  const { execSync } = await import("node:child_process");
+  const { readFile } = await import("node:fs/promises");
+  const cwd = new URL("../", import.meta.url).pathname;
+
+  const count = (ref) =>
+    execSync(`git ls-tree -r --name-only origin/${ref}`, { cwd, encoding: "utf8" })
+      .trim()
+      .split("\n").length;
+
+  const mainFiles = count("main");
+  const branchFiles = count("arena/16acde89-jervis-v5");
+  assert.ok(branchFiles > mainFiles * 2, "the branch should be far larger than main");
+
+  // The things that make it JERVIS must be absent from main, or the warning is
+  // pointing at nothing.
+  const mainTree = execSync("git ls-tree -r --name-only origin/main", { cwd, encoding: "utf8" });
+  for (const p of ["routes/chat.js", "ai/providers/workers-ai.js"]) {
+    assert.equal(mainTree.includes(p), false, `${p} must not exist on main`);
+  }
+
+  const doc = await readFile(new URL("../docs/CLOUDFLARE-CLICKS.md", import.meta.url), "utf8");
+  assert.ok(doc.includes("arena/16acde89-jervis-v5"), "the correct branch must be written out");
+  assert.match(doc, /Retry build/, "and the recovery step must be named");
+});
