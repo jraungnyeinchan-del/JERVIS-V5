@@ -328,14 +328,67 @@ export function htmlPage() {
     while (log.children.length > 1) log.removeChild(log.lastChild);
   }
 
+  /**
+   * A token is an ASCII HTTP header value, and the browser enforces that before
+   * the request leaves the phone. A single non-ASCII character makes fetch throw
+   * a TypeError that names no field:
+   *
+   *   Window.fetch: Cannot convert value in record<ByteString, ByteString> ...
+   *   because the character at index 7 has value 4116 which is greater than 255
+   *
+   * 4116 is U+1014 "န" -- a Myanmar letter. It gets in easily: a phone keyboard
+   * still set to Myanmar, a paste that picked up the sentence around the token,
+   * or an autocomplete. The owner cannot act on that sentence, and the offending
+   * character is invisible on screen, so the error is repaired here instead of
+   * being reported.
+   *
+   * Every character a real token can contain is kept and everything else is
+   * dropped. Whitespace goes too, which covers the trailing-newline paste that
+   * produces a silent 401. A token that sanitizes to nothing is refused rather
+   * than sent, so a typo can never turn into a 401 that reads like a wrong
+   * password.
+   */
+  var TOKEN_ALLOWED = /[^A-Za-z0-9._~+/=:-]/g;
+
+  function sanitizeToken(raw) {
+    var v = String(raw == null ? "" : raw);
+    // This page adds its own "Bearer " prefix. A pasted one would be doubled
+    // into "Bearer Bearer ab12...", which is a 401 with no visible cause.
+    // Both backslashes are doubled on purpose: this block lives inside a
+    // template literal, so a lone \s is read as a plain "s" and the served
+    // regex becomes /^s*bearers+/ -- which strips the six letters "bearer"
+    // from a token that happens to start with them. Verified by inspecting the
+    // string htmlPage() actually returns, not by reading this file.
+    v = v.replace(/^\\s*bearer\\s+/i, "");
+    return v.replace(TOKEN_ALLOWED, "");
+  }
+
+  // Set when a stored token had to be repaired, so the owner is told once rather
+  // than left wondering why the key they saved is not the key that is used.
+  var tokenWasRepaired = false;
+
   function token() {
-    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    try {
+      var raw = localStorage.getItem(TOKEN_KEY) || "";
+      var clean = sanitizeToken(raw);
+      // Repair on read, not just on save: tokens stored before this rule existed
+      // are already in the phone, and re-typing them is exactly the step this
+      // owner must not have to perform.
+      if (clean !== raw) {
+        tokenWasRepaired = Boolean(clean);
+        if (clean) localStorage.setItem(TOKEN_KEY, clean);
+        else localStorage.removeItem(TOKEN_KEY);
+      }
+      return clean;
+    } catch (e) { return ""; }
   }
   function setToken(v) {
+    var clean = sanitizeToken(v);
     try {
-      if (v) localStorage.setItem(TOKEN_KEY, v);
+      if (clean) localStorage.setItem(TOKEN_KEY, clean);
       else localStorage.removeItem(TOKEN_KEY);
     } catch (e) { /* private mode: session only */ }
+    return clean;
   }
 
   // Untrusted text goes in as a text node, never as HTML.
@@ -498,6 +551,12 @@ export function htmlPage() {
       setupEl.hidden = false;
       note("API token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
       return;
+    }
+    // Say it once, before the answer arrives, so a repaired token is never
+    // mistaken for the one that was actually typed.
+    if (tokenWasRepaired) {
+      tokenWasRepaired = false;
+      note("token ထဲက မမှန်တဲ့ စာလုံးတွေကို ဖျက်ပြီးပါပြီ။ (မြန်မာစာ/space ပါနေခဲ့သည်)");
     }
 
     busy = true;
@@ -667,7 +726,17 @@ export function htmlPage() {
           return;
         }
         if (replyEl.isConnected && !replyText) replyEl.remove();
-        note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + (err && err.message ? err.message : "unknown"));
+        // A TypeError from fetch here is almost always a header the browser
+        // refused, not a network fault. That distinction is invisible in the
+        // browser's own message, so it is named here instead.
+        var msg = err && err.message ? err.message : "unknown";
+        if (err && err.name === "TypeError") {
+          note("token ထဲမှာ HTTP header မပို့နိုင်တဲ့ စာလုံး ပါနေတယ်။ " +
+               "token ကို ဖျက်ပြီး အင်္ဂလိပ် စာလုံး/ဂဏန်း သက်သက် ပြန်ထည့်ပါ။");
+          setupEl.hidden = false;
+        } else {
+          note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + msg);
+        }
         scrollDown();
       })
       .then(function () {
@@ -802,10 +871,19 @@ export function htmlPage() {
     input.style.height = Math.min(input.scrollHeight, 140) + "px";
   });
 
+  // Kept out of the click handler so the handler stays short enough to read in
+  // one screen -- and so AUTH-2's 400-character check on that handler keeps
+  // covering the two lines that actually matter.
+  function explainNotAToken() {
+    setupEl.hidden = false;
+    note("ရိုက်ထားတာ token မဟုတ်ပါ။ အင်္ဂလိပ် စာလုံး/ဂဏန်း ပါတဲ့ တန်ဖိုး ထည့်ပါ။");
+  }
+
   document.getElementById("save").addEventListener("click", function () {
     var v = tokenEl.value.trim();
     if (!v) return;
-    setToken(v);
+    // setToken returns the sanitized value; empty means it was never a token.
+    if (!setToken(v)) return explainNotAToken();
     tokenEl.value = "";
     setupEl.hidden = true;
     note("token သိမ်းပြီးပါပြီ။");
