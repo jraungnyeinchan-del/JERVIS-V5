@@ -1340,10 +1340,24 @@ test("SYS-1: /api/chat sends a system prompt, and a caller cannot replace it", a
 test("SYS-2: the language rule asks for matching, not Burmese-always", async () => {
   // Forcing Burmese onto an English question is the same bug in the other
   // direction, and this owner writes both.
+  //
+  // MOVED, not weakened: the prompt became two profiles (restricted and owner)
+  // in Stage 6.6, so it lives in src/config/owner.js. The guarantee this test
+  // protects -- one language rule, stated once -- is asserted in both halves:
+  // the rule must be present in the module that now owns the prompt, and it
+  // must NOT be duplicated back into the route where the two copies could
+  // drift apart.
   const { readFile } = await import("node:fs/promises");
-  const src = await readFile(new URL("../src/routes/chat.js", import.meta.url), "utf8");
-  assert.match(src, /same language the user wrote in/);
-  assert.equal(/always (reply|answer) in Burmese/i.test(src), false);
+  const owner = await readFile(new URL("../src/config/owner.js", import.meta.url), "utf8");
+  assert.match(owner, /same language the user wrote in/);
+  assert.equal(/always (reply|answer) in Burmese/i.test(owner), false);
+
+  const route = await readFile(new URL("../src/routes/chat.js", import.meta.url), "utf8");
+  assert.equal(
+    /same language the user wrote in/.test(route),
+    false,
+    "the language rule must exist in exactly one place (src/config/owner.js)"
+  );
 });
 
 test("GUIDE-3: the phone guide puts the keyless path first", async () => {

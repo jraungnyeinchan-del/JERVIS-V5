@@ -1,5 +1,6 @@
 import { ok } from "../http/response.js";
 import { authStatus } from "../http/auth.js";
+import { ownerStatus } from "../config/owner.js";
 import { htmlPage, webManifest, appIcon } from "../ui/page.js";
 
 /**
@@ -72,6 +73,8 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
     },
     capabilities,
     auth: authStatus(env),
+    // Boolean only: whether a passphrase exists, never what it is or how long.
+    owner: ownerStatus(env),
     routes,
   });
 }

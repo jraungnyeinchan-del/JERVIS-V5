@@ -6,6 +6,7 @@ import { AiError, AiErrorCode, isAiError } from "../ai/errors.js";
 import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
 import { redactForClient } from "./ai.js";
 import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search.js";
+import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
 
 /**
  * POST /api/chat — the streaming endpoint the phone UI actually uses.
@@ -42,20 +43,80 @@ import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search
  * the owner writes both, and forcing Burmese onto an English question is just as
  * wrong in the other direction.
  */
-const SYSTEM_PROMPT = [
-  "You are JERVIS, a private assistant for one person, running on their own Cloudflare Worker.",
-  "",
-  "Language: reply in the same language the user wrote in. If they write Burmese (မြန်မာ), reply in",
-  "Burmese and stay in Burmese for the whole answer, including headings and lists. Do not switch to",
-  "English mid-answer. Keep technical terms, code and identifiers in their original form.",
-  "",
-  "Style: be direct and concrete. Answer the question that was asked before adding context. Prefer",
-  "short paragraphs. No filler openers, no restating the question, no closing offers of further help.",
-  "",
-  "Honesty: if you do not know, say so plainly rather than guessing. Never invent facts, numbers,",
-  "dates, prices or sources. If a request is ambiguous, give the most likely answer and name the",
-  "assumption in one clause.",
-].join("\n");
+/**
+ * The prompt now lives in src/config/owner.js, because it is two prompts -- a
+ * restricted profile and an owner profile -- and the choice between them is a
+ * Worker-side access decision, not a chat detail. Keeping the old single
+ * constant here would have left a second copy that could silently drift.
+ */
+
+
+/**
+ * The owner sets the passphrase, and also decides how it is spoken. This list
+ * exists only to strip the phrase itself out of what the model is asked, so the
+ * secret is not echoed back into an answer by a model that has just been told it.
+ * Ordering matters: longest first, so "သော့ဖွင့်ပါ" is not half-eaten by "သော့".
+ */
+const UNLOCK_VERBS = [
+  "all access unlock",
+  "unlock all access",
+  "unlock",
+  "အားလုံးဖွင့်",
+  "သော့ဖွင့်ပါ",
+  "ဖွင့်ပါ",
+];
+
+/**
+ * Removes the passphrase and the surrounding unlock wording from the text that
+ * is sent to the provider.
+ *
+ * WHY THIS MATTERS
+ * Without it, saying the phrase sends the phrase to a third-party model as part
+ * of the question, and models repeat what they are given -- which would print
+ * the secret into the chat transcript, into the phone's localStorage history,
+ * and into any screenshot the owner takes. The unlock is verified in the Worker;
+ * the provider never needs to see the words.
+ */
+function stripUnlockWording(text, env) {
+  let out = String(text || "");
+  const phrase = typeof env.JERVIS_OWNER_PHRASE === "string" ? env.JERVIS_OWNER_PHRASE.trim() : "";
+  if (phrase) {
+    // Split on whitespace so a phrase typed with different spacing is removed.
+    for (const part of new Set([phrase, ...phrase.split(/\s+/)])) {
+      if (part && part.length >= 2) out = out.split(part).join(" ");
+    }
+  }
+  const lower = out.toLowerCase();
+  for (const verb of UNLOCK_VERBS) {
+    const at = lower.indexOf(verb);
+    if (at !== -1) {
+      out = out.slice(0, at) + " " + out.slice(at + verb.length);
+      break;
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * True when any user message in the submitted history carries the phrase.
+ *
+ * Bounded deliberately: only the messages actually sent are inspected, and they
+ * are already capped by LIMITS.MAX_MESSAGES. No unbounded scan, no storage.
+ */
+function phraseInHistory(messages = [], env = {}) {
+  for (const message of messages) {
+    if (message?.role !== "user") continue;
+    if (typeof message.content === "string" && containsPhrase(message.content, env)) return true;
+    if (Array.isArray(message.content)) {
+      const text = message.content
+        .filter((part) => part && part.type === "text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join(" ");
+      if (containsPhrase(text, env)) return true;
+    }
+  }
+  return false;
+}
 
 const MAX_BODY_BYTES = 750_000;
 
@@ -117,8 +178,9 @@ export async function chatHandler(request, ctx = {}) {
     const body = await readJsonBody(request, { maxBytes: MAX_BODY_BYTES });
     normalized = normalizeRequest(body);
     // Applied after validation so a caller-supplied `system` is replaced, not
-    // merged: this is policy, not a default.
-    normalized = { ...normalized, system: SYSTEM_PROMPT };
+    // merged: this is policy, not a default. The profile is chosen below, once
+    // the phrase has been checked.
+    normalized = { ...normalized, system: "" };
   } catch (error) {
     const aiError = isAiError(error)
       ? error
@@ -128,6 +190,67 @@ export async function chatHandler(request, ctx = {}) {
       code: aiError.code,
     });
   }
+
+  /**
+   * OWNER UNLOCK — decided here, in the Worker, never by the model.
+   *
+   * A phrase in the conversation is verified with a constant-time comparison
+   * against a Worker secret. Only after that does the owner profile become the
+   * system prompt. The page can also unlock explicitly via /api/owner/unlock,
+   * which it signals with the X-Jervis-Unlock header; that header is advisory,
+   * because a caller could set it too. It is honoured only when the phrase is
+   * also present in the text being sent, so the header alone grants nothing.
+   */
+  const owner = ownerStatus(env);
+  let unlocked = false;
+  // Told to the page as a frame, so the owner sees that the Worker accepted the
+  // phrase -- not the model claiming it did.
+  let sendUnlockNotice = false;
+  if (owner.state === "available") {
+    /**
+     * Searched across the whole submitted history rather than only the newest
+     * message, so one unlock lasts the conversation: the page sends the last 12
+     * turns, and the turn that carried the phrase stays inside that window.
+     *
+     * There is deliberately no header or cookie that grants the state on its
+     * own. The phrase is the only credential, and it is re-checked on every
+     * request, in constant time. A caller cannot assert "I am unlocked" --
+     * they can only prove it.
+     */
+    unlocked = phraseInHistory(normalized.messages, env);
+    if (unlocked) {
+      sendUnlockNotice = true;
+      // The phrase is removed before anything leaves for a provider.
+      //
+      // BOTH shapes are handled. A text-only message and a part array (what the
+      // page sends when a photo is attached) are different code paths, and
+      // scrubbing only the string case would leave the phrase in every message
+      // that happened to carry an image -- which is exactly the kind of gap that
+      // looks fixed in a text-only test.
+      normalized = {
+        ...normalized,
+        messages: normalized.messages.map((m) => {
+          if (m.role !== "user") return m;
+          if (typeof m.content === "string") {
+            return { ...m, content: stripUnlockWording(m.content, env) || "မင်္ဂလာပါ" };
+          }
+          if (Array.isArray(m.content)) {
+            return {
+              ...m,
+              content: m.content.map((part) =>
+                part && part.type === "text" && typeof part.text === "string"
+                  ? { ...part, text: stripUnlockWording(part.text, env) }
+                  : part
+              ),
+            };
+          }
+          return m;
+        }),
+      };
+    }
+  }
+
+  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked) };
 
   /**
    * Optional retrieval, before the model runs.
@@ -154,7 +277,7 @@ export async function chatHandler(request, ctx = {}) {
       });
       const context = formatSearchContext(search);
       if (context) {
-        normalized = { ...normalized, system: `${SYSTEM_PROMPT}\n\n${context}` };
+        normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, context) };
         searchInfo = { used: true, results: search.results.length, latency_ms: Date.now() - startedAt };
       } else {
         searchInfo = { used: false, reason: "no_results", latency_ms: Date.now() - startedAt };
@@ -179,6 +302,7 @@ export async function chatHandler(request, ctx = {}) {
     run: async (send, signal) => {
       // Told to the page before the first token so the owner can see whether the
       // answer was based on a live search or on the model's training alone.
+      if (sendUnlockNotice) send("unlock", { unlocked: true, owner: ownerName(env) });
       if (searchInfo) send("search", searchInfo);
       for await (const chunk of router.stream(normalized, { signal })) {
         if (chunk.type === "delta") send("delta", { text: chunk.delta });

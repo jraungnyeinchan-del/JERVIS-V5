@@ -9,6 +9,7 @@ import {
   iconHandler,
 } from "./routes/system.js";
 import { chatHandler } from "./routes/chat.js";
+import { unlockHandler } from "./routes/owner.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -64,6 +65,10 @@ function buildRouter() {
 
   // Stage 6.5 — the streaming endpoint the phone UI calls.
   router.post("/api/chat", chatHandler);
+
+  // Stage 6.6 — the owner passphrase. Verified in the Worker, never by the
+  // model; see src/config/owner.js for why that distinction is load-bearing.
+  router.post("/api/owner/unlock", unlockHandler);
 
   return router;
 }

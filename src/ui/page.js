@@ -65,6 +65,9 @@ h1 b{color:var(--accent); font-weight:650}
 .chip.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
 .chip.off{color:var(--warn); border-color:#4d3d1f; background:#201860}
 .chip.err{color:var(--err); border-color:#4d1f24; background:#200e10}
+.chip.lock{cursor:pointer; font-family:inherit; background:none; padding:4px 8px}
+.chip.lock.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
+#unlockPanel{border:1px solid var(--line); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px}
 main{
   flex:1; overflow-y:auto; padding:14px;
   display:flex; flex-direction:column; gap:12px;
@@ -211,11 +214,25 @@ export function htmlPage() {
   <h1>JERVIS <b>V5</b></h1>
   <button class="ghost" id="newchat">အသစ်</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
+  <!-- Lock state is shown as its own control, not folded into the health chip:
+       health is about the deployment, this is about who is typing. Two
+       different questions deserve two indicators. -->
+  <button class="chip lock" id="lock" hidden>🔒</button>
 </header>
 
 <main id="log">
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </main>
+
+<section class="setup" id="unlockPanel" hidden>
+  <div><b>ပိုင်ရှင် သော့စကား</b></div>
+  <div class="hint">သင့်ဖုန်းထဲတွင်သာ သိမ်းထားမည်။ Reload လုပ်ရင် ပြန်ဖွင့်ရမည်။</div>
+  <input id="phrase" type="password" autocomplete="off" spellcheck="false" placeholder="သော့စကား">
+  <div class="row">
+    <button id="unlockGo">ဖွင့်မည်</button>
+    <button class="ghost" id="unlockCancel">မလုပ်တော့</button>
+  </div>
+</section>
 
 <section class="setup" id="setup" hidden>
   <div><b>API token လိုအပ်ပါသည်</b></div>
@@ -470,6 +487,62 @@ export function htmlPage() {
     statusEl.className = "chip" + (cls ? " " + cls : "");
   }
 
+  /**
+   * Owner unlock, client side.
+   *
+   * The phrase is verified by the Worker at /api/owner/unlock; nothing here can
+   * grant access even if the code is edited in devtools, because the server
+   * re-checks the phrase on every /api/chat request. This block only remembers
+   * the result so the UI can stop asking and the next messages can be sent
+   * already unlocked.
+   *
+   * Kept in MEMORY, not localStorage: a phone that is handed to someone else
+   * must not stay unlocked. Reloading costs one phrase, which is the point.
+   */
+  var unlockedName = null;
+  var unlockAvailable = false;
+  var lockEl = document.getElementById("lock");
+  var unlockPanel = document.getElementById("unlockPanel");
+  var phraseEl = document.getElementById("phrase");
+
+  function setLockUI(state) {
+    if (!unlockAvailable) { lockEl.hidden = true; return; }
+    lockEl.hidden = false;
+    if (state === "unlocked") {
+      lockEl.textContent = "🔓" + (unlockedName ? " " + unlockedName : "");
+      lockEl.className = "chip lock on";
+      lockEl.title = "ပိုင်ရှင် ဖွင့်ပြီး";
+    } else {
+      lockEl.textContent = "🔒";
+      lockEl.className = "chip lock";
+      lockEl.title = "သော့စကား ဖွင့်ရန်";
+    }
+  }
+
+  function unlockWith(phrase) {
+    var t = token();
+    if (!t) { setupEl.hidden = false; return Promise.resolve(false); }
+    return fetch("/api/owner/unlock", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + t },
+      body: JSON.stringify({ phrase: phrase })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s === 200 && o.b && o.b.unlocked) {
+          unlockedName = o.b.owner_name || null;
+          setLockUI("unlocked");
+          note("ပိုင်ရှင် ဖွင့်ပြီးပါပြီ။ " + (o.b.note || ""));
+          return true;
+        }
+        if (o.s === 429) { note("ကြိုးစားမှု များလွန်းသည်။ ခဏစောင့်ပါ။"); return false; }
+        if (o.s === 503) { note("ဒီ deployment မှာ သော့စကား မသတ်မှတ်ရသေးပါ။"); return false; }
+        note("သော့စကား မမှန်ပါ။ ပြန်ကြိုးစားပါ။");
+        return false;
+      })
+      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); return false; });
+  }
+
   var aiKeyNoticed = false;
 
   function checkHealth() {
@@ -478,6 +551,10 @@ export function htmlPage() {
       .then(function (h) {
         var a = h.auth || {};
         var env = h.environment || "?";
+        // Whether an unlock is even possible is a deployment fact, so it comes
+        // from health rather than from guessing in the page.
+        unlockAvailable = Boolean(h.owner && h.owner.state === "available");
+        setLockUI(unlockedName ? "unlocked" : "locked");
         if (a.state === "enforced") {
           setChip(env + " · လုံခြုံပြီး", "on");
         } else if (a.state === "disabled") {
@@ -684,6 +761,12 @@ export function htmlPage() {
                 } else if (data.reason && data.reason !== "no_results") {
                   meta("ရှာဖွေမှု မရပါ · " + data.reason);
                 }
+              } else if (event === "unlock") {
+                // The Worker accepted the phrase, not the model. Showing it
+                // from here means the indicator can never disagree with what
+                // the server actually did.
+                unlockedName = data.owner || unlockedName;
+                setLockUI("unlocked");
               } else if (event === "meta") {
                 metaEl = meta("via " + data.provider + (data.failover ? " (failover)" : ""));
               } else if (event === "error") {
@@ -894,6 +977,29 @@ export function htmlPage() {
     setToken("");
     note("token ဖျက်ပြီးပါပြီ။");
     setupEl.hidden = false;
+  });
+
+  lockEl.addEventListener("click", function () {
+    if (unlockedName) { note("ပိုင်ရှင် ဖွင့်ထားပြီးပါပြီ။"); return; }
+    unlockPanel.hidden = !unlockPanel.hidden;
+    if (!unlockPanel.hidden) phraseEl.focus();
+  });
+
+  function doUnlock() {
+    var v = phraseEl.value;
+    if (!v) return;
+    phraseEl.value = "";
+    unlockPanel.hidden = true;
+    unlockWith(v);
+  }
+
+  document.getElementById("unlockGo").addEventListener("click", doUnlock);
+  document.getElementById("unlockCancel").addEventListener("click", function () {
+    phraseEl.value = "";
+    unlockPanel.hidden = true;
+  });
+  phraseEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); doUnlock(); }
   });
 
   if (!token()) setupEl.hidden = false;
