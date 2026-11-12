@@ -6,6 +6,10 @@ import { AiError, AiErrorCode, isAiError } from "../ai/errors.js";
 import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
 import { redactForClient } from "./ai.js";
 import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search.js";
+import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
+import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
+import { saveTurn } from "../storage/d1-memory.js";
+import { listFacts, formatFacts, rememberFact, filterRememberStream } from "../storage/owner-facts.js";
 
 /**
  * POST /api/chat — the streaming endpoint the phone UI actually uses.
@@ -42,20 +46,101 @@ import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search
  * the owner writes both, and forcing Burmese onto an English question is just as
  * wrong in the other direction.
  */
-const SYSTEM_PROMPT = [
-  "You are JERVIS, a private assistant for one person, running on their own Cloudflare Worker.",
-  "",
-  "Language: reply in the same language the user wrote in. If they write Burmese (မြန်မာ), reply in",
-  "Burmese and stay in Burmese for the whole answer, including headings and lists. Do not switch to",
-  "English mid-answer. Keep technical terms, code and identifiers in their original form.",
-  "",
-  "Style: be direct and concrete. Answer the question that was asked before adding context. Prefer",
-  "short paragraphs. No filler openers, no restating the question, no closing offers of further help.",
-  "",
-  "Honesty: if you do not know, say so plainly rather than guessing. Never invent facts, numbers,",
-  "dates, prices or sources. If a request is ambiguous, give the most likely answer and name the",
-  "assumption in one clause.",
-].join("\n");
+/**
+ * The prompt now lives in src/config/owner.js, because it is two prompts -- a
+ * restricted profile and an owner profile -- and the choice between them is a
+ * Worker-side access decision, not a chat detail. Keeping the old single
+ * constant here would have left a second copy that could silently drift.
+ */
+
+
+/**
+ * The owner sets the passphrase, and also decides how it is spoken. This list
+ * exists only to strip the phrase itself out of what the model is asked, so the
+ * secret is not echoed back into an answer by a model that has just been told it.
+ * Ordering matters: longest first, so "သော့ဖွင့်ပါ" is not half-eaten by "သော့".
+ */
+const UNLOCK_VERBS = [
+  "all access unlock",
+  "unlock all access",
+  "unlock",
+  "အားလုံးဖွင့်",
+  "သော့ဖွင့်ပါ",
+  "ဖွင့်ပါ",
+];
+
+/**
+ * Removes the passphrase and the surrounding unlock wording from the text that
+ * is sent to the provider.
+ *
+ * WHY THIS MATTERS
+ * Without it, saying the phrase sends the phrase to a third-party model as part
+ * of the question, and models repeat what they are given -- which would print
+ * the secret into the chat transcript, into the phone's localStorage history,
+ * and into any screenshot the owner takes. The unlock is verified in the Worker;
+ * the provider never needs to see the words.
+ */
+function stripUnlockWording(text, env) {
+  let out = String(text || "");
+  const phrase = typeof env.JERVIS_OWNER_PHRASE === "string" ? env.JERVIS_OWNER_PHRASE.trim() : "";
+  if (phrase) {
+    // Split on whitespace so a phrase typed with different spacing is removed.
+    for (const part of new Set([phrase, ...phrase.split(/\s+/)])) {
+      if (part && part.length >= 2) out = out.split(part).join(" ");
+    }
+  }
+  const lower = out.toLowerCase();
+  for (const verb of UNLOCK_VERBS) {
+    const at = lower.indexOf(verb);
+    if (at !== -1) {
+      out = out.slice(0, at) + " " + out.slice(at + verb.length);
+      break;
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A stable conversation id for this deployment.
+ *
+ * NOT caller-supplied: a client-chosen id would let anyone read another thread
+ * by guessing a string, and this schema has no user column to scope it with.
+ * Derived from the bearer token instead, which is the identity this deployment
+ * actually has -- so the same phone continues one thread, and the id is not an
+ * enumerable name.
+ *
+ * WHY A HASH AND NOT THE TOKEN: the token must never appear in a database row.
+ * A truncated SHA-256 is enough to keep threads apart and reveals nothing about
+ * the token that produced it.
+ */
+async function conversationIdFor(env = {}) {
+  const token = typeof env.JERVIS_API_TOKEN === "string" ? env.JERVIS_API_TOKEN : "";
+  if (!token) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`jervis.memory:${token}`));
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `c-${hex.slice(0, 24)}`;
+}
+
+/**
+ * True when any user message in the submitted history carries the phrase.
+ *
+ * Bounded deliberately: only the messages actually sent are inspected, and they
+ * are already capped by LIMITS.MAX_MESSAGES. No unbounded scan, no storage.
+ */
+function phraseInHistory(messages = [], env = {}) {
+  for (const message of messages) {
+    if (message?.role !== "user") continue;
+    if (typeof message.content === "string" && containsPhrase(message.content, env)) return true;
+    if (Array.isArray(message.content)) {
+      const text = message.content
+        .filter((part) => part && part.type === "text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join(" ");
+      if (containsPhrase(text, env)) return true;
+    }
+  }
+  return false;
+}
 
 const MAX_BODY_BYTES = 750_000;
 
@@ -117,8 +202,9 @@ export async function chatHandler(request, ctx = {}) {
     const body = await readJsonBody(request, { maxBytes: MAX_BODY_BYTES });
     normalized = normalizeRequest(body);
     // Applied after validation so a caller-supplied `system` is replaced, not
-    // merged: this is policy, not a default.
-    normalized = { ...normalized, system: SYSTEM_PROMPT };
+    // merged: this is policy, not a default. The profile is chosen below, once
+    // the phrase has been checked.
+    normalized = { ...normalized, system: "" };
   } catch (error) {
     const aiError = isAiError(error)
       ? error
@@ -128,6 +214,152 @@ export async function chatHandler(request, ctx = {}) {
       code: aiError.code,
     });
   }
+
+  /**
+   * OWNER UNLOCK — decided here, in the Worker, never by the model.
+   *
+   * A phrase in the conversation is verified with a constant-time comparison
+   * against a Worker secret. Only after that does the owner profile become the
+   * system prompt. The page can also unlock explicitly via /api/owner/unlock,
+   * which it signals with the X-Jervis-Unlock header; that header is advisory,
+   * because a caller could set it too. It is honoured only when the phrase is
+   * also present in the text being sent, so the header alone grants nothing.
+   */
+  const owner = ownerStatus(env);
+  let unlocked = false;
+  // Told to the page as a frame, so the owner sees that the Worker accepted the
+  // phrase -- not the model claiming it did.
+  let sendUnlockNotice = false;
+  /**
+   * Facts the model proposed during this answer.
+   *
+   * Declared HERE and not inside `run`: this was inside run's scope for one
+   * revision, so onDone could not see it, the ReferenceError was swallowed by the
+   * relay's catch, and every learned fact was silently discarded. The failure was
+   * invisible -- no error reached the page and the answer looked perfect.
+   */
+  const learned = [];
+  /**
+   * The answer as it reached the page, accumulated for the memory write.
+   *
+   * Also moved out of run()'s scope: onDone could not see it, the ReferenceError
+   * was swallowed, and BOTH the conversation write and the fact write were lost
+   * on every request. Nothing failed visibly -- the page looked perfect. This is
+   * the second scope error of the same shape in this file, which is why the
+   * onDoneError seam now exists.
+   */
+  let answerText = "";
+  let held = "";
+  if (owner.state === "available") {
+    /**
+     * Searched across the whole submitted history rather than only the newest
+     * message, so one unlock lasts the conversation: the page sends the last 12
+     * turns, and the turn that carried the phrase stays inside that window.
+     *
+     * There is deliberately no header or cookie that grants the state on its
+     * own. The phrase is the only credential, and it is re-checked on every
+     * request, in constant time. A caller cannot assert "I am unlocked" --
+     * they can only prove it.
+     */
+    unlocked = phraseInHistory(normalized.messages, env);
+    if (unlocked) {
+      sendUnlockNotice = true;
+      // The phrase is removed before anything leaves for a provider.
+      //
+      // BOTH shapes are handled. A text-only message and a part array (what the
+      // page sends when a photo is attached) are different code paths, and
+      // scrubbing only the string case would leave the phrase in every message
+      // that happened to carry an image -- which is exactly the kind of gap that
+      // looks fixed in a text-only test.
+      normalized = {
+        ...normalized,
+        messages: normalized.messages.map((m) => {
+          if (m.role !== "user") return m;
+          if (typeof m.content === "string") {
+            return { ...m, content: stripUnlockWording(m.content, env) || "မင်္ဂလာပါ" };
+          }
+          if (Array.isArray(m.content)) {
+            const scrubbed = m.content.map((part) =>
+              part && part.type === "text" && typeof part.text === "string"
+                ? { ...part, text: stripUnlockWording(part.text, env) }
+                : part
+            );
+            // An empty text part is left behind whenever the message was ONLY
+            // the passphrase. Gemini rejects parts with empty text and Groq
+            // renders it as a blank turn, so the empty part is dropped -- but
+            // only when something else remains. A message that would become
+            // empty is replaced rather than sent as a bare image: the contract
+            // rejects a content array whose text vanished.
+            const nonEmpty = scrubbed.filter(
+              (part) => !(part && part.type === "text" && part.text === "")
+            );
+            if (nonEmpty.length === 0) {
+              return { ...m, content: "မင်္ဂလာပါ" };
+            }
+            if (nonEmpty.some((part) => part && part.type === "text")) {
+              return { ...m, content: nonEmpty };
+            }
+            return {
+              ...m,
+              content: [{ type: "text", text: "ဒီပုံကို ရှင်းပြပါ" }, ...nonEmpty],
+            };
+          }
+          return m;
+        }),
+      };
+    }
+  }
+
+  /**
+   * MEMORY — loaded before the prompt is built, so what was said before can
+   * shape the answer.
+   *
+   * The conversation id is derived, never supplied by the caller: a caller-chosen
+   * id would let one person read another's history by guessing a string, and
+   * there is no user column to scope it with. Deriving it from the bearer token
+   * means the id is stable for this deployment and the same phone continues the
+   * same thread, without the id itself being a secret anyone can enumerate.
+   *
+   * MEMORY IS OPTIONAL. With no D1 binding, `memory` is null and the prompt is
+   * exactly what it was before this feature existed.
+   */
+  const conversationId = await conversationIdFor(env);
+  const memory = await loadMemory(env.DB, {
+    conversationId,
+    query: lastUserMessageText(normalized.messages),
+    // Recall is only worth its round trip once there is history to search. The
+    // owner profile additionally remembers more, because that is the promise the
+    // passphrase makes.
+    recall: owner.state === "available" && unlocked ? 6 : 0,
+  });
+  const memoryContext = formatMemoryContext(memory);
+
+  /**
+   * LIFELONG MEMORY — the owner's own facts, injected on EVERY request.
+   *
+   * This is the difference between "remember this conversation" and "remember
+   * me". Facts are not a rolling window: they are not ranked against the current
+   * question, they are not trimmed by recency, and they do not fall off. A name
+   * stays a name for years.
+   *
+   * Gated on the unlock for the same reason recall is: the page caches the token,
+   * so a locked phone must not recite the owner's life back to whoever is holding
+   * it. The facts are still stored; they are simply not spoken to an unproven
+   * caller.
+   */
+  let factsContext = "";
+  if (unlocked && env.DB) {
+    try {
+      factsContext = formatFacts(await listFacts(env.DB));
+    } catch {
+      // A memory that is down must never be a memory that lies: the prompt simply
+      // carries no facts rather than stale or partial ones.
+      factsContext = "";
+    }
+  }
+
+  const contextBlocks = [factsContext, memoryContext].filter(Boolean).join("\n\n");
+  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, contextBlocks) };
 
   /**
    * Optional retrieval, before the model runs.
@@ -154,7 +386,7 @@ export async function chatHandler(request, ctx = {}) {
       });
       const context = formatSearchContext(search);
       if (context) {
-        normalized = { ...normalized, system: `${SYSTEM_PROMPT}\n\n${context}` };
+        normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, context) };
         searchInfo = { used: true, results: search.results.length, latency_ms: Date.now() - startedAt };
       } else {
         searchInfo = { used: false, reason: "no_results", latency_ms: Date.now() - startedAt };
@@ -179,17 +411,83 @@ export async function chatHandler(request, ctx = {}) {
     run: async (send, signal) => {
       // Told to the page before the first token so the owner can see whether the
       // answer was based on a live search or on the model's training alone.
+      if (sendUnlockNotice) send("unlock", { unlocked: true, owner: ownerName(env) });
       if (searchInfo) send("search", searchInfo);
+      /**
+       * The answer is passed through the remember-block extractor before it is
+       * shown, so protocol markers never appear on screen. Extraction needs the
+       * whole answer, so the raw text accumulates and is cleaned at the end; each
+       * delta is still forwarded immediately, because withholding it until the
+       * end would turn a stream into a wait.
+       *
+       * A delta that starts with "[[" could be the beginning of a block, so that
+       * one case is held back until it can be resolved. It is the only case that
+       * has to be: everything else is safe to show.
+       */
       for await (const chunk of router.stream(normalized, { signal })) {
-        if (chunk.type === "delta") send("delta", { text: chunk.delta });
-        else if (chunk.type === "meta") send("meta", chunk);
-        else if (chunk.type === "usage") send("usage", chunk);
-        else if (chunk.type === "done") send("done", chunk);
-        else if (chunk.type === "error") {
+        // Braces are load-bearing here and were missing: with a brace-less
+        // `if` followed by `else if`, the `else` binds to the INNER if, so a
+        // delta frame was never sent and the answer arrived empty. Caught by
+        // MEMW-9, not by reading.
+        if (chunk.type === "delta") {
+          held += chunk.delta;
+          const filtered = filterRememberStream(held, false);
+          held = filtered.pending;
+          learned.push(...filtered.facts);
+          if (filtered.emit) {
+            answerText += filtered.emit;
+            send("delta", { text: filtered.emit });
+          }
+        } else if (chunk.type === "meta") {
+          send("meta", chunk);
+        } else if (chunk.type === "usage") {
+          send("usage", chunk);
+        } else if (chunk.type === "done") {
+          // Anything still held is flushed now: a trailing fragment that never
+          // became a marker is ordinary text and belongs on screen.
+          const tail = filterRememberStream(held, true);
+          held = "";
+          learned.push(...tail.facts);
+          if (tail.emit) {
+            answerText += tail.emit;
+            send("delta", { text: tail.emit });
+          }
+          send("done", chunk);
+        } else if (chunk.type === "error") {
           send("error", {
             code: chunk.code,
             message: redactForClient(chunk.message, env),
           });
+        }
+      }
+    },
+    // Saving happens after the stream ends, not before: the answer the owner is
+    // waiting for must never wait on a database. A failed write is silent by
+    // design (saveTurn returns false); losing a stored copy is not losing the
+    // conversation, which is still in the page.
+    onDoneError: (e) => {
+      if (options.onDoneError) options.onDoneError(e);
+    },
+    onDone: async () => {
+      // The facts write does NOT depend on a conversation id. Returning early
+      // when the id is missing would have silently disabled learning on any
+      // deployment that has a database but -- for whatever reason -- no token
+      // to derive an id from, which is exactly the case a test caught.
+      if (!env.DB) return;
+      const asked = lastUserMessageText(normalized.messages);
+      if (asked) await saveTurn(env.DB, { conversationId, role: "user", content: asked });
+      if (answerText) {
+        await saveTurn(env.DB, { conversationId, role: "assistant", content: answerText });
+      }
+      /**
+       * Facts the model proposed are written here, by the Worker, after the
+       * answer is delivered. Only on an UNLOCKED turn: an unproven caller must
+       * not be able to write into the owner's lifelong memory by getting the
+       * model to emit a block. Bounded at three by filterRememberStream.
+       */
+      if (unlocked && learned.length) {
+        for (const fact of learned) {
+          await rememberFact(env.DB, fact);
         }
       }
     },

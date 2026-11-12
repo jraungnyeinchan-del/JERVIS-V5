@@ -53,6 +53,13 @@
     "AI_RETRIES": "1",
     "AI_RATE_LIMIT": "30",
 
+    // --- Stage 6.6: owner identity ---
+    // OWNER_NAME is not a secret: it is the name JERVIS uses when speaking to
+    // the owner, and it appears on screen. Set it in the dashboard.
+    // JERVIS_OWNER_PHRASE is a SECRET and must never be added here -- see
+    // docs/OWNER-UNLOCK.md for the two-tap way to set it.
+    "OWNER_UNLOCK_LIMIT": "5",
+
     // CORS allowlist. Replace with your Pages domain once the frontend exists,
     // e.g. "https://jervis.pages.dev". Never "*" — these endpoints spend credits.
     "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
@@ -113,6 +120,11 @@
         "AI_TIMEOUT_MS": "15000",
         "AI_RETRIES": "0",
         "AI_RATE_LIMIT": "10",
+
+        // Owner unlock, restated because vars are not inherited by environments.
+        // Staging is deliberately harsher: the same five guesses, but a staging
+        // passphrase is a test one, so a shorter leash costs nothing.
+        "OWNER_UNLOCK_LIMIT": "3",
 
         "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
 

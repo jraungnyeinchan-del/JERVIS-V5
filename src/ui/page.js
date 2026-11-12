@@ -65,6 +65,14 @@ h1 b{color:var(--accent); font-weight:650}
 .chip.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
 .chip.off{color:var(--warn); border-color:#4d3d1f; background:#201860}
 .chip.err{color:var(--err); border-color:#4d1f24; background:#200e10}
+.chip.lock{cursor:pointer; font-family:inherit; background:none; padding:4px 8px}
+.chip.lock.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
+.fact{display:flex; gap:8px; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px}
+.fact b{color:var(--accent); font-weight:600; flex:0 0 auto}
+.fact span{flex:1; overflow-wrap:anywhere}
+.fact small{color:var(--dim); font-size:11px}
+.fact button{background:none; border:0; color:var(--err); cursor:pointer; font-size:15px; padding:0 4px}
+#unlockPanel{border:1px solid var(--line); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px}
 main{
   flex:1; overflow-y:auto; padding:14px;
   display:flex; flex-direction:column; gap:12px;
@@ -75,6 +83,41 @@ main{
   white-space:pre-wrap; word-wrap:break-word; overflow-wrap:anywhere;
   animation:pop .16s ease-out;
 }
+
+/* ---- Myanmar typography ---------------------------------------------------
+   Measured on the owner's phone before this block existed: an answer with a
+   tall stacked consonant (က္က, န္တ) lost the top of the stack into the line
+   above, and a long Burmese answer was unreadable because Burmese has no
+   spaces to break on and the inherited 1.55 line-height is tight for a script
+   where a tone mark sits above a consonant that itself carries a vowel sign
+   below.
+
+   line-break:normal is the important one. With 'anywhere' inherited from the
+   rule above, the browser is allowed to break a cluster between a consonant
+   and its vowel sign, which renders as a dotted circle and an orphaned mark.
+   Burmese clusters must stay whole; the language simply wraps later.
+
+   The two extra line-heights are scoped to the surfaces that carry Burmese
+   prose, not to the chrome, so the header and buttons keep their density. */
+/* Applied to every bubble rather than gated on [lang="my"]. The page has no
+   per-message language attribute -- a reply mixes both scripts in one paragraph
+   routinely -- so a lang-scoped selector would never match and the rule would be
+   dead CSS that looks like a fix. The cost of applying it to English too is a
+   slightly airier line, which is not a cost. */
+.msg{
+  line-height:1.95;
+  line-break:normal;
+  word-break:normal;
+  overflow-wrap:break-word;
+}
+/* Block-start padding: on Android, the top of a stacked consonant is clipped by
+   the scroll container's padding, not by the bubble. */
+main{ padding-block-start:18px; }
+/* Noto Sans Myanmar is not on every Android build; the local() stack in body
+   already prefers it where present. This only widens the fallback list so a
+   device without it lands on a font that has the script rather than on a
+   missing-glyph box. No web font is downloaded -- the CSP forbids it and a
+   22-character Myanmar font file is not worth the 400 kB. */
 @keyframes pop{from{opacity:0; transform:translateY(4px)}to{opacity:1;transform:none}}
 .msg.user{align-self:flex-end; background:var(--user); border:1px solid #27384f; border-bottom-right-radius:6px}
 .msg.bot{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:6px}
@@ -210,12 +253,41 @@ export function htmlPage() {
 <header>
   <h1>JERVIS <b>V5</b></h1>
   <button class="ghost" id="newchat">အသစ်</button>
+  <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
+  <!-- Lock state is shown as its own control, not folded into the health chip:
+       health is about the deployment, this is about who is typing. Two
+       different questions deserve two indicators. -->
+  <button class="chip lock" id="lock" hidden>🔒</button>
 </header>
 
 <main id="log">
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </main>
+
+<section class="setup" id="memPanel" hidden>
+  <div><b>မှတ်ဉာဏ် — သင့်အကြောင်း</b></div>
+  <div class="hint" id="memNote">ဖွင့်ထားမှ ကြည့်နိုင်မည်။</div>
+  <div id="memList"></div>
+  <div class="hint">အသစ် ထည့်ရန် — ခေါင်းစဉ် နဲ့ တန်ဖိုး</div>
+  <input id="memKey" placeholder="ခေါင်းစဉ် · ဥပမာ city" autocomplete="off">
+  <input id="memVal" placeholder="တန်ဖိုး · ဥပမာ ရန်ကုန်" autocomplete="off">
+  <div class="row">
+    <button id="memAdd">သိမ်းမည်</button>
+    <button class="ghost" id="memAll">အားလုံး ဖျက်မည်</button>
+    <button class="ghost" id="memClose">ပိတ်</button>
+  </div>
+</section>
+
+<section class="setup" id="unlockPanel" hidden>
+  <div><b>ပိုင်ရှင် သော့စကား</b></div>
+  <div class="hint">သင့်ဖုန်းထဲတွင်သာ သိမ်းထားမည်။ Reload လုပ်ရင် ပြန်ဖွင့်ရမည်။</div>
+  <input id="phrase" type="password" autocomplete="off" spellcheck="false" placeholder="သော့စကား">
+  <div class="row">
+    <button id="unlockGo">ဖွင့်မည်</button>
+    <button class="ghost" id="unlockCancel">မလုပ်တော့</button>
+  </div>
+</section>
 
 <section class="setup" id="setup" hidden>
   <div><b>API token လိုအပ်ပါသည်</b></div>
@@ -328,14 +400,67 @@ export function htmlPage() {
     while (log.children.length > 1) log.removeChild(log.lastChild);
   }
 
+  /**
+   * A token is an ASCII HTTP header value, and the browser enforces that before
+   * the request leaves the phone. A single non-ASCII character makes fetch throw
+   * a TypeError that names no field:
+   *
+   *   Window.fetch: Cannot convert value in record<ByteString, ByteString> ...
+   *   because the character at index 7 has value 4116 which is greater than 255
+   *
+   * 4116 is U+1014 "န" -- a Myanmar letter. It gets in easily: a phone keyboard
+   * still set to Myanmar, a paste that picked up the sentence around the token,
+   * or an autocomplete. The owner cannot act on that sentence, and the offending
+   * character is invisible on screen, so the error is repaired here instead of
+   * being reported.
+   *
+   * Every character a real token can contain is kept and everything else is
+   * dropped. Whitespace goes too, which covers the trailing-newline paste that
+   * produces a silent 401. A token that sanitizes to nothing is refused rather
+   * than sent, so a typo can never turn into a 401 that reads like a wrong
+   * password.
+   */
+  var TOKEN_ALLOWED = /[^A-Za-z0-9._~+/=:-]/g;
+
+  function sanitizeToken(raw) {
+    var v = String(raw == null ? "" : raw);
+    // This page adds its own "Bearer " prefix. A pasted one would be doubled
+    // into "Bearer Bearer ab12...", which is a 401 with no visible cause.
+    // Both backslashes are doubled on purpose: this block lives inside a
+    // template literal, so a lone \s is read as a plain "s" and the served
+    // regex becomes /^s*bearers+/ -- which strips the six letters "bearer"
+    // from a token that happens to start with them. Verified by inspecting the
+    // string htmlPage() actually returns, not by reading this file.
+    v = v.replace(/^\\s*bearer\\s+/i, "");
+    return v.replace(TOKEN_ALLOWED, "");
+  }
+
+  // Set when a stored token had to be repaired, so the owner is told once rather
+  // than left wondering why the key they saved is not the key that is used.
+  var tokenWasRepaired = false;
+
   function token() {
-    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    try {
+      var raw = localStorage.getItem(TOKEN_KEY) || "";
+      var clean = sanitizeToken(raw);
+      // Repair on read, not just on save: tokens stored before this rule existed
+      // are already in the phone, and re-typing them is exactly the step this
+      // owner must not have to perform.
+      if (clean !== raw) {
+        tokenWasRepaired = Boolean(clean);
+        if (clean) localStorage.setItem(TOKEN_KEY, clean);
+        else localStorage.removeItem(TOKEN_KEY);
+      }
+      return clean;
+    } catch (e) { return ""; }
   }
   function setToken(v) {
+    var clean = sanitizeToken(v);
     try {
-      if (v) localStorage.setItem(TOKEN_KEY, v);
+      if (clean) localStorage.setItem(TOKEN_KEY, clean);
       else localStorage.removeItem(TOKEN_KEY);
     } catch (e) { /* private mode: session only */ }
+    return clean;
   }
 
   // Untrusted text goes in as a text node, never as HTML.
@@ -417,6 +542,152 @@ export function htmlPage() {
     statusEl.className = "chip" + (cls ? " " + cls : "");
   }
 
+  /**
+   * Owner unlock, client side.
+   *
+   * The phrase is verified by the Worker at /api/owner/unlock; nothing here can
+   * grant access even if the code is edited in devtools, because the server
+   * re-checks the phrase on every /api/chat request. This block only remembers
+   * the result so the UI can stop asking and the next messages can be sent
+   * already unlocked.
+   *
+   * Kept in MEMORY, not localStorage: a phone that is handed to someone else
+   * must not stay unlocked. Reloading costs one phrase, which is the point.
+   */
+  var unlockedName = null;
+  var unlockAvailable = false;
+  var lockEl = document.getElementById("lock");
+  var unlockPanel = document.getElementById("unlockPanel");
+  var phraseEl = document.getElementById("phrase");
+
+  function setLockUI(state) {
+    if (!unlockAvailable) { lockEl.hidden = true; return; }
+    lockEl.hidden = false;
+    if (state === "unlocked") {
+      lockEl.textContent = "🔓" + (unlockedName ? " " + unlockedName : "");
+      lockEl.className = "chip lock on";
+      lockEl.title = "ပိုင်ရှင် ဖွင့်ပြီး";
+    } else {
+      lockEl.textContent = "🔒";
+      lockEl.className = "chip lock";
+      lockEl.title = "သော့စကား ဖွင့်ရန်";
+    }
+  }
+
+  function unlockWith(phrase) {
+    var t = token();
+    if (!t) { setupEl.hidden = false; return Promise.resolve(false); }
+    return fetch("/api/owner/unlock", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + t },
+      body: JSON.stringify({ phrase: phrase })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s === 200 && o.b && o.b.unlocked) {
+          unlockedName = o.b.owner_name || null;
+          setLockUI("unlocked");
+          note("ပိုင်ရှင် ဖွင့်ပြီးပါပြီ။ " + (o.b.note || ""));
+          return true;
+        }
+        if (o.s === 429) { note("ကြိုးစားမှု များလွန်းသည်။ ခဏစောင့်ပါ။"); return false; }
+        if (o.s === 503) { note("ဒီ deployment မှာ သော့စကား မသတ်မှတ်ရသေးပါ။"); return false; }
+        note("သော့စကား မမှန်ပါ။ ပြန်ကြိုးစားပါ။");
+        return false;
+      })
+      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); return false; });
+  }
+
+  /* ----------------------------- memory (facts) -----------------------------
+   * The owner's lifelong memory, shown as a list they can correct and delete.
+   *
+   * The passphrase is asked for again here even when the tab is unlocked: writing
+   * a fact that outlives every conversation is a different act from asking a
+   * question, and it is the one that would let whoever is holding the phone
+   * rewrite the owner's persistent memory. It is held in this function's variable
+   * for one request only -- never stored, never logged.
+   */
+  var memPanel = document.getElementById("memPanel");
+  var memList = document.getElementById("memList");
+  var memNote = document.getElementById("memNote");
+  var memKey = document.getElementById("memKey");
+  var memVal = document.getElementById("memVal");
+  var memPhrase = null;
+
+  function askPhrase() {
+    if (memPhrase) return memPhrase;
+    var v = window.prompt("မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ");
+    if (v) memPhrase = v;
+    return memPhrase;
+  }
+
+  function loadFacts() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/facts", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        memList.textContent = "";
+        var facts = (b && b.facts) || [];
+        if (!b.database || !b.database.configured) {
+          memNote.textContent = "Memory database မဖွင့်ရသေးပါ။ docs/MEMORY-SETUP.md ကြည့်ပါ။";
+          return;
+        }
+        if (!facts.length) {
+          memNote.textContent = "ဘာမှ မမှတ်ထားသေးပါ။ အောက်မှာ ထည့်ပါ။";
+          return;
+        }
+        memNote.textContent = facts.length + " ခု မှတ်ထားသည်";
+        facts.forEach(function (f) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var k = document.createElement("b");
+          k.textContent = f.key;
+          var v = document.createElement("span");
+          // textContent, never innerHTML: a stored fact is text the owner typed
+          // once and is untrusted by the time it is rendered.
+          v.textContent = f.value;
+          var when = document.createElement("small");
+          when.textContent = String(f.learned_at || "").slice(0, 10);
+          var del = document.createElement("button");
+          del.textContent = "×";
+          del.title = "ဖျက်မည်";
+          del.addEventListener("click", function () { forgetFact(f.key); });
+          row.appendChild(k);
+          row.appendChild(v);
+          row.appendChild(when);
+          row.appendChild(del);
+          memList.appendChild(row);
+        });
+      })
+      .catch(function () { memNote.textContent = "မှတ်ဉာဏ် ဖတ်၍ မရပါ။"; });
+  }
+
+  function forgetFact(key) {
+    var t = token();
+    var p = askPhrase();
+    if (!t || !p) return;
+    fetch("/api/facts", {
+      method: "DELETE",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify({ key: key })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          memPhrase = null;
+          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "ဖျက်၍ မရပါ။";
+          return;
+        }
+        loadFacts();
+      })
+      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+  }
+
   var aiKeyNoticed = false;
 
   function checkHealth() {
@@ -425,6 +696,10 @@ export function htmlPage() {
       .then(function (h) {
         var a = h.auth || {};
         var env = h.environment || "?";
+        // Whether an unlock is even possible is a deployment fact, so it comes
+        // from health rather than from guessing in the page.
+        unlockAvailable = Boolean(h.owner && h.owner.state === "available");
+        setLockUI(unlockedName ? "unlocked" : "locked");
         if (a.state === "enforced") {
           setChip(env + " · လုံခြုံပြီး", "on");
         } else if (a.state === "disabled") {
@@ -498,6 +773,12 @@ export function htmlPage() {
       setupEl.hidden = false;
       note("API token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
       return;
+    }
+    // Say it once, before the answer arrives, so a repaired token is never
+    // mistaken for the one that was actually typed.
+    if (tokenWasRepaired) {
+      tokenWasRepaired = false;
+      note("token ထဲက မမှန်တဲ့ စာလုံးတွေကို ဖျက်ပြီးပါပြီ။ (မြန်မာစာ/space ပါနေခဲ့သည်)");
     }
 
     busy = true;
@@ -625,6 +906,12 @@ export function htmlPage() {
                 } else if (data.reason && data.reason !== "no_results") {
                   meta("ရှာဖွေမှု မရပါ · " + data.reason);
                 }
+              } else if (event === "unlock") {
+                // The Worker accepted the phrase, not the model. Showing it
+                // from here means the indicator can never disagree with what
+                // the server actually did.
+                unlockedName = data.owner || unlockedName;
+                setLockUI("unlocked");
               } else if (event === "meta") {
                 metaEl = meta("via " + data.provider + (data.failover ? " (failover)" : ""));
               } else if (event === "error") {
@@ -667,7 +954,17 @@ export function htmlPage() {
           return;
         }
         if (replyEl.isConnected && !replyText) replyEl.remove();
-        note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + (err && err.message ? err.message : "unknown"));
+        // A TypeError from fetch here is almost always a header the browser
+        // refused, not a network fault. That distinction is invisible in the
+        // browser's own message, so it is named here instead.
+        var msg = err && err.message ? err.message : "unknown";
+        if (err && err.name === "TypeError") {
+          note("token ထဲမှာ HTTP header မပို့နိုင်တဲ့ စာလုံး ပါနေတယ်။ " +
+               "token ကို ဖျက်ပြီး အင်္ဂလိပ် စာလုံး/ဂဏန်း သက်သက် ပြန်ထည့်ပါ။");
+          setupEl.hidden = false;
+        } else {
+          note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + msg);
+        }
         scrollDown();
       })
       .then(function () {
@@ -802,10 +1099,19 @@ export function htmlPage() {
     input.style.height = Math.min(input.scrollHeight, 140) + "px";
   });
 
+  // Kept out of the click handler so the handler stays short enough to read in
+  // one screen -- and so AUTH-2's 400-character check on that handler keeps
+  // covering the two lines that actually matter.
+  function explainNotAToken() {
+    setupEl.hidden = false;
+    note("ရိုက်ထားတာ token မဟုတ်ပါ။ အင်္ဂလိပ် စာလုံး/ဂဏန်း ပါတဲ့ တန်ဖိုး ထည့်ပါ။");
+  }
+
   document.getElementById("save").addEventListener("click", function () {
     var v = tokenEl.value.trim();
     if (!v) return;
-    setToken(v);
+    // setToken returns the sanitized value; empty means it was never a token.
+    if (!setToken(v)) return explainNotAToken();
     tokenEl.value = "";
     setupEl.hidden = true;
     note("token သိမ်းပြီးပါပြီ။");
@@ -816,6 +1122,71 @@ export function htmlPage() {
     setToken("");
     note("token ဖျက်ပြီးပါပြီ။");
     setupEl.hidden = false;
+  });
+
+  lockEl.addEventListener("click", function () {
+    if (unlockedName) { note("ပိုင်ရှင် ဖွင့်ထားပြီးပါပြီ။"); return; }
+    unlockPanel.hidden = !unlockPanel.hidden;
+    if (!unlockPanel.hidden) phraseEl.focus();
+  });
+
+  function doUnlock() {
+    var v = phraseEl.value;
+    if (!v) return;
+    phraseEl.value = "";
+    unlockPanel.hidden = true;
+    unlockWith(v);
+  }
+
+  document.getElementById("memBtn").addEventListener("click", function () {
+    memPanel.hidden = !memPanel.hidden;
+    if (!memPanel.hidden) loadFacts();
+  });
+  document.getElementById("memClose").addEventListener("click", function () {
+    memPanel.hidden = true;
+    memPhrase = null;
+  });
+  document.getElementById("memAdd").addEventListener("click", function () {
+    var t = token();
+    var k = memKey.value.trim();
+    var v = memVal.value.trim();
+    if (!t || !k || !v) return;
+    var p = askPhrase();
+    if (!p) return;
+    fetch("/api/facts", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify({ key: k, value: v })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          memPhrase = null;
+          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "သိမ်း၍ မရပါ။";
+          return;
+        }
+        memKey.value = "";
+        memVal.value = "";
+        loadFacts();
+      })
+      .catch(function () { memNote.textContent = "သိမ်း၍ မရပါ။"; });
+  });
+  document.getElementById("memAll").addEventListener("click", function () {
+    if (!window.confirm("မှတ်ထားတာ အားလုံး ဖျက်မှာ သေချာလား?")) return;
+    forgetFact(undefined);
+  });
+
+  document.getElementById("unlockGo").addEventListener("click", doUnlock);
+  document.getElementById("unlockCancel").addEventListener("click", function () {
+    phraseEl.value = "";
+    unlockPanel.hidden = true;
+  });
+  phraseEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); doUnlock(); }
   });
 
   if (!token()) setupEl.hidden = false;

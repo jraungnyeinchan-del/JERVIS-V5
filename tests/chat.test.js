@@ -1340,10 +1340,24 @@ test("SYS-1: /api/chat sends a system prompt, and a caller cannot replace it", a
 test("SYS-2: the language rule asks for matching, not Burmese-always", async () => {
   // Forcing Burmese onto an English question is the same bug in the other
   // direction, and this owner writes both.
+  //
+  // MOVED, not weakened: the prompt became two profiles (restricted and owner)
+  // in Stage 6.6, so it lives in src/config/owner.js. The guarantee this test
+  // protects -- one language rule, stated once -- is asserted in both halves:
+  // the rule must be present in the module that now owns the prompt, and it
+  // must NOT be duplicated back into the route where the two copies could
+  // drift apart.
   const { readFile } = await import("node:fs/promises");
-  const src = await readFile(new URL("../src/routes/chat.js", import.meta.url), "utf8");
-  assert.match(src, /same language the user wrote in/);
-  assert.equal(/always (reply|answer) in Burmese/i.test(src), false);
+  const owner = await readFile(new URL("../src/config/owner.js", import.meta.url), "utf8");
+  assert.match(owner, /same language the user wrote in/);
+  assert.equal(/always (reply|answer) in Burmese/i.test(owner), false);
+
+  const route = await readFile(new URL("../src/routes/chat.js", import.meta.url), "utf8");
+  assert.equal(
+    /same language the user wrote in/.test(route),
+    false,
+    "the language rule must exist in exactly one place (src/config/owner.js)"
+  );
 });
 
 test("GUIDE-3: the phone guide puts the keyless path first", async () => {
@@ -1522,4 +1536,101 @@ test("SEARCH-7: the page shows whether the answer used a live search", async () 
   assert.match(html, /ရှာဖွေမှု မရပါ/);
   // "no results" is not a failure worth alarming the owner about.
   assert.match(html, /data\.reason !== "no_results"/);
+});
+
+test("TOKEN-1: the page strips characters a header cannot carry, and says so", async () => {
+  // Reproduces the owner's live failure. A Myanmar letter (U+1014 "န") reached
+  // the token, so fetch refused the request before it left the phone:
+  //
+  //   Window.fetch: Cannot convert value in record<ByteString, ByteString> ...
+  //   because the character at index 7 has value 4116 which is greater than 255
+  //
+  // Index 7 is the first character after "Bearer ". The browser's message names
+  // no field and the character is invisible in a password input, so the page has
+  // to fix the value itself rather than explain the error.
+  const html = await (await raw("/")).text();
+
+  // The allow-list exists and is applied on both save and read.
+  assert.match(html, /var TOKEN_ALLOWED = \/\[\^A-Za-z0-9\._~\+\/=\:-]\/g;/);
+  assert.match(html, /function sanitizeToken\(raw\)/);
+  assert.match(html, /v\.replace\(TOKEN_ALLOWED, ""\)/);
+
+  // A pasted "Bearer " prefix would otherwise be doubled by the page's own.
+  assert.match(html, /v\.replace\(\/\^\\s\*bearer\\s\+\/i, ""\)/);
+
+  // Repair on read, not only on save: tokens already stored on the phone must
+  // heal without the owner re-typing them.
+  assert.match(html, /if \(clean !== raw\)/);
+  assert.match(html, /if \(clean\) localStorage\.setItem\(TOKEN_KEY, clean\);/);
+
+  // A value that sanitizes to nothing is refused, not saved as an empty token.
+  assert.match(html, /ရိုက်ထားတာ token မဟုတ်ပါ။/);
+
+  // The repaired value is reported once, so a healed token is never mistaken
+  // for the one that was typed.
+  assert.match(html, /token ထဲက မမှန်တဲ့ စာလုံးတွေကို ဖျက်ပြီးပါပြီ။/);
+});
+
+test("TOKEN-2: a TypeError from fetch is explained as a header problem", async () => {
+  // The browser's own wording for a rejected header is a byte-conversion
+  // sentence. Left as-is it reads like a network outage and sends the owner
+  // looking in the wrong place.
+  const html = await (await raw("/")).text();
+  assert.match(html, /if \(err && err\.name === "TypeError"\)/);
+  assert.match(html, /token ထဲမှာ HTTP header မပို့နိုင်တဲ့ စာလုံး ပါနေတယ်။/);
+});
+
+test("TOKEN-3: sanitizeToken drops exactly the characters the browser rejects", () => {
+  // A standalone copy of the rule, exercised directly. The page version cannot
+  // be imported (it is HTML), so the rule is mirrored here and the mirroring is
+  // asserted: if the page's allow-list changes, this test must be updated with
+  // it, and TOKEN-1 pins the page's copy.
+  const ALLOWED = /[^A-Za-z0-9._~+/=:-]/g;
+  const sanitize = (raw) =>
+    String(raw == null ? "" : raw).replace(/^\s*bearer\s+/i, "").replace(ALLOWED, "");
+
+  // The exact owner failure.
+  assert.equal(sanitize("Bearer နabc123"), "abc123");
+  assert.equal(sanitize("နabc123"), "abc123");
+  // A trailing newline from a copy button.
+  assert.equal(sanitize("abc123\n"), "abc123");
+  // A pasted prefix is not doubled.
+  assert.equal(sanitize("bearer abc123"), "abc123");
+  assert.equal(sanitize("BEARER   abc123"), "abc123");
+  // Real tokens survive untouched: base64url, standard base64, hex and UUID.
+  for (const good of [
+    "MYQgcSz1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX",
+    "a-b_c.d~e+f/g=",
+    "0123456789abcdef0123456789abcdef",
+  ]) {
+    assert.equal(sanitize(good), good);
+  }
+  // Everything becomes empty when there was never a token.
+  assert.equal(sanitize("မြန်မာ"), "");
+  assert.equal(sanitize("   "), "");
+});
+
+test("CSS-1: Myanmar prose gets room to breathe and clusters stay unbroken", async () => {
+  // Measured on the owner's phone before this rule existed: a tall stacked
+  // consonant (က္က, န္တ) lost its top into the line above, and a long answer was
+  // hard to read because Burmese has no spaces to break on.
+  //
+  // The first attempt scoped the rule to [lang="my"], which never matches: the
+  // page sets lang on <html> and never per message. That is asserted here too,
+  // because dead CSS that looks like a fix is worse than no CSS.
+  const html = await (await raw("/")).text();
+
+  assert.match(html, /\.msg\{\s*line-height:1\.95/);
+  assert.match(html, /\.msg\{\s*line-height:1\.95;[\s\S]{0,120}line-break:normal/);
+  // A break between a consonant and its vowel sign renders as a dotted circle.
+  assert.match(html, /word-break:normal/);
+
+  assert.equal(
+    /\[lang="my"\]\s*\.msg/.test(html),
+    false,
+    "a lang-scoped selector never matches this page and would be dead CSS"
+  );
+  // No remote font: the CSP is default-src 'none' and a 400 kB Myanmar webfont
+  // is not a trade this page should make on a phone.
+  assert.equal(/@font-face|fonts\.googleapis|\.woff/.test(html), false);
 });

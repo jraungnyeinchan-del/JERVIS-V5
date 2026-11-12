@@ -43,7 +43,7 @@ const SSE_HEADERS = {
  *   status is impossible at this point
  * @returns {Response}
  */
-export function createSseResponse({ request, externalSignal, run, onError }) {
+export function createSseResponse({ request, externalSignal, run, onError, onDone, onDoneError }) {
   const encoder = new TextEncoder();
   const abort = new AbortController();
 
@@ -70,15 +70,37 @@ export function createSseResponse({ request, externalSignal, run, onError }) {
         }
       };
 
+      let failed = false;
       try {
         await run(send, abort.signal);
       } catch (error) {
+        failed = true;
         try {
           onError(send, error);
         } catch {
           /* nothing left to report to */
         }
       } finally {
+        // Persisting the turn belongs here rather than in `run`, because `run`
+        // returns as soon as the provider stops -- including when the client
+        // disconnected mid-answer. A half answer is still worth storing, and a
+        // cancelled request must not skip the write entirely.
+        //
+        // Deliberately NOT awaited: the response body must close now, not after
+        // a database round trip. ctx.waitUntil is not available here (this module
+        // has no ctx), so the promise is left to settle on its own; the write is
+        // a best-effort copy of something the page already holds.
+        if (typeof onDone === "function") {
+          Promise.resolve()
+            .then(() => onDone({ failed, aborted: abort.signal.aborted }))
+            .catch((error) => {
+              // A lost copy is not a lost answer, so this never fails the
+              // response -- but a swallowed ReferenceError here once discarded
+              // every learned fact with no symptom at all. The seam lets a test
+              // observe it without changing production behaviour.
+              if (typeof onDoneError === "function") onDoneError(error);
+            });
+        }
         try {
           controller.close();
         } catch {
