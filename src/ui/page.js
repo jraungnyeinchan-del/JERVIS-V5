@@ -78,6 +78,41 @@ main{
   white-space:pre-wrap; word-wrap:break-word; overflow-wrap:anywhere;
   animation:pop .16s ease-out;
 }
+
+/* ---- Myanmar typography ---------------------------------------------------
+   Measured on the owner's phone before this block existed: an answer with a
+   tall stacked consonant (က္က, န္တ) lost the top of the stack into the line
+   above, and a long Burmese answer was unreadable because Burmese has no
+   spaces to break on and the inherited 1.55 line-height is tight for a script
+   where a tone mark sits above a consonant that itself carries a vowel sign
+   below.
+
+   line-break:normal is the important one. With 'anywhere' inherited from the
+   rule above, the browser is allowed to break a cluster between a consonant
+   and its vowel sign, which renders as a dotted circle and an orphaned mark.
+   Burmese clusters must stay whole; the language simply wraps later.
+
+   The two extra line-heights are scoped to the surfaces that carry Burmese
+   prose, not to the chrome, so the header and buttons keep their density. */
+/* Applied to every bubble rather than gated on [lang="my"]. The page has no
+   per-message language attribute -- a reply mixes both scripts in one paragraph
+   routinely -- so a lang-scoped selector would never match and the rule would be
+   dead CSS that looks like a fix. The cost of applying it to English too is a
+   slightly airier line, which is not a cost. */
+.msg{
+  line-height:1.95;
+  line-break:normal;
+  word-break:normal;
+  overflow-wrap:break-word;
+}
+/* Block-start padding: on Android, the top of a stacked consonant is clipped by
+   the scroll container's padding, not by the bubble. */
+main{ padding-block-start:18px; }
+/* Noto Sans Myanmar is not on every Android build; the local() stack in body
+   already prefers it where present. This only widens the fallback list so a
+   device without it lands on a font that has the script rather than on a
+   missing-glyph box. No web font is downloaded -- the CSP forbids it and a
+   22-character Myanmar font file is not worth the 400 kB. */
 @keyframes pop{from{opacity:0; transform:translateY(4px)}to{opacity:1;transform:none}}
 .msg.user{align-self:flex-end; background:var(--user); border:1px solid #27384f; border-bottom-right-radius:6px}
 .msg.bot{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:6px}

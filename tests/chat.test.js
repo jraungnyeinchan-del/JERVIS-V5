@@ -1609,3 +1609,28 @@ test("TOKEN-3: sanitizeToken drops exactly the characters the browser rejects", 
   assert.equal(sanitize("မြန်မာ"), "");
   assert.equal(sanitize("   "), "");
 });
+
+test("CSS-1: Myanmar prose gets room to breathe and clusters stay unbroken", async () => {
+  // Measured on the owner's phone before this rule existed: a tall stacked
+  // consonant (က္က, န္တ) lost its top into the line above, and a long answer was
+  // hard to read because Burmese has no spaces to break on.
+  //
+  // The first attempt scoped the rule to [lang="my"], which never matches: the
+  // page sets lang on <html> and never per message. That is asserted here too,
+  // because dead CSS that looks like a fix is worse than no CSS.
+  const html = await (await raw("/")).text();
+
+  assert.match(html, /\.msg\{\s*line-height:1\.95/);
+  assert.match(html, /\.msg\{\s*line-height:1\.95;[\s\S]{0,120}line-break:normal/);
+  // A break between a consonant and its vowel sign renders as a dotted circle.
+  assert.match(html, /word-break:normal/);
+
+  assert.equal(
+    /\[lang="my"\]\s*\.msg/.test(html),
+    false,
+    "a lang-scoped selector never matches this page and would be dead CSS"
+  );
+  // No remote font: the CSP is default-src 'none' and a 400 kB Myanmar webfont
+  // is not a trade this page should make on a phone.
+  assert.equal(/@font-face|fonts\.googleapis|\.woff/.test(html), false);
+});
