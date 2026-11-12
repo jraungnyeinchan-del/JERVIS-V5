@@ -7,6 +7,8 @@ import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
 import { redactForClient } from "./ai.js";
 import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search.js";
 import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
+import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
+import { saveTurn } from "../storage/d1-memory.js";
 
 /**
  * POST /api/chat — the streaming endpoint the phone UI actually uses.
@@ -95,6 +97,27 @@ function stripUnlockWording(text, env) {
     }
   }
   return out.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A stable conversation id for this deployment.
+ *
+ * NOT caller-supplied: a client-chosen id would let anyone read another thread
+ * by guessing a string, and this schema has no user column to scope it with.
+ * Derived from the bearer token instead, which is the identity this deployment
+ * actually has -- so the same phone continues one thread, and the id is not an
+ * enumerable name.
+ *
+ * WHY A HASH AND NOT THE TOKEN: the token must never appear in a database row.
+ * A truncated SHA-256 is enough to keep threads apart and reveals nothing about
+ * the token that produced it.
+ */
+async function conversationIdFor(env = {}) {
+  const token = typeof env.JERVIS_API_TOKEN === "string" ? env.JERVIS_API_TOKEN : "";
+  if (!token) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`jervis.memory:${token}`));
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `c-${hex.slice(0, 24)}`;
 }
 
 /**
@@ -235,13 +258,29 @@ export async function chatHandler(request, ctx = {}) {
             return { ...m, content: stripUnlockWording(m.content, env) || "မင်္ဂလာပါ" };
           }
           if (Array.isArray(m.content)) {
+            const scrubbed = m.content.map((part) =>
+              part && part.type === "text" && typeof part.text === "string"
+                ? { ...part, text: stripUnlockWording(part.text, env) }
+                : part
+            );
+            // An empty text part is left behind whenever the message was ONLY
+            // the passphrase. Gemini rejects parts with empty text and Groq
+            // renders it as a blank turn, so the empty part is dropped -- but
+            // only when something else remains. A message that would become
+            // empty is replaced rather than sent as a bare image: the contract
+            // rejects a content array whose text vanished.
+            const nonEmpty = scrubbed.filter(
+              (part) => !(part && part.type === "text" && part.text === "")
+            );
+            if (nonEmpty.length === 0) {
+              return { ...m, content: "မင်္ဂလာပါ" };
+            }
+            if (nonEmpty.some((part) => part && part.type === "text")) {
+              return { ...m, content: nonEmpty };
+            }
             return {
               ...m,
-              content: m.content.map((part) =>
-                part && part.type === "text" && typeof part.text === "string"
-                  ? { ...part, text: stripUnlockWording(part.text, env) }
-                  : part
-              ),
+              content: [{ type: "text", text: "ဒီပုံကို ရှင်းပြပါ" }, ...nonEmpty],
             };
           }
           return m;
@@ -250,7 +289,31 @@ export async function chatHandler(request, ctx = {}) {
     }
   }
 
-  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked) };
+  /**
+   * MEMORY — loaded before the prompt is built, so what was said before can
+   * shape the answer.
+   *
+   * The conversation id is derived, never supplied by the caller: a caller-chosen
+   * id would let one person read another's history by guessing a string, and
+   * there is no user column to scope it with. Deriving it from the bearer token
+   * means the id is stable for this deployment and the same phone continues the
+   * same thread, without the id itself being a secret anyone can enumerate.
+   *
+   * MEMORY IS OPTIONAL. With no D1 binding, `memory` is null and the prompt is
+   * exactly what it was before this feature existed.
+   */
+  const conversationId = await conversationIdFor(env);
+  const memory = await loadMemory(env.DB, {
+    conversationId,
+    query: lastUserMessageText(normalized.messages),
+    // Recall is only worth its round trip once there is history to search. The
+    // owner profile additionally remembers more, because that is the promise the
+    // passphrase makes.
+    recall: owner.state === "available" && unlocked ? 6 : 0,
+  });
+  const memoryContext = formatMemoryContext(memory);
+
+  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, memoryContext) };
 
   /**
    * Optional retrieval, before the model runs.
@@ -304,17 +367,39 @@ export async function chatHandler(request, ctx = {}) {
       // answer was based on a live search or on the model's training alone.
       if (sendUnlockNotice) send("unlock", { unlocked: true, owner: ownerName(env) });
       if (searchInfo) send("search", searchInfo);
+      let answerText = "";
       for await (const chunk of router.stream(normalized, { signal })) {
-        if (chunk.type === "delta") send("delta", { text: chunk.delta });
-        else if (chunk.type === "meta") send("meta", chunk);
-        else if (chunk.type === "usage") send("usage", chunk);
-        else if (chunk.type === "done") send("done", chunk);
-        else if (chunk.type === "error") {
+        // Braces are load-bearing here and were missing: with a brace-less
+        // `if` followed by `else if`, the `else` binds to the INNER if, so a
+        // delta frame was never sent and the answer arrived empty. Caught by
+        // MEMW-9, not by reading.
+        if (chunk.type === "delta") {
+          answerText += chunk.delta;
+          send("delta", { text: chunk.delta });
+        } else if (chunk.type === "meta") {
+          send("meta", chunk);
+        } else if (chunk.type === "usage") {
+          send("usage", chunk);
+        } else if (chunk.type === "done") {
+          send("done", chunk);
+        } else if (chunk.type === "error") {
           send("error", {
             code: chunk.code,
             message: redactForClient(chunk.message, env),
           });
         }
+      }
+    },
+    // Saving happens after the stream ends, not before: the answer the owner is
+    // waiting for must never wait on a database. A failed write is silent by
+    // design (saveTurn returns false); losing a stored copy is not losing the
+    // conversation, which is still in the page.
+    onDone: async () => {
+      if (!env.DB || !conversationId) return;
+      const asked = lastUserMessageText(normalized.messages);
+      if (asked) await saveTurn(env.DB, { conversationId, role: "user", content: asked });
+      if (answerText) {
+        await saveTurn(env.DB, { conversationId, role: "assistant", content: answerText });
       }
     },
     onError: (send, error) => {
