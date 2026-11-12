@@ -121,6 +121,11 @@
         "AI_RETRIES": "0",
         "AI_RATE_LIMIT": "10",
 
+        // Owner unlock, restated because vars are not inherited by environments.
+        // Staging is deliberately harsher: the same five guesses, but a staging
+        // passphrase is a test one, so a shorter leash costs nothing.
+        "OWNER_UNLOCK_LIMIT": "3",
+
         "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
 
         "AUTH_FAIL_CLOSED": "true"
