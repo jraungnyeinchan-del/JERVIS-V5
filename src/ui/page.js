@@ -901,8 +901,17 @@ export function htmlPage() {
                 // search is not decoration: a confidently worded answer from
                 // training data and one from a page fetched a second ago look
                 // identical on screen, and they are not the same thing.
+                // Which layer answered matters: a quoted encyclopaedia entry, a
+                // live search and a page the owner named are three different
+                // levels of confidence, and they look identical on screen.
                 if (data.used) {
-                  meta("ရှာဖွေမှု · ရလဒ် " + data.results + " ခု");
+                  if (data.source === "encyclopaedia") {
+                    meta("မှ ကိုးကား · " + (data.title || "encyclopaedia"));
+                  } else if (data.source === "page") {
+                    meta("စာမျက်နှာ ဖတ်ပြီး · " + data.url);
+                  } else {
+                    meta("ရှာဖွေမှု · ရလဒ် " + data.results + " ခု");
+                  }
                 } else if (data.reason && data.reason !== "no_results") {
                   meta("ရှာဖွေမှု မရပါ · " + data.reason);
                 }
