@@ -41,6 +41,10 @@ export function createRouter() {
     // PATCH (not PUT): partial updates are the norm for memory/agent state, and
     // a partial update that silently wipes unspecified fields is a data-loss bug.
     patch: (path, handler) => register(path, "PATCH", handler),
+    // DELETE is not an afterthought here: "forget this" is the one operation a
+    // lifelong memory must support, and mapping it onto POST keeps the fact that
+    // it is destructive invisible to every client and log.
+    delete: (path, handler) => register(path, "DELETE", handler),
 
     async handle(request, ctx) {
       const url = new URL(request.url);

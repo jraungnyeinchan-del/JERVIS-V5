@@ -67,6 +67,11 @@ h1 b{color:var(--accent); font-weight:650}
 .chip.err{color:var(--err); border-color:#4d1f24; background:#200e10}
 .chip.lock{cursor:pointer; font-family:inherit; background:none; padding:4px 8px}
 .chip.lock.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
+.fact{display:flex; gap:8px; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px}
+.fact b{color:var(--accent); font-weight:600; flex:0 0 auto}
+.fact span{flex:1; overflow-wrap:anywhere}
+.fact small{color:var(--dim); font-size:11px}
+.fact button{background:none; border:0; color:var(--err); cursor:pointer; font-size:15px; padding:0 4px}
 #unlockPanel{border:1px solid var(--line); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px}
 main{
   flex:1; overflow-y:auto; padding:14px;
@@ -248,6 +253,7 @@ export function htmlPage() {
 <header>
   <h1>JERVIS <b>V5</b></h1>
   <button class="ghost" id="newchat">အသစ်</button>
+  <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
@@ -258,6 +264,20 @@ export function htmlPage() {
 <main id="log">
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </main>
+
+<section class="setup" id="memPanel" hidden>
+  <div><b>မှတ်ဉာဏ် — သင့်အကြောင်း</b></div>
+  <div class="hint" id="memNote">ဖွင့်ထားမှ ကြည့်နိုင်မည်။</div>
+  <div id="memList"></div>
+  <div class="hint">အသစ် ထည့်ရန် — ခေါင်းစဉ် နဲ့ တန်ဖိုး</div>
+  <input id="memKey" placeholder="ခေါင်းစဉ် · ဥပမာ city" autocomplete="off">
+  <input id="memVal" placeholder="တန်ဖိုး · ဥပမာ ရန်ကုန်" autocomplete="off">
+  <div class="row">
+    <button id="memAdd">သိမ်းမည်</button>
+    <button class="ghost" id="memAll">အားလုံး ဖျက်မည်</button>
+    <button class="ghost" id="memClose">ပိတ်</button>
+  </div>
+</section>
 
 <section class="setup" id="unlockPanel" hidden>
   <div><b>ပိုင်ရှင် သော့စကား</b></div>
@@ -576,6 +596,96 @@ export function htmlPage() {
         return false;
       })
       .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); return false; });
+  }
+
+  /* ----------------------------- memory (facts) -----------------------------
+   * The owner's lifelong memory, shown as a list they can correct and delete.
+   *
+   * The passphrase is asked for again here even when the tab is unlocked: writing
+   * a fact that outlives every conversation is a different act from asking a
+   * question, and it is the one that would let whoever is holding the phone
+   * rewrite the owner's persistent memory. It is held in this function's variable
+   * for one request only -- never stored, never logged.
+   */
+  var memPanel = document.getElementById("memPanel");
+  var memList = document.getElementById("memList");
+  var memNote = document.getElementById("memNote");
+  var memKey = document.getElementById("memKey");
+  var memVal = document.getElementById("memVal");
+  var memPhrase = null;
+
+  function askPhrase() {
+    if (memPhrase) return memPhrase;
+    var v = window.prompt("မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ");
+    if (v) memPhrase = v;
+    return memPhrase;
+  }
+
+  function loadFacts() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/facts", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        memList.textContent = "";
+        var facts = (b && b.facts) || [];
+        if (!b.database || !b.database.configured) {
+          memNote.textContent = "Memory database မဖွင့်ရသေးပါ။ docs/MEMORY-SETUP.md ကြည့်ပါ။";
+          return;
+        }
+        if (!facts.length) {
+          memNote.textContent = "ဘာမှ မမှတ်ထားသေးပါ။ အောက်မှာ ထည့်ပါ။";
+          return;
+        }
+        memNote.textContent = facts.length + " ခု မှတ်ထားသည်";
+        facts.forEach(function (f) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var k = document.createElement("b");
+          k.textContent = f.key;
+          var v = document.createElement("span");
+          // textContent, never innerHTML: a stored fact is text the owner typed
+          // once and is untrusted by the time it is rendered.
+          v.textContent = f.value;
+          var when = document.createElement("small");
+          when.textContent = String(f.learned_at || "").slice(0, 10);
+          var del = document.createElement("button");
+          del.textContent = "×";
+          del.title = "ဖျက်မည်";
+          del.addEventListener("click", function () { forgetFact(f.key); });
+          row.appendChild(k);
+          row.appendChild(v);
+          row.appendChild(when);
+          row.appendChild(del);
+          memList.appendChild(row);
+        });
+      })
+      .catch(function () { memNote.textContent = "မှတ်ဉာဏ် ဖတ်၍ မရပါ။"; });
+  }
+
+  function forgetFact(key) {
+    var t = token();
+    var p = askPhrase();
+    if (!t || !p) return;
+    fetch("/api/facts", {
+      method: "DELETE",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify({ key: key })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          memPhrase = null;
+          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "ဖျက်၍ မရပါ။";
+          return;
+        }
+        loadFacts();
+      })
+      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
   }
 
   var aiKeyNoticed = false;
@@ -1027,6 +1137,48 @@ export function htmlPage() {
     unlockPanel.hidden = true;
     unlockWith(v);
   }
+
+  document.getElementById("memBtn").addEventListener("click", function () {
+    memPanel.hidden = !memPanel.hidden;
+    if (!memPanel.hidden) loadFacts();
+  });
+  document.getElementById("memClose").addEventListener("click", function () {
+    memPanel.hidden = true;
+    memPhrase = null;
+  });
+  document.getElementById("memAdd").addEventListener("click", function () {
+    var t = token();
+    var k = memKey.value.trim();
+    var v = memVal.value.trim();
+    if (!t || !k || !v) return;
+    var p = askPhrase();
+    if (!p) return;
+    fetch("/api/facts", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify({ key: k, value: v })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          memPhrase = null;
+          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "သိမ်း၍ မရပါ။";
+          return;
+        }
+        memKey.value = "";
+        memVal.value = "";
+        loadFacts();
+      })
+      .catch(function () { memNote.textContent = "သိမ်း၍ မရပါ။"; });
+  });
+  document.getElementById("memAll").addEventListener("click", function () {
+    if (!window.confirm("မှတ်ထားတာ အားလုံး ဖျက်မှာ သေချာလား?")) return;
+    forgetFact(undefined);
+  });
 
   document.getElementById("unlockGo").addEventListener("click", doUnlock);
   document.getElementById("unlockCancel").addEventListener("click", function () {

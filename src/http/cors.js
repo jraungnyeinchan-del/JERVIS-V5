@@ -19,6 +19,19 @@
 
 const DEFAULT_ORIGINS = ["http://localhost:8787", "http://127.0.0.1:8787"];
 
+/**
+ * DELETE was added with lifelong memory, and the owner passphrase travels in a
+ * header. Both have to be advertised or the preflight succeeds and the actual
+ * request is then blocked by the browser -- a failure that looks like a bug in
+ * the page rather than in this list.
+ *
+ * The phrase is a header and never a query parameter on purpose: a query string
+ * ends up in browser history, in server logs, and in a screenshot of the address
+ * bar.
+ */
+const ALLOWED_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
+const ALLOWED_HEADERS = "authorization, content-type, x-jervis-owner-phrase";
+
 export function getAllowedOrigins(env = {}) {
   const raw = env.ALLOWED_ORIGINS;
   if (!raw || typeof raw !== "string") return DEFAULT_ORIGINS;
@@ -44,8 +57,8 @@ export function corsHeaders(request, env = {}) {
     // Required when the response varies by origin, otherwise a cache or proxy
     // can serve one origin's response to another.
     vary: "origin",
-    "access-control-allow-headers": "authorization, content-type",
-    "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+    "access-control-allow-headers": ALLOWED_HEADERS,
+    "access-control-allow-methods": ALLOWED_METHODS,
     "access-control-max-age": "600",
   };
 }
@@ -72,8 +85,8 @@ export function handlePreflight(request, env = {}) {
     status: 204,
     headers: {
       ...corsHeaders(request, env),
-      "access-control-allow-headers": "authorization, content-type",
-      "access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+      "access-control-allow-headers": ALLOWED_HEADERS,
+      "access-control-allow-methods": ALLOWED_METHODS,
       "access-control-max-age": "600",
       "cache-control": "no-store",
     },

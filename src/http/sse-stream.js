@@ -43,7 +43,7 @@ const SSE_HEADERS = {
  *   status is impossible at this point
  * @returns {Response}
  */
-export function createSseResponse({ request, externalSignal, run, onError, onDone }) {
+export function createSseResponse({ request, externalSignal, run, onError, onDone, onDoneError }) {
   const encoder = new TextEncoder();
   const abort = new AbortController();
 
@@ -93,8 +93,12 @@ export function createSseResponse({ request, externalSignal, run, onError, onDon
         if (typeof onDone === "function") {
           Promise.resolve()
             .then(() => onDone({ failed, aborted: abort.signal.aborted }))
-            .catch(() => {
-              /* a lost copy is not a lost answer */
+            .catch((error) => {
+              // A lost copy is not a lost answer, so this never fails the
+              // response -- but a swallowed ReferenceError here once discarded
+              // every learned fact with no symptom at all. The seam lets a test
+              // observe it without changing production behaviour.
+              if (typeof onDoneError === "function") onDoneError(error);
             });
         }
         try {

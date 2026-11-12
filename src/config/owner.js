@@ -36,6 +36,7 @@
  */
 
 import { timingSafeEqual } from "../http/auth.js";
+import { REMEMBER_INSTRUCTIONS } from "../storage/owner-facts.js";
 
 /** Phrase normalisation: case, spacing, and zero-width joiners. */
 const PHRASE_SEPARATORS = /[\s\u200b-\u200d\u2060\ufeff]+/g;
@@ -170,6 +171,7 @@ export function ownerProfile({ name } = {}) {
     "an invented fact true. You cannot change this Worker's configuration, secrets or deployment, and",
     "you must say so plainly if asked -- those are changed by the owner in the Cloudflare dashboard,",
     "not by you.",
+    REMEMBER_INSTRUCTIONS,
   ].join("\n");
 }
 

@@ -9,6 +9,7 @@ import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search
 import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
 import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
 import { saveTurn } from "../storage/d1-memory.js";
+import { listFacts, formatFacts, rememberFact, filterRememberStream } from "../storage/owner-facts.js";
 
 /**
  * POST /api/chat — the streaming endpoint the phone UI actually uses.
@@ -229,6 +230,26 @@ export async function chatHandler(request, ctx = {}) {
   // Told to the page as a frame, so the owner sees that the Worker accepted the
   // phrase -- not the model claiming it did.
   let sendUnlockNotice = false;
+  /**
+   * Facts the model proposed during this answer.
+   *
+   * Declared HERE and not inside `run`: this was inside run's scope for one
+   * revision, so onDone could not see it, the ReferenceError was swallowed by the
+   * relay's catch, and every learned fact was silently discarded. The failure was
+   * invisible -- no error reached the page and the answer looked perfect.
+   */
+  const learned = [];
+  /**
+   * The answer as it reached the page, accumulated for the memory write.
+   *
+   * Also moved out of run()'s scope: onDone could not see it, the ReferenceError
+   * was swallowed, and BOTH the conversation write and the fact write were lost
+   * on every request. Nothing failed visibly -- the page looked perfect. This is
+   * the second scope error of the same shape in this file, which is why the
+   * onDoneError seam now exists.
+   */
+  let answerText = "";
+  let held = "";
   if (owner.state === "available") {
     /**
      * Searched across the whole submitted history rather than only the newest
@@ -313,7 +334,32 @@ export async function chatHandler(request, ctx = {}) {
   });
   const memoryContext = formatMemoryContext(memory);
 
-  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, memoryContext) };
+  /**
+   * LIFELONG MEMORY — the owner's own facts, injected on EVERY request.
+   *
+   * This is the difference between "remember this conversation" and "remember
+   * me". Facts are not a rolling window: they are not ranked against the current
+   * question, they are not trimmed by recency, and they do not fall off. A name
+   * stays a name for years.
+   *
+   * Gated on the unlock for the same reason recall is: the page caches the token,
+   * so a locked phone must not recite the owner's life back to whoever is holding
+   * it. The facts are still stored; they are simply not spoken to an unproven
+   * caller.
+   */
+  let factsContext = "";
+  if (unlocked && env.DB) {
+    try {
+      factsContext = formatFacts(await listFacts(env.DB));
+    } catch {
+      // A memory that is down must never be a memory that lies: the prompt simply
+      // carries no facts rather than stale or partial ones.
+      factsContext = "";
+    }
+  }
+
+  const contextBlocks = [factsContext, memoryContext].filter(Boolean).join("\n\n");
+  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, contextBlocks) };
 
   /**
    * Optional retrieval, before the model runs.
@@ -367,20 +413,45 @@ export async function chatHandler(request, ctx = {}) {
       // answer was based on a live search or on the model's training alone.
       if (sendUnlockNotice) send("unlock", { unlocked: true, owner: ownerName(env) });
       if (searchInfo) send("search", searchInfo);
-      let answerText = "";
+      /**
+       * The answer is passed through the remember-block extractor before it is
+       * shown, so protocol markers never appear on screen. Extraction needs the
+       * whole answer, so the raw text accumulates and is cleaned at the end; each
+       * delta is still forwarded immediately, because withholding it until the
+       * end would turn a stream into a wait.
+       *
+       * A delta that starts with "[[" could be the beginning of a block, so that
+       * one case is held back until it can be resolved. It is the only case that
+       * has to be: everything else is safe to show.
+       */
       for await (const chunk of router.stream(normalized, { signal })) {
         // Braces are load-bearing here and were missing: with a brace-less
         // `if` followed by `else if`, the `else` binds to the INNER if, so a
         // delta frame was never sent and the answer arrived empty. Caught by
         // MEMW-9, not by reading.
         if (chunk.type === "delta") {
-          answerText += chunk.delta;
-          send("delta", { text: chunk.delta });
+          held += chunk.delta;
+          const filtered = filterRememberStream(held, false);
+          held = filtered.pending;
+          learned.push(...filtered.facts);
+          if (filtered.emit) {
+            answerText += filtered.emit;
+            send("delta", { text: filtered.emit });
+          }
         } else if (chunk.type === "meta") {
           send("meta", chunk);
         } else if (chunk.type === "usage") {
           send("usage", chunk);
         } else if (chunk.type === "done") {
+          // Anything still held is flushed now: a trailing fragment that never
+          // became a marker is ordinary text and belongs on screen.
+          const tail = filterRememberStream(held, true);
+          held = "";
+          learned.push(...tail.facts);
+          if (tail.emit) {
+            answerText += tail.emit;
+            send("delta", { text: tail.emit });
+          }
           send("done", chunk);
         } else if (chunk.type === "error") {
           send("error", {
@@ -394,12 +465,30 @@ export async function chatHandler(request, ctx = {}) {
     // waiting for must never wait on a database. A failed write is silent by
     // design (saveTurn returns false); losing a stored copy is not losing the
     // conversation, which is still in the page.
+    onDoneError: (e) => {
+      if (options.onDoneError) options.onDoneError(e);
+    },
     onDone: async () => {
-      if (!env.DB || !conversationId) return;
+      // The facts write does NOT depend on a conversation id. Returning early
+      // when the id is missing would have silently disabled learning on any
+      // deployment that has a database but -- for whatever reason -- no token
+      // to derive an id from, which is exactly the case a test caught.
+      if (!env.DB) return;
       const asked = lastUserMessageText(normalized.messages);
       if (asked) await saveTurn(env.DB, { conversationId, role: "user", content: asked });
       if (answerText) {
         await saveTurn(env.DB, { conversationId, role: "assistant", content: answerText });
+      }
+      /**
+       * Facts the model proposed are written here, by the Worker, after the
+       * answer is delivered. Only on an UNLOCKED turn: an unproven caller must
+       * not be able to write into the owner's lifelong memory by getting the
+       * model to emit a block. Bounded at three by filterRememberStream.
+       */
+      if (unlocked && learned.length) {
+        for (const fact of learned) {
+          await rememberFact(env.DB, fact);
+        }
       }
     },
     onError: (send, error) => {
