@@ -83,6 +83,11 @@ function buildRouter() {
 /**
  * The live Worker export.
  *
+ * The two Durable Object classes are re-exported above because `wrangler.jsonc`
+ * names them as bindings; a class that is not exported from the entry point
+ * cannot be bound, and the failure at deploy time is a migration error rather
+ * than a useful message.
+ *
  * IMPORTANT: the exported `fetch` takes exactly the three arguments Cloudflare
  * passes. Earlier revisions accepted a fourth, test-only "options" argument
  * here; that seam has been moved to `handleRequest` so the production entry
@@ -93,6 +98,14 @@ export default {
     return handleRequest(request, env, ctx);
   },
 };
+
+/**
+ * The Durable Object classes, exported from the entry point because
+ * `wrangler.jsonc` names them as bindings. A class that is not exported from the
+ * entry point cannot be bound, and the deploy-time failure is a migration error
+ * rather than a useful message.
+ */
+export { RateLimiter, BudgetLedger } from "./security/shield.js";
 
 /**
  * Testable core. Kept as a named export rather than a method on the default

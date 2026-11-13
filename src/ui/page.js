@@ -905,7 +905,10 @@ export function htmlPage() {
                 // live search and a page the owner named are three different
                 // levels of confidence, and they look identical on screen.
                 if (data.used) {
-                  if (data.source === "encyclopaedia") {
+                  if (data.source === "research") {
+                    meta("သုတေသန · ရင်းမြစ် " + data.results + " ခု" +
+                         (data.failed && data.failed.length ? " · " + data.failed.join("/") + " မရ" : ""));
+                  } else if (data.source === "encyclopaedia") {
                     meta("မှ ကိုးကား · " + (data.title || "encyclopaedia"));
                   } else if (data.source === "page") {
                     meta("စာမျက်နှာ ဖတ်ပြီး · " + data.url);

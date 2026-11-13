@@ -4,10 +4,12 @@ import { fail } from "../http/response.js";
 import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiError, AiErrorCode, isAiError } from "../ai/errors.js";
 import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
+import { createShield } from "../security/shield.js";
 import { redactForClient } from "./ai.js";
 import { needsSearch, searchWeb, formatSearchContext } from "../tools/web-search.js";
 import { lookupKnowledge, formatKnowledgeContext, looksEncyclopaedic } from "../tools/knowledge.js";
 import { readPage, rejectReason } from "../tools/fetch-page.js";
+import { research, formatResearchContext, wantsResearch } from "../tools/research.js";
 import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
 import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
 import { saveTurn } from "../storage/d1-memory.js";
@@ -190,13 +192,56 @@ export async function chatHandler(request, ctx = {}) {
   const unauthorized = requireAuth(request, env);
   if (unauthorized) return unauthorized;
 
-  const verdict = getChatLimiter(env).check(clientKey(request));
-  if (!verdict.allowed) {
+  /**
+   * RATE LIMITING, in two stages.
+   *
+   * The Durable Object limiter is the real one: one counter per caller, shared by
+   * every isolate. It is tried FIRST, because the in-memory limiter's per-isolate
+   * budget is an illusion under load -- a burst simply spreads over isolates.
+   *
+   * The in-memory limiter stays as a cheap local guard, and is the whole guard on
+   * a deployment where the migration has not been applied yet. Which one answered
+   * is reported in `shield.scope` rather than assumed.
+   */
+  const shield = createShield(env);
+  let limitVerdict = null;
+  if (shield.config.enabled) {
+    limitVerdict = await shield.check(clientKey(request));
+  }
+  if (!limitVerdict || limitVerdict.scope === "disabled" || limitVerdict.scope === "degraded") {
+    limitVerdict = getChatLimiter(env).check(clientKey(request));
+  }
+  if (!limitVerdict.allowed) {
     return fail("Rate limit exceeded. Try again shortly.", {
       status: 429,
       code: "rate_limited",
-      details: { retry_after: verdict.retryAfterSec },
+      details: { retry_after: limitVerdict.retryAfterSec },
     });
+  }
+
+  /**
+   * DAILY BUDGET — the number that maps to money.
+   *
+   * Charged once per chat request, before any provider is called. Per-caller
+   * limiting stops one loud client; this stops a thousand quiet ones, which is
+   * what an attacker with a leaked token actually does.
+   *
+   * FAIL-CLOSED on error: a budget that cannot be read is treated as exhausted,
+   * because the failure mode of guessing is a bill and the failure mode of
+   * refusing is a message the owner can act on.
+   */
+  if (shield.config.enabled) {
+    const budget = await shield.chargeDaily(1);
+    if (!budget.allowed) {
+      return fail(
+        "The daily AI budget for this deployment has been used. It resets at 00:00 UTC.",
+        {
+          status: 429,
+          code: "daily_budget_exhausted",
+          details: { spent: budget.spent, cap: budget.cap },
+        }
+      );
+    }
   }
 
   let normalized;
@@ -417,6 +462,33 @@ export async function chatHandler(request, ctx = {}) {
       searchInfo = { used: true, source: "page", url: page.url, latency_ms: Date.now() - startedAt };
     } else {
       searchInfo = { used: false, source: "page", reason: page.reason, latency_ms: Date.now() - startedAt };
+    }
+  }
+
+  // --- layer 0: a literature search, when the question asks for one -----------
+  // Placed before the encyclopaedia because "research on X" wants papers, not a
+  // summary article, and the two would otherwise compete for the same slot.
+  if (!webContext && wantsResearch(lastUserText)) {
+    const startedAt = Date.now();
+    try {
+      const found = await research(lastUserText, { fetchImpl: options.fetchImpl });
+      const context = formatResearchContext(found);
+      if (context) {
+        webContext = context;
+        searchInfo = {
+          used: true,
+          source: "research",
+          results: found.results.length,
+          sources: found.sources,
+          failed: found.failed,
+          latency_ms: Date.now() - startedAt,
+        };
+      } else {
+        searchInfo = { used: false, source: "research", reason: "no_papers", failed: found.failed };
+      }
+    } catch {
+      // Four independent sources; one throwing must not lose the others.
+      searchInfo = { used: false, source: "research", reason: "lookup_failed" };
     }
   }
 

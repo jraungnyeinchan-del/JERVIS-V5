@@ -39,6 +39,32 @@
   //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
   //   }
   // ],
+  // ---------------------------------------------------------------------
+  // SHIELD — Durable Objects (free tier: 1M requests/day, 1 GB storage).
+  //
+  // WHY DO AND NOT THE IN-MEMORY LIMITER
+  // The old limiter lived in one isolate's heap, so its limit applied per
+  // isolate. Cloudflare runs as many isolates as traffic requires, which made a
+  // 30/min limit behave like 30/min per isolate. A Durable Object is a single
+  // named instance that every isolate in the world routes to, so the counter is
+  // genuinely shared. This is the only way to make a limit mean what it says.
+  //
+  // The migration tag is v1; adding a second class later needs a new tag, and
+  // renaming one needs `renamed_classes`. Never reuse a tag.
+  // ---------------------------------------------------------------------
+  "durable_objects": {
+    "bindings": [
+      { "name": "SHIELD", "class_name": "RateLimiter" },
+      { "name": "BUDGET", "class_name": "BudgetLedger" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
+    }
+  ],
+
   "vars": {
     "APP_NAME": "JERVIS V5",
     "APP_VERSION": "5.0.0",
@@ -52,6 +78,10 @@
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
     "AI_RATE_LIMIT": "30",
+    // Hard ceiling on AI calls per UTC day, across all callers. The rate limiter
+    // stops one noisy client; this stops a thousand quiet ones, and it is the
+    // only number that maps to money.
+    "DAILY_AI_CAP": "1000",
 
     // --- Stage 6.6: owner identity ---
     // OWNER_NAME is not a secret: it is the name JERVIS uses when speaking to
@@ -106,6 +136,26 @@
       //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
       //   }
       // ],
+      // Durable Object bindings are NOT inherited either. Without this block a
+      // staging deploy fails with a binding error, and a staging runtime would
+      // fall back to the degraded path while production was protected -- the
+      // worst combination for testing.
+      "durable_objects": {
+        "bindings": [
+          { "name": "SHIELD", "class_name": "RateLimiter" },
+          { "name": "BUDGET", "class_name": "BudgetLedger" }
+        ]
+      },
+      // Reusing the SAME migration tag is correct here: the classes are the same
+      // script's, and a new tag would try to create them again on the same
+      // namespace. Production and staging are separate namespaces, so v1 is
+      // applied to each independently.
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
+        }
+      ],
       "vars": {
         "APP_NAME": "JERVIS V5 (staging)",
         "APP_VERSION": "5.0.0-staging",
@@ -120,6 +170,8 @@
         "AI_TIMEOUT_MS": "15000",
         "AI_RETRIES": "0",
         "AI_RATE_LIMIT": "10",
+        // 50 not 1000: a staging loop must cost nothing if it runs away.
+        "DAILY_AI_CAP": "50",
 
         // Owner unlock, restated because vars are not inherited by environments.
         // Staging is deliberately harsher: the same five guesses, but a staging
