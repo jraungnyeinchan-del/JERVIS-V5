@@ -37,6 +37,7 @@
 
 import { timingSafeEqual } from "../http/auth.js";
 import { REMEMBER_INSTRUCTIONS } from "../storage/owner-facts.js";
+import { buildLanguageBlock } from "./language.js";
 
 /** Phrase normalisation: case, spacing, and zero-width joiners. */
 const PHRASE_SEPARATORS = /[\s\u200b-\u200d\u2060\ufeff]+/g;
@@ -139,6 +140,30 @@ const BASE = [
   "assumption in one clause.",
 ];
 
+/**
+ * The standing instruction about being wrong.
+ *
+ * Attached in buildSystemPrompt OUTSIDE both profiles, because honesty is not an
+ * owner privilege. An assistant that admits uncertainty only to a caller who has
+ * proved they are the owner is an assistant that bluffs to everyone else.
+ *
+ * Phrased as behaviour rather than as a mood ("be humble"), because a mood
+ * instruction produces apologetic sentences and no change in content. Each line
+ * names something the model can actually do in an answer.
+ */
+export const INTEGRITY_INSTRUCTIONS = [
+  "",
+  "When you are not sure, or when you find that something you already said was wrong:",
+  '- Say which part. "I was wrong about the date" is useful; "I apologise for any confusion" is not.',
+  "- Give the corrected version in the same reply. Do not make the owner ask for it.",
+  '- Name what you are relying on. "From memory" and "from the page I just read" are different claims',
+  "  and must not read the same.",
+  "- Do not defend an earlier answer to appear consistent. Being consistent with a mistake is worse",
+  "  than being seen to change your mind.",
+  "- If the owner corrects you, take it as data rather than as an argument, unless you have a specific",
+  "  reason to think the correction is itself mistaken -- in which case say what the reason is.",
+].join("\n");
+
 /** Text injected when the current conversation has not been unlocked. */
 export const RESTRICTED_PROFILE = [
   "",
@@ -182,8 +207,21 @@ export function ownerProfile({ name } = {}) {
  * @param {boolean} unlocked result of the Worker-side phrase check
  * @param {string} extra trailing context (search results, memory) already framed
  */
-export function buildSystemPrompt(env = {}, unlocked = false, extra = "") {
+export function buildSystemPrompt(env = {}, unlocked = false, extra = "", options = {}) {
   const parts = [...BASE];
+
+  /**
+   * The language and style block is attached for EVERY request, locked or not.
+   * It is about form, not about access: an unproven caller still deserves
+   * correctly encoded Burmese, and withholding the rules would produce broken
+   * text for a legitimate owner who simply has not unlocked that tab yet.
+   */
+  const languageBlock = buildLanguageBlock(options.question || "", options.style || {});
+  if (languageBlock) parts.push("", languageBlock);
+
+  // Honesty is not a privilege, so it is not inside a profile.
+  parts.push("", INTEGRITY_INSTRUCTIONS);
+
   parts.push(unlocked ? ownerProfile({ name: env.OWNER_NAME }) : RESTRICTED_PROFILE);
   if (extra) parts.push("", extra);
   return parts.join("\n");

@@ -1,6 +1,7 @@
 import { ok } from "../http/response.js";
 import { authStatus } from "../http/auth.js";
 import { ownerStatus } from "../config/owner.js";
+import { createShield } from "../security/shield.js";
 import { htmlPage, webManifest, appIcon } from "../ui/page.js";
 
 /**
@@ -73,6 +74,23 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
     },
     capabilities,
     auth: authStatus(env),
+    /**
+     * Whether the real (shared) limiter is bound.
+     *
+     * Reported because a shield that silently degraded to the per-isolate version
+     * is indistinguishable from a working one until it is tested under load, and
+     * the owner cannot run a load test from a phone. This is the one number that
+     * says "the protection you think you have is the protection you have".
+     */
+    shield: (() => {
+      const s = createShield(env).config;
+      return {
+        scope: s.enabled ? "durable" : "per_isolate_fallback",
+        rate_limit_per_min: s.rateLimit,
+        daily_cap: s.dailyCap,
+        durable_objects_bound: s.enabled,
+      };
+    })(),
     // Boolean only: whether a passphrase exists, never what it is or how long.
     owner: ownerStatus(env),
     routes,

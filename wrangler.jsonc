@@ -39,6 +39,76 @@
   //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
   //   }
   // ],
+  // ---------------------------------------------------------------------
+  // SHIELD — Durable Objects (free tier: 1M requests/day, 1 GB storage).
+  //
+  // WHY DO AND NOT THE IN-MEMORY LIMITER
+  // The old limiter lived in one isolate's heap, so its limit applied per
+  // isolate. Cloudflare runs as many isolates as traffic requires, which made a
+  // 30/min limit behave like 30/min per isolate. A Durable Object is a single
+  // named instance that every isolate in the world routes to, so the counter is
+  // genuinely shared. This is the only way to make a limit mean what it says.
+  //
+  // The migration tag is v1; adding a second class later needs a new tag, and
+  // renaming one needs `renamed_classes`. Never reuse a tag.
+  // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // D1 — LIFELONG MEMORY. NOTHING THAT REMEMBERS WORKS WITHOUT THIS.
+  //
+  // Facts, conversation history, style rules and study notes all live in D1 and
+  // every call site reads env.DB. The binding name must be exactly DB.
+  //
+  // WHY THIS IS STILL COMMENTED OUT, AND WHAT THAT COSTS
+  // A database_id that does not exist makes `wrangler deploy` fail, and the owner
+  // deploys from a phone where a deploy error is a wall of text with no obvious
+  // action. So it ships disabled. The cost is real and is stated instead of
+  // hidden: with the binding absent, memory, facts, style and study all silently
+  // do nothing. /api/health reports database.configured:false and the page shows
+  // a loud warning in the memory panel, because a silent loss of every feature
+  // the owner asked for is worse than a deploy that refuses.
+  //
+  // ENABLING IT IS TWO COMMANDS. Run them in Termux, then uncomment the block:
+  //
+  //     npx wrangler d1 create jervis-memory
+  //     npx wrangler deploy --env=
+  //
+  // The first prints a database_id. Paste it below. Verified locally: with the
+  // binding present, style rules round-trip through D1 including Myanmar text,
+  // and /api/study, /api/facts and /api/health all report configured:true.
+  //
+  //   "d1_databases": [
+  //     {
+  //       "binding": "DB",
+  //       "database_name": "jervis-memory",
+  //       "database_id": "PASTE_ID_FROM_wrangler_d1_create"
+  //     }
+  //   ],
+  // ---------------------------------------------------------------------
+  "durable_objects": {
+    "bindings": [
+      { "name": "SHIELD", "class_name": "RateLimiter" },
+      { "name": "BUDGET", "class_name": "BudgetLedger" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
+    }
+  ],
+
+  // ---------------------------------------------------------------------
+  // SCHEDULED STUDY — one run per day, 02:00 UTC (08:30 in Yangon).
+  //
+  // The topic list is a CONSTANT, not something the model chooses. An unattended
+  // job that can decide what to read next is a prompt-injection delivery
+  // mechanism; one that reads a fixed list from API endpoints cannot be steered
+  // by anything it finds. STUDY_TOPICS below is the whole surface.
+  // ---------------------------------------------------------------------
+  "triggers": {
+    "crons": ["0 2 * * *"]
+  },
+
   "vars": {
     "APP_NAME": "JERVIS V5",
     "APP_VERSION": "5.0.0",
@@ -52,6 +122,12 @@
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
     "AI_RATE_LIMIT": "30",
+    // Hard ceiling on AI calls per UTC day, across all callers. The rate limiter
+    // stops one noisy client; this stops a thousand quiet ones, and it is the
+    // only number that maps to money.
+    "DAILY_AI_CAP": "1000",
+    // Comma-separated. Change this to change what is studied; nothing else can.
+    "STUDY_TOPICS": "AI news,self-developing AI,general game development,code development",
 
     // --- Stage 6.6: owner identity ---
     // OWNER_NAME is not a secret: it is the name JERVIS uses when speaking to
@@ -99,13 +175,42 @@
       "ai": {
         "binding": "AI"
       },
-      // "d1_databases": [
-      //   {
-      //     "binding": "DB",
-      //     "database_name": "jervis-memory-staging",
-      //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
-      //   }
-      // ],
+      // A DIFFERENT database from production, on purpose: a staging test run must
+      // not be able to delete the owner's real memory. Commented out for the same
+      // reason as production -- a placeholder id fails the deploy.
+      //
+      //     npx wrangler d1 create jervis-memory-staging
+      //
+      //   "d1_databases": [
+      //     {
+      //       "binding": "DB",
+      //       "database_name": "jervis-memory-staging",
+      //       "database_id": "PASTE_ID_FROM_wrangler_d1_create"
+      //     }
+      //   ],
+      // Durable Object bindings are NOT inherited either. Without this block a
+      // staging deploy fails with a binding error, and a staging runtime would
+      // fall back to the degraded path while production was protected -- the
+      // worst combination for testing.
+      "durable_objects": {
+        "bindings": [
+          { "name": "SHIELD", "class_name": "RateLimiter" },
+          { "name": "BUDGET", "class_name": "BudgetLedger" }
+        ]
+      },
+      // Reusing the SAME migration tag is correct here: the classes are the same
+      // script's, and a new tag would try to create them again on the same
+      // namespace. Production and staging are separate namespaces, so v1 is
+      // applied to each independently.
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
+        }
+      ],
+      // No Cron Trigger in staging on purpose: a test Worker spending quota
+      // against free scholarly APIs every night is exactly the kind of quiet
+      // cost that is discovered a month later.
       "vars": {
         "APP_NAME": "JERVIS V5 (staging)",
         "APP_VERSION": "5.0.0-staging",
@@ -120,6 +225,11 @@
         "AI_TIMEOUT_MS": "15000",
         "AI_RETRIES": "0",
         "AI_RATE_LIMIT": "10",
+        // 50 not 1000: a staging loop must cost nothing if it runs away.
+        "DAILY_AI_CAP": "50",
+        // Restated because vars are not inherited. No cron runs in staging, so
+        // this list is only used if someone triggers a study by hand.
+        "STUDY_TOPICS": "AI news,code development",
 
         // Owner unlock, restated because vars are not inherited by environments.
         // Staging is deliberately harsher: the same five guesses, but a staging

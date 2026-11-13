@@ -108,8 +108,23 @@ test("OWNER-5: health reports that a phrase exists, never the phrase itself", as
 
   const serialised = JSON.stringify(body);
   assert.equal(serialised.includes(PHRASE), false, "the phrase must never be in a response");
-  // Length is a hint, so it is not disclosed either.
-  assert.equal(serialised.includes(String(PHRASE.length)), false);
+
+  /**
+   * Length is a hint, so it must not be disclosed either -- but the first version
+   * of this assertion searched the WHOLE payload for the string "15", and that is
+   * an unsound proxy: `uptime_ms` legitimately takes every value, including 15.
+   * It failed roughly one full run in six on a correct system, which is worse than
+   * having no assertion at all, because a flaky security test trains you to
+   * ignore the one real failure later.
+   *
+   * The property is about the owner block: nothing in it may be derived from the
+   * phrase, including its length. So this checks the block that could leak it,
+   * then pins the key set so a new field cannot appear here without someone
+   * deciding whether it is safe.
+   */
+  const ownerBlock = JSON.stringify(body.owner);
+  assert.equal(ownerBlock.includes(String(PHRASE.length)), false, "owner block must not disclose the phrase length");
+  assert.deepEqual(Object.keys(body.owner).sort(), ["owner_name_configured", "phrase_configured", "state"]);
 
   const { body: withoutPhrase } = await callWorker("/api/health", {
     env: { JERVIS_API_TOKEN: AUTH_TOKEN },
