@@ -14,6 +14,7 @@ import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../co
 import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
 import { saveTurn } from "../storage/d1-memory.js";
 import { loadStyle, formatStyle } from "../storage/style.js";
+import { verifyAnswer } from "../ai/verify.js";
 import { listFacts, formatFacts, rememberFact, filterRememberStream } from "../storage/owner-facts.js";
 
 /**
@@ -632,6 +633,27 @@ export async function chatHandler(request, ctx = {}) {
           if (tail.emit) {
             answerText += tail.emit;
             send("delta", { text: tail.emit });
+          }
+          /**
+           * VERIFY before "done".
+           *
+           * Deliberately last and deliberately mechanical: it looks at the text
+           * already on screen and at the retrieval actually performed, then
+           * reports what could not be checked. It does not re-ask the model,
+           * because a model agreeing with itself is not evidence.
+           *
+           * A failed verification never suppresses the answer. The owner has the
+           * text; hiding it because a number looked unsourced would be a worse
+           * failure than the number.
+           */
+          try {
+            const verification = verifyAnswer(answerText, {
+              groundedText: webContext,
+              sourceUrls: searchInfo && searchInfo.url ? [searchInfo.url] : [],
+            });
+            if (verification.issues.length) send("verify", verification);
+          } catch {
+            // A verifier that breaks must not turn a delivered answer into an error.
           }
           send("done", chunk);
         } else if (chunk.type === "error") {

@@ -260,6 +260,7 @@ export function htmlPage() {
   <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
   <button class="ghost" id="studyBtn" title="လေ့လာထားသည်">📚</button>
   <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
+  <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
@@ -270,6 +271,17 @@ export function htmlPage() {
 <main id="log">
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </main>
+
+<section class="setup" id="checkPanel" hidden>
+  <div><b>ကိုယ့်ကိုယ်ကို စစ်ဆေးချက်</b></div>
+  <div class="hint" id="checkNote">စက်ပိုင်းဆိုင်ရာ စစ်ဆေးချက်များ။ အဖြေ အရည်အသွေးကို မစစ်ပါ။</div>
+  <div id="checkList"></div>
+  <div class="row">
+    <button class="ghost" id="checkRun">စစ်မည်</button>
+    <button class="ghost" id="checkFix">ပြင်နိုင်တာ ပြင်မည်</button>
+    <button class="ghost" id="checkClose">ပိတ်</button>
+  </div>
+</section>
 
 <section class="setup" id="stylePanel" hidden>
   <div><b>ကိုယ်ပိုင်စကားပြောဟန်</b></div>
@@ -586,6 +598,77 @@ export function htmlPage() {
       .catch(function () { styleNote.textContent = "ဖတ်၍ မရပါ။"; });
   }
 
+  /**
+   * The self-check, shown as it is.
+   *
+   * A failing check is displayed WITH its fix, not folded into a generic error:
+   * the point is that the owner can see the fault and act on it. Applying repairs
+   * is a separate press, because every repair is a deletion.
+   */
+  function renderCheck(report) {
+    checkList.textContent = "";
+    checkNote.textContent = (report && report.headline) || "";
+    ((report && report.checks) || []).forEach(function (c) {
+      if (c.state === "pass") return;
+      var row = document.createElement("div");
+      row.className = "fact";
+      var badge = document.createElement("b");
+      badge.textContent = c.state === "fail" ? "✕ " : "! ";
+      var what = document.createElement("span");
+      what.textContent = c.detail;
+      row.appendChild(badge);
+      row.appendChild(what);
+      checkList.appendChild(row);
+      if (c.fix) {
+        var fix = document.createElement("small");
+        // textContent: a fix line can contain a command the owner will copy, and
+        // the page must never interpret text that came from a check.
+        fix.textContent = c.fix;
+        row.appendChild(fix);
+      }
+    });
+    if (!checkList.children.length) {
+      var clean = document.createElement("div");
+      clean.className = "fact";
+      clean.textContent = "အားလုံး ကောင်းနေတယ်။ စစ်ဆေးချက် အားလုံး အောင်တယ်။";
+      checkList.appendChild(clean);
+    }
+    if (report && report.scope) {
+      var scope = document.createElement("small");
+      scope.textContent = report.scope;
+      checkList.appendChild(scope);
+    }
+  }
+
+  function runCheck(apply) {
+    var t = token();
+    if (!t) return;
+    var headers = { authorization: "Bearer " + t };
+    var init = { method: apply ? "POST" : "GET", headers: headers };
+    if (apply) {
+      var p = window.prompt("သော့စကား ရိုက်ပါ");
+      if (!p) return;
+      headers["content-type"] = "application/json";
+      headers["x-jervis-owner-phrase"] = p;
+      init.body = "{}";
+    }
+    fetch("/api/selfcheck", init)
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          checkNote.textContent = "စစ်၍ မရပါ (" + o.s + ") · " + ((o.b && o.b.error) || "");
+          return;
+        }
+        if (apply && o.b.applied) {
+          checkNote.textContent = o.b.note || "";
+          runCheck(false);
+          return;
+        }
+        renderCheck(o.b);
+      })
+      .catch(function () { checkNote.textContent = "ဆက်သွယ်၍ မရပါ။"; });
+  }
+
   /** Loads the stored style rules. A missing database is named, not implied. */
   function loadStyle() {
     var t = token();
@@ -793,6 +876,9 @@ export function htmlPage() {
    * rewrite the owner's persistent memory. It is held in this function's variable
    * for one request only -- never stored, never logged.
    */
+  var checkPanel = document.getElementById("checkPanel");
+  var checkList = document.getElementById("checkList");
+  var checkNote = document.getElementById("checkNote");
   var stylePanel = document.getElementById("stylePanel");
   var styleList = document.getElementById("styleList");
   var styleNote = document.getElementById("styleNote");
@@ -1124,6 +1210,12 @@ export function htmlPage() {
                 // the server actually did.
                 unlockedName = data.owner || unlockedName;
                 setLockUI("unlocked");
+              } else if (event === "verify") {
+                // What could not be checked, said next to the answer rather than
+                // as a banner: an honesty note styled as an error gets dismissed
+                // by reflex.
+                var problems = (data.issues || []).map(function (i) { return i.detail; });
+                if (problems.length) meta("စစ်ဆေးချက် · " + problems.join(" · "));
               } else if (event === "meta") {
                 metaEl = meta("via " + data.provider + (data.failover ? " (failover)" : ""));
               } else if (event === "error") {
@@ -1353,6 +1445,16 @@ export function htmlPage() {
     unlockPanel.hidden = true;
     unlockWith(v);
   }
+
+  document.getElementById("checkBtn").addEventListener("click", function () {
+    checkPanel.hidden = !checkPanel.hidden;
+    if (!checkPanel.hidden) runCheck(false);
+  });
+  document.getElementById("checkRun").addEventListener("click", function () { runCheck(false); });
+  document.getElementById("checkFix").addEventListener("click", function () { runCheck(true); });
+  document.getElementById("checkClose").addEventListener("click", function () {
+    checkPanel.hidden = true;
+  });
 
   document.getElementById("styleBtn").addEventListener("click", function () {
     stylePanel.hidden = !stylePanel.hidden;

@@ -18,6 +18,8 @@ import {
   forgetStyleHandler,
   getStudyHandler,
   forgetStudyHandler,
+  getSelfCheckHandler,
+  applySelfCheckHandler,
 } from "./routes/style.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
@@ -91,6 +93,12 @@ function buildRouter() {
   router.delete("/api/style", forgetStyleHandler);
   router.get("/api/study", getStudyHandler);
   router.delete("/api/study", forgetStudyHandler);
+
+  // Stage 8.3 — the honesty loop: look at itself, and repair only what is
+  // provably safe. See src/self-check.js for why this is mechanical rather than
+  // a model judging itself.
+  router.get("/api/selfcheck", getSelfCheckHandler);
+  router.post("/api/selfcheck", applySelfCheckHandler);
 
   return router;
 }

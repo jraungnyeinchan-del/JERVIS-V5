@@ -208,3 +208,70 @@ export async function forgetStudyHandler(request, ctx = {}) {
   const removed = await forgetStudyNotes(database, { topic: body.topic });
   return ok({ removed, scope: body.topic || "all" });
 }
+
+/* -------------------------------------------------------------- self-check */
+
+/**
+ * GET  /api/selfcheck   — what JERVIS finds when it looks at itself
+ * POST /api/selfcheck   — apply the repairs that are provably safe
+ *
+ * WHY APPLYING NEEDS THE PASSPHRASE AND A DELIBERATE CALL
+ * Every automatic repair is a REMOVAL that an attacker with a write path would
+ * love to trigger: delete the owner's correction, delete the notes. So it is not
+ * on a schedule, it is not part of chat, and it is not reachable without the
+ * phrase. The owner asks for it, sees what was removed, and can put it back.
+ */
+export async function getSelfCheckHandler(request, ctx = {}) {
+  const { env = {} } = ctx;
+  const unauthorized = requireAuth(request, env);
+  if (unauthorized) return unauthorized;
+
+  const { runSelfCheck } = await import("../self-check.js");
+  const { buildSystemPrompt } = await import("../config/owner.js");
+  const { loadStyle, listStudyNotes } = await import("../storage/style.js");
+
+  let style = { corrections: [], preferences: [] };
+  let notes = [];
+  if (env.DB) {
+    const database = await db(env);
+    style = await loadStyle(database);
+    notes = await listStudyNotes(database, { limit: 50 });
+  }
+
+  // The ACTUAL assembled prompt, not a copy of what it is supposed to contain.
+  // Checking a rebuilt approximation would pass while the real one drifted.
+  const prompt = buildSystemPrompt(env, false, "", { question: "", style });
+  const report = await runSelfCheck({ env, style, notes, promptBlocks: { system: prompt } });
+  return ok(report);
+}
+
+export async function applySelfCheckHandler(request, ctx = {}) {
+  const { env = {} } = ctx;
+  const unauthorized = requireAuth(request, env);
+  if (unauthorized) return unauthorized;
+
+  if (ownerStatus(env).state !== "available") {
+    return fail("The owner passphrase is not configured.", { status: 503, code: "owner_not_configured" });
+  }
+  if (!phraseOk(request, env)) {
+    return fail("The owner passphrase is required to apply repairs.", { status: 401, code: "unlock_failed" });
+  }
+  if (!env.DB) {
+    return fail("Memory is not configured, so there is nothing to repair.", {
+      status: 503,
+      code: "memory_not_configured",
+    });
+  }
+
+  const { applyRepairs } = await import("../self-repair.js");
+  const { buildSystemPrompt } = await import("../config/owner.js");
+  const { loadStyle, listStudyNotes } = await import("../storage/style.js");
+
+  const database = await db(env);
+  const style = await loadStyle(database);
+  const notes = await listStudyNotes(database, { limit: 50 });
+  const prompt = buildSystemPrompt(env, false, "", { question: "", style });
+
+  const result = await applyRepairs({ db: database, env, style, notes, promptBlocks: { system: prompt } });
+  return ok(result);
+}

@@ -12,9 +12,9 @@ are **not built**, and two of them are deliberately refused — see
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 386/386 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 246.52 KiB bundle (63.61 KiB gzip) |
-| Live runtime (`wrangler dev` + curl) | ✅ auth, fail-closed, CORS, usage, 400/401/403/503 verified |
+| Unit tests (`npm test`) | ✅ 404/404 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 282.33 KiB bundle (71.80 KiB gzip) |
+| Live runtime (`wrangler dev` + curl) | ✅ auth 401/200, D1 round-trip with Burmese, DO limiter 429 after 30, cron triggered, page script parses |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
 | Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
 | Final audit of PR #2 | ⚠️ REQUEST CHANGES — 4 findings, remediated (`docs/PR-2-INDEPENDENT-FINAL-AUDIT.md`, `docs/PR-2-AUDIT-REMEDIATION.md`) |
@@ -39,6 +39,8 @@ are **not built**, and two of them are deliberately refused — see
 | `GET/POST` | `/api/style` | Corrections and preferences — how JERVIS writes |
 | `DELETE` | `/api/style` | Forget one rule, one kind, or everything |
 | `GET/DELETE` | `/api/study` | Notes from the scheduled study session |
+| `GET` | `/api/selfcheck` | Mechanical checks over the real prompt, rules, notes and config |
+| `POST` | `/api/selfcheck` | Apply the removals that are provably safe; nothing is added |
 
 ### Quick example
 
