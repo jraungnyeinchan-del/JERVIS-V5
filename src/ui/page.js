@@ -259,6 +259,7 @@ export function htmlPage() {
   <button class="ghost" id="newchat">အသစ်</button>
   <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
   <button class="ghost" id="studyBtn" title="လေ့လာထားသည်">📚</button>
+  <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
@@ -269,6 +270,16 @@ export function htmlPage() {
 <main id="log">
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </main>
+
+<section class="setup" id="stylePanel" hidden>
+  <div><b>ကိုယ်ပိုင်စကားပြောဟန်</b></div>
+  <div class="hint" id="styleNote">ပြင်ဆင်ချက်နဲ့ နှစ်သက်ချက်များ။</div>
+  <div id="styleList"></div>
+  <div class="row">
+    <button class="ghost" id="styleReload">ပြန်ဖတ်</button>
+    <button class="ghost" id="styleClose">ပိတ်</button>
+  </div>
+</section>
 
 <section class="setup" id="studyPanel" hidden>
   <div><b>လေ့လာထားသည်</b></div>
@@ -545,6 +556,71 @@ export function htmlPage() {
       .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
   }
 
+  /** Loads the style list. A missing database is named, not implied. */
+  function loadStyle() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/style", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        if (!b) return;
+        if (!b.database || !b.database.configured) {
+          styleNote.textContent =
+            "D1 database မရှိသေးလို့ ပြင်ဆင်ချက်တွေ သိမ်း၍ မရပါ။ " +
+            "npx wrangler d1 create jervis-memory ကို run ပြီး binding ဖွင့်ပါ။";
+          return;
+        }
+        styleList.textContent = "";
+        var c = b.corrections || [];
+        var p = b.preferences || [];
+        styleNote.textContent = "ပြင်ဆင်ချက် " + c.length + " ခု · နှစ်သက်ချက် " + p.length + " ခု";
+        c.concat(p).forEach(function (rule) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var span = document.createElement("span");
+          span.textContent = rule;
+          row.appendChild(span);
+          styleList.appendChild(row);
+        });
+      })
+      .catch(function () { styleNote.textContent = "ဖတ်၍ မရပါ။"; });
+  }
+
+  /** Loads the stored style rules. A missing database is named, not implied. */
+  function loadStyle() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/style", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        if (!b) return;
+        if (!b.database || !b.database.configured) {
+          styleNote.textContent =
+            "D1 database မရှိသေးလို့ ပြင်ဆင်ချက်တွေ သိမ်း၍ မရပါ။ " +
+            "npx wrangler d1 create jervis-memory ကို run ပြီး binding ဖွင့်ပါ။";
+          return;
+        }
+        styleList.textContent = "";
+        var c = b.corrections || [];
+        var pp = b.preferences || [];
+        styleNote.textContent = "ပြင်ဆင်ချက် " + c.length + " ခု · နှစ်သက်ချက် " + pp.length + " ခု";
+        c.concat(pp).forEach(function (rule) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var span = document.createElement("span");
+          // textContent, never innerHTML: a rule is text the owner typed, and the
+          // page must not become an interpreter for it.
+          span.textContent = rule;
+          row.appendChild(span);
+          styleList.appendChild(row);
+        });
+        if (!c.length && !pp.length) {
+          styleNote.textContent = "ဘာမှ မမှတ်ထားသေးပါ။ အဖြေတစ်ခုအောက်က ✎ ကို နှိပ်ပါ။";
+        }
+      })
+      .catch(function () { styleNote.textContent = "ဖတ်၍ မရပါ။"; });
+  }
+
   function loadStudy() {
     var t = token();
     if (!t) return;
@@ -554,7 +630,9 @@ export function htmlPage() {
         studyList.textContent = "";
         var notes = (b && b.notes) || [];
         if (!b.database || !b.database.configured) {
-          studyNote.textContent = "Memory database မဖွင့်ရသေးပါ။";
+          studyNote.textContent =
+            "D1 database မရှိသေးလို့ လေ့လာမှု မှတ်စု သိမ်း၍ မရပါ။ " +
+            "npx wrangler d1 create jervis-memory ကို run ပြီး binding ဖွင့်ပါ။";
           return;
         }
         if (!notes.length) {
@@ -715,6 +793,9 @@ export function htmlPage() {
    * rewrite the owner's persistent memory. It is held in this function's variable
    * for one request only -- never stored, never logged.
    */
+  var stylePanel = document.getElementById("stylePanel");
+  var styleList = document.getElementById("styleList");
+  var styleNote = document.getElementById("styleNote");
   var studyPanel = document.getElementById("studyPanel");
   var studyList = document.getElementById("studyList");
   var studyNote = document.getElementById("studyNote");
@@ -741,7 +822,15 @@ export function htmlPage() {
         memList.textContent = "";
         var facts = (b && b.facts) || [];
         if (!b.database || !b.database.configured) {
-          memNote.textContent = "Memory database မဖွင့်ရသေးပါ။ docs/MEMORY-SETUP.md ကြည့်ပါ။";
+          // The database binding ships commented out because a placeholder id
+          // breaks the deploy. That means every remembering feature is off at
+          // once, and the failure is otherwise SILENT: the assistant simply
+          // forgets, and nothing says why. Naming the command is the difference
+          // between a bug report and a fix.
+          memNote.textContent =
+            "မှတ်ဉာဏ် မဖွင့်ရသေးပါ — D1 database မရှိသေးလို့ ဖြစ်ပါသည်။ " +
+            "Termux မှာ npx wrangler d1 create jervis-memory ကို run ပြီး id ကို " +
+            "wrangler.jsonc ထဲ ထည့်ပြီးမှ deploy ပြန်လုပ်ပါ။";
           return;
         }
         if (!facts.length) {
@@ -1264,6 +1353,15 @@ export function htmlPage() {
     unlockPanel.hidden = true;
     unlockWith(v);
   }
+
+  document.getElementById("styleBtn").addEventListener("click", function () {
+    stylePanel.hidden = !stylePanel.hidden;
+    if (!stylePanel.hidden) loadStyle();
+  });
+  document.getElementById("styleReload").addEventListener("click", loadStyle);
+  document.getElementById("styleClose").addEventListener("click", function () {
+    stylePanel.hidden = true;
+  });
 
   document.getElementById("studyBtn").addEventListener("click", function () {
     studyPanel.hidden = !studyPanel.hidden;
