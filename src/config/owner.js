@@ -37,6 +37,7 @@
 
 import { timingSafeEqual } from "../http/auth.js";
 import { REMEMBER_INSTRUCTIONS } from "../storage/owner-facts.js";
+import { buildLanguageBlock } from "./language.js";
 
 /** Phrase normalisation: case, spacing, and zero-width joiners. */
 const PHRASE_SEPARATORS = /[\s\u200b-\u200d\u2060\ufeff]+/g;
@@ -182,8 +183,18 @@ export function ownerProfile({ name } = {}) {
  * @param {boolean} unlocked result of the Worker-side phrase check
  * @param {string} extra trailing context (search results, memory) already framed
  */
-export function buildSystemPrompt(env = {}, unlocked = false, extra = "") {
+export function buildSystemPrompt(env = {}, unlocked = false, extra = "", options = {}) {
   const parts = [...BASE];
+
+  /**
+   * The language and style block is attached for EVERY request, locked or not.
+   * It is about form, not about access: an unproven caller still deserves
+   * correctly encoded Burmese, and withholding the rules would produce broken
+   * text for a legitimate owner who simply has not unlocked that tab yet.
+   */
+  const languageBlock = buildLanguageBlock(options.question || "", options.style || {});
+  if (languageBlock) parts.push("", languageBlock);
+
   parts.push(unlocked ? ownerProfile({ name: env.OWNER_NAME }) : RESTRICTED_PROFILE);
   if (extra) parts.push("", extra);
   return parts.join("\n");

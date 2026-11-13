@@ -11,6 +11,14 @@ import {
 import { chatHandler } from "./routes/chat.js";
 import { unlockHandler } from "./routes/owner.js";
 import { listFactsHandler, addFactHandler, forgetFactHandler } from "./routes/facts.js";
+import { runStudySession } from "./tools/study.js";
+import {
+  getStyleHandler,
+  addStyleHandler,
+  forgetStyleHandler,
+  getStudyHandler,
+  forgetStudyHandler,
+} from "./routes/style.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -77,6 +85,13 @@ function buildRouter() {
   router.post("/api/facts", addFactHandler);
   router.delete("/api/facts", forgetFactHandler);
 
+  // Stage 7.2 — the improvement loop. How JERVIS writes, and what it studied.
+  router.get("/api/style", getStyleHandler);
+  router.post("/api/style", addStyleHandler);
+  router.delete("/api/style", forgetStyleHandler);
+  router.get("/api/study", getStudyHandler);
+  router.delete("/api/study", forgetStudyHandler);
+
   return router;
 }
 
@@ -96,6 +111,34 @@ function buildRouter() {
 export default {
   async fetch(request, env, ctx) {
     return handleRequest(request, env, ctx);
+  },
+
+  /**
+   * Cron Trigger entry point — the scheduled study session.
+   *
+   * WHY A SEPARATE EXPORT
+   * A Cron event is not an HTTP request: it has no method, no URL and no caller.
+   * Routing it through fetch would mean inventing a request that anyone could
+   * forge if they knew the pattern.
+   *
+   * WHY IT IS SAFE TO RUN UNATTENDED
+   * It reads a FIXED topic list from STUDY_TOPICS and consults a fixed set of API
+   * endpoints. It cannot follow a link, cannot expand its own scope, and cannot
+   * write anything the owner cannot delete. That is the whole reason it is allowed
+   * to run while nobody is watching -- see src/tools/study.js for the reasoning
+   * about what was refused and why.
+   *
+   * FAILURE IS QUIET ON PURPOSE: a cron that throws just retries on the next
+   * schedule, and there is nobody to show an error to. Each topic's failure is
+   * recorded in the notes metadata instead.
+   */
+  async scheduled(event, env, ctx) {
+    if (!env.DB) return;
+    const run = runStudySession({ db: env.DB, env, now: new Date(event.scheduledTime || Date.now()) });
+    // waitUntil so the platform does not consider the event finished before the
+    // writes land, which would let a slow source be silently truncated.
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(run.catch(() => {}));
+    else await run.catch(() => {});
   },
 };
 

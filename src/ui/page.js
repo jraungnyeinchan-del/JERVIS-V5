@@ -67,6 +67,10 @@ h1 b{color:var(--accent); font-weight:650}
 .chip.err{color:var(--err); border-color:#4d1f24; background:#200e10}
 .chip.lock{cursor:pointer; font-family:inherit; background:none; padding:4px 8px}
 .chip.lock.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
+.fb{display:flex; gap:6px; align-self:flex-start; margin-top:-6px}
+.fb button{background:none; border:1px solid var(--line); border-radius:8px; color:var(--dim);
+  font-size:13px; padding:2px 8px; cursor:pointer; font-family:inherit}
+.fb button:hover{color:var(--fg); border-color:#3a4b62}
 .fact{display:flex; gap:8px; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px}
 .fact b{color:var(--accent); font-weight:600; flex:0 0 auto}
 .fact span{flex:1; overflow-wrap:anywhere}
@@ -254,6 +258,7 @@ export function htmlPage() {
   <h1>JERVIS <b>V5</b></h1>
   <button class="ghost" id="newchat">အသစ်</button>
   <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
+  <button class="ghost" id="studyBtn" title="လေ့လာထားသည်">📚</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
@@ -264,6 +269,16 @@ export function htmlPage() {
 <main id="log">
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS V5 ဖြစ်ပါသည်။<br>မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </main>
+
+<section class="setup" id="studyPanel" hidden>
+  <div><b>လေ့လာထားသည်</b></div>
+  <div class="hint" id="studyNote">ရင်းမြစ် ၄ ခုမှ နေ့စဉ် စုဆောင်းထားသည်။</div>
+  <div id="studyList"></div>
+  <div class="row">
+    <button class="ghost" id="studyReload">ပြန်ဖတ်</button>
+    <button class="ghost" id="studyClose">ပိတ်</button>
+  </div>
+</section>
 
 <section class="setup" id="memPanel" hidden>
   <div><b>မှတ်ဉာဏ် — သင့်အကြောင်း</b></div>
@@ -472,6 +487,99 @@ export function htmlPage() {
     return el;
   }
 
+  /**
+   * Feedback on an answer — the only honest form of "getting better".
+   *
+   * The model's weights do not change. What changes is what the next prompt says,
+   * so the two controls here are deliberately different in kind:
+   *   👍  records a preference, in the owner's words
+   *   ✎   records a correction: "this is how it should have been said"
+   * Both need the passphrase, because a correction is replayed into every future
+   * answer and is therefore a durable change to how JERVIS talks.
+   */
+  function attachFeedback(bubbleEl) {
+    var row = document.createElement("div");
+    row.className = "fb";
+    var good = document.createElement("button");
+    good.textContent = "👍";
+    good.title = "ကောင်းတယ် — မှတ်ထားမည်";
+    var fix = document.createElement("button");
+    fix.textContent = "✎";
+    fix.title = "ပြင်ချင်တယ်";
+    good.addEventListener("click", function () {
+      var note = window.prompt("ဘာကို ကောင်းတယ်လို့ ထင်လဲ? (ဥပမာ: ဒီလို တိုတိုဖြေတာ ကောင်းတယ်)");
+      if (note) postStyle("preference", note);
+    });
+    fix.addEventListener("click", function () {
+      var note = window.prompt("ဘယ်လို ဖြေသင့်လဲ? (ဥပမာ: မြန်မာလို ရေးပြီး အင်္ဂလိပ်စကားလုံး မရောပါနဲ့)");
+      if (note) postStyle("correction", note);
+    });
+    row.appendChild(good);
+    row.appendChild(fix);
+    // Inserted after the bubble, not inside it: model output is a text node and
+    // nothing else may live in it.
+    bubbleEl.insertAdjacentElement("afterend", row);
+    return row;
+  }
+
+  function postStyle(kind, rule) {
+    var t = token();
+    if (!t) return;
+    var p = window.prompt("သော့စကား ရိုက်ပါ");
+    if (!p) return;
+    fetch("/api/style", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify({ kind: kind, rule: rule })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s === 200) note("မှတ်ထားပြီ။ နောက်အဖြေမှာ လိုက်နာမည်။");
+        else if (o.s === 401) note("သော့စကား မမှန်ပါ။");
+        else note("မှတ်၍ မရပါ။");
+      })
+      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
+  }
+
+  function loadStudy() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/study", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        studyList.textContent = "";
+        var notes = (b && b.notes) || [];
+        if (!b.database || !b.database.configured) {
+          studyNote.textContent = "Memory database မဖွင့်ရသေးပါ။";
+          return;
+        }
+        if (!notes.length) {
+          studyNote.textContent = "ဘာမှ မစုဆောင်းရသေးပါ။ နေ့စဉ် ၀၈:၃၀ (ရန်ကုန်) တွင် ကိုယ်တိုင် လေ့လာမည်။";
+          return;
+        }
+        studyNote.textContent = notes.length + " ခု · လေ့လာထားသည်";
+        notes.forEach(function (n) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var topic = document.createElement("b");
+          topic.textContent = n.topic;
+          var title = document.createElement("span");
+          title.textContent = n.title;
+          var when = document.createElement("small");
+          when.textContent = String(n.learned_at || "").slice(0, 10);
+          row.appendChild(topic);
+          row.appendChild(title);
+          row.appendChild(when);
+          studyList.appendChild(row);
+        });
+      })
+      .catch(function () { studyNote.textContent = "ဖတ်၍ မရပါ။"; });
+  }
+
   function meta(text) {
     var el = document.createElement("div");
     el.className = "meta";
@@ -607,6 +715,9 @@ export function htmlPage() {
    * rewrite the owner's persistent memory. It is held in this function's variable
    * for one request only -- never stored, never logged.
    */
+  var studyPanel = document.getElementById("studyPanel");
+  var studyList = document.getElementById("studyList");
+  var studyNote = document.getElementById("studyNote");
   var memPanel = document.getElementById("memPanel");
   var memList = document.getElementById("memList");
   var memNote = document.getElementById("memNote");
@@ -952,6 +1063,10 @@ export function htmlPage() {
         if (replyText) {
           history.push({ role: "assistant", content: replyText });
           saveHistory();
+          // Only on a complete answer: a truncated reply is not something to
+          // rate, and offering the buttons on one invites the owner to "correct"
+          // a fault that was really a dropped connection.
+          attachFeedback(replyEl);
         } else if (replyEl.isConnected) replyEl.remove();
         scrollDown();
       })
@@ -1149,6 +1264,15 @@ export function htmlPage() {
     unlockPanel.hidden = true;
     unlockWith(v);
   }
+
+  document.getElementById("studyBtn").addEventListener("click", function () {
+    studyPanel.hidden = !studyPanel.hidden;
+    if (!studyPanel.hidden) loadStudy();
+  });
+  document.getElementById("studyClose").addEventListener("click", function () {
+    studyPanel.hidden = true;
+  });
+  document.getElementById("studyReload").addEventListener("click", loadStudy);
 
   document.getElementById("memBtn").addEventListener("click", function () {
     memPanel.hidden = !memPanel.hidden;

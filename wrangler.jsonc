@@ -65,6 +65,18 @@
     }
   ],
 
+  // ---------------------------------------------------------------------
+  // SCHEDULED STUDY — one run per day, 02:00 UTC (08:30 in Yangon).
+  //
+  // The topic list is a CONSTANT, not something the model chooses. An unattended
+  // job that can decide what to read next is a prompt-injection delivery
+  // mechanism; one that reads a fixed list from API endpoints cannot be steered
+  // by anything it finds. STUDY_TOPICS below is the whole surface.
+  // ---------------------------------------------------------------------
+  "triggers": {
+    "crons": ["0 2 * * *"]
+  },
+
   "vars": {
     "APP_NAME": "JERVIS V5",
     "APP_VERSION": "5.0.0",
@@ -82,6 +94,8 @@
     // stops one noisy client; this stops a thousand quiet ones, and it is the
     // only number that maps to money.
     "DAILY_AI_CAP": "1000",
+    // Comma-separated. Change this to change what is studied; nothing else can.
+    "STUDY_TOPICS": "AI news,self-developing AI,general game development,code development",
 
     // --- Stage 6.6: owner identity ---
     // OWNER_NAME is not a secret: it is the name JERVIS uses when speaking to
@@ -156,6 +170,9 @@
           "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
         }
       ],
+      // No Cron Trigger in staging on purpose: a test Worker spending quota
+      // against free scholarly APIs every night is exactly the kind of quiet
+      // cost that is discovered a month later.
       "vars": {
         "APP_NAME": "JERVIS V5 (staging)",
         "APP_VERSION": "5.0.0-staging",
@@ -172,6 +189,9 @@
         "AI_RATE_LIMIT": "10",
         // 50 not 1000: a staging loop must cost nothing if it runs away.
         "DAILY_AI_CAP": "50",
+        // Restated because vars are not inherited. No cron runs in staging, so
+        // this list is only used if someone triggers a study by hand.
+        "STUDY_TOPICS": "AI news,code development",
 
         // Owner unlock, restated because vars are not inherited by environments.
         // Staging is deliberately harsher: the same five guesses, but a staging

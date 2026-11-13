@@ -2,15 +2,18 @@
 
 Independent AI agent backend on Cloudflare Workers.
 
-**Current stage:** Stage 6 — AI provider integration layer (Gemini primary,
-Groq fallback). Memory, research, tools and planning are **not built yet**.
+**Current stage:** Stage 8 — bilingual output, owner-taught style, scheduled
+study. Memory (D1), web research, durable rate limiting and a daily budget cap
+are built behind the passphrase. Planning loops, voice and an autonomous agent
+are **not built**, and two of them are deliberately refused — see
+`docs/STAGE-8-LANGUAGE-STYLE-STUDY.md`.
 
 ## Status — verified, not assumed
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 154/154 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 70.61 KiB bundle (17.36 KiB gzip) |
+| Unit tests (`npm test`) | ✅ 386/386 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 246.52 KiB bundle (63.61 KiB gzip) |
 | Live runtime (`wrangler dev` + curl) | ✅ auth, fail-closed, CORS, usage, 400/401/403/503 verified |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
 | Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
@@ -30,7 +33,12 @@ Groq fallback). Memory, research, tools and planning are **not built yet**.
 | `POST` | `/api/ai/classify` | Strict JSON classification, temperature 0 |
 | `POST` | `/api/ai/summarize` | Faithful summarization |
 | `GET` | `/api/ai/providers` | Secret-free provider/capability snapshot |
-| `GET` | `/api/ai/usage` | Per-isolate usage counters |
+| `GET` | `/api/ai/usage` | Provider usage counters |
+| `POST` | `/api/chat` | Streaming chat: memory, facts, research, style |
+| `GET/POST/DELETE` | `/api/facts` | Durable owner facts (visible, editable, deletable) |
+| `GET/POST` | `/api/style` | Corrections and preferences — how JERVIS writes |
+| `DELETE` | `/api/style` | Forget one rule, one kind, or everything |
+| `GET/DELETE` | `/api/study` | Notes from the scheduled study session |
 
 ### Quick example
 
@@ -192,8 +200,8 @@ for the stage-6 report.
 |---|---|---|
 | 5 | Backend foundation | ✅ merged |
 | 6 | AI provider layer (Gemini + Groq) | ✅ implemented, audited, 108 tests — awaiting one live provider call |
-| 7 | D1 + KV persistent memory | ⏳ next |
-| 8 | Web research (Tavily) | ⏳ |
-| 9 | Autonomous agent engine | ⏳ |
+| 7 | D1 memory, research, durable shield + daily budget | ✅ implemented, 354 tests |
+| 8 | Bilingual output, self-taught style, scheduled study | ✅ implemented, 386 tests — awaiting one live provider call |
+| 9 | Autonomous agent engine | ⏳ (crawler-and-absorb refused; see stage 8 doc) |
 | 10 | Vision and voice | ⏳ |
 | 11–17 | Hardening, frontend, projects, perf, E2E, deploy, Android | ⏳ |

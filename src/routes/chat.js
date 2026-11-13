@@ -13,6 +13,7 @@ import { research, formatResearchContext, wantsResearch } from "../tools/researc
 import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
 import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
 import { saveTurn } from "../storage/d1-memory.js";
+import { loadStyle, formatStyle } from "../storage/style.js";
 import { listFacts, formatFacts, rememberFact, filterRememberStream } from "../storage/owner-facts.js";
 
 /**
@@ -552,8 +553,33 @@ export async function chatHandler(request, ctx = {}) {
    * temporal-dead-zone 500 and the page showed "Internal server error". Nineteen
    * tests caught it. Ordering is load-bearing here, so the comment is too.
    */
-  const contextBlocks = [factsContext, memoryContext, webContext].filter(Boolean).join("\n\n");
-  normalized = { ...normalized, system: buildSystemPrompt(env, unlocked, contextBlocks) };
+  /**
+   * STYLE — what the owner has corrected before.
+   *
+   * Loaded on every request and gated on the unlock for the same reason facts are:
+   * a correction is a personal instruction and must not be recited to whoever is
+   * holding an unlocked tab they did not open.
+   */
+  let style = { corrections: [], preferences: [] };
+  if (unlocked && env.DB) {
+    try {
+      style = await loadStyle(env.DB);
+    } catch {
+      style = { corrections: [], preferences: [] };
+    }
+  }
+  const styleBlock = formatStyle(style);
+
+  const contextBlocks = [styleBlock, factsContext, memoryContext, webContext]
+    .filter(Boolean)
+    .join("\n\n");
+  normalized = {
+    ...normalized,
+    system: buildSystemPrompt(env, unlocked, contextBlocks, {
+      question: lastUserText,
+      style,
+    }),
+  };
 
   const { router } = createAi(env, options);
 
