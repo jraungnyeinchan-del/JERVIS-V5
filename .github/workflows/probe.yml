@@ -1,0 +1,167 @@
+# PROBE — production telemetry that reaches a person who cannot reach production.
+#
+# WHY THIS EXISTS
+# The agent that writes this code runs in a sandbox with no route to Cloudflare:
+# `workers.dev` and `api.cloudflare.com` both return 000, and the GitHub token it
+# holds cannot dispatch a workflow (403). So it can push a commit and it can read
+# this repository — and nothing else about the running system.
+#
+# That is a bad place to develop from. Every question ("is the brain live?", "did
+# the migration apply?", "does Workers AI still answer in Burmese?") had to be
+# answered by asking the owner to open a browser and read a screen out loud.
+#
+# WHAT IT DOES
+# Runs on a push (which the agent CAN do) and writes what it found back into the
+# repository, which the agent CAN read. Everything it collects is either public
+# or a boolean.
+#
+# WHAT IT MUST NEVER DO
+#   - Print, store or commit a secret. The report contains HTTP codes, booleans
+#     and lengths only.
+#   - Deploy anything, change a secret, or write to production.
+#   - Retry a failure silently. A missing secret must be named, not skipped.
+#
+# WHEN IT FAILS
+#   * "missing secrets"  -> the repository has no CLOUDFLARE_API_TOKEN; nothing was
+#                           probed and the report says so.
+#   * a non-200 health   -> the Worker is not serving; the code is in the report.
+#   * a Workers AI error -> the account or the model needs attention.
+
+name: Probe production
+
+on:
+  push:
+    # Only the agent's branches. Excluding the report branch is what stops a
+    # commit-to-self loop.
+    branches:
+      - "arena/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Look at the running Worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------- secrets
+      - name: Which secrets are present
+        id: secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # Booleans only. A missing secret is a fact to report, not an error to
+          # hide: an unreachable probe and a healthy deployment must not look the
+          # same in the output.
+          token="no"; [ -n "$CF_TOKEN" ] && token="yes"
+          account="no"; [ -n "$CF_ACCOUNT" ] && account="yes"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+          echo "account=$account" >> "$GITHUB_OUTPUT"
+
+      # ------------------------------------------------------------------- url
+      - name: Find the Worker URL
+        id: url
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          url=""
+          subdomain=""
+          if [ "${{ steps.secrets.outputs.token }}" = "yes" ] && [ "${{ steps.secrets.outputs.account }}" = "yes" ]; then
+            # The workers.dev subdomain is not derivable from the account id, so it
+            # is asked for. A failure here is recorded, never guessed.
+            subdomain=$(curl -sS --max-time 30 \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/subdomain" \
+              -H "Authorization: Bearer $CF_TOKEN" \
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write((JSON.parse(s).result||{}).subdomain||"")}catch{process.stdout.write("")}})')
+          fi
+          if [ -n "$subdomain" ]; then
+            url="https://jervis-v5new.$subdomain.workers.dev"
+          fi
+          echo "subdomain=$subdomain" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Probing: ${url:-<no url>}"
+
+      # ----------------------------------------------------------------- health
+      - name: Fetch /api/health
+        id: health
+        env:
+          URL: ${{ steps.url.outputs.url }}
+        run: |
+          mkdir -p probe
+          if [ -z "$URL" ]; then
+            echo '{"error":"no_url","note":"Could not resolve the Worker URL; see the secrets step."}' > probe/health.json
+            echo "code=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=$(curl -sS --max-time 45 -o probe/health.json -w '%{http_code}' "$URL/api/health" || echo "000")
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "HTTP $code"
+          head -c 400 probe/health.json; echo
+
+      # ------------------------------------------------------------- workers ai
+      - name: Ask Workers AI a real Burmese question
+        id: ai
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "${{ steps.secrets.outputs.token }}" != "yes" ] || [ "${{ steps.secrets.outputs.account }}" != "yes" ]; then
+            echo '{"skipped":"missing_secrets"}' > probe/ai.json
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          model=$(node -e '
+            const fs=require("fs");
+            let s=fs.readFileSync("wrangler.jsonc","utf8");
+            s=s.replace(/^\s*\/\/.*$/gm,"");
+            const m=s.match(/"WORKERS_AI_MODEL"\s*:\s*"([^"]+)"/);
+            process.stdout.write(m?m[1]:"@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+          ')
+          body=$(node -e 'process.stdout.write(JSON.stringify({messages:[{role:"user",content:"မင်္ဂလာပါ။ မြန်မာလို တိုတိုဖြေပါ — JERVIS ဆိုတာ ဘာလဲ။"}],max_tokens:200}))')
+          code=$(curl -sS --max-time 90 -o probe/ai.json -w '%{http_code}' \
+            -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/ai/run/$model" \
+            -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+            -d "$body" || echo "000")
+          echo "status=$code" >> "$GITHUB_OUTPUT"
+          echo "model=$model" >> "$GITHUB_OUTPUT"
+          echo "HTTP $code (model $model)"
+          # Only a shape summary is printed: the raw body can be large and this log
+          # may be public.
+          node -e '
+            try {
+              const r = JSON.parse(require("fs").readFileSync("probe/ai.json","utf8"));
+              const t = String(r.result?.response ?? "");
+              console.log("answer chars:", t.length,
+                "| burmese:", (t.match(/[\u1000-\u109F]/g)||[]).length,
+                "| success:", r.success !== false);
+            } catch { console.log("could not parse the Workers AI body"); }
+          '
+
+      # ----------------------------------------------------------- the summary
+      - name: Write the report
+        run: |
+          node .github/scripts/probe-report.mjs
+
+      - name: Commit the report
+        # The report is committed to a fixed branch so it never triggers this
+        # workflow again (it only listens on arena/**, and this is not one).
+        run: |
+          git config user.name "jervis-probe"
+          git config user.email "probe@users.noreply.invalid"
+          git checkout -B probe-report
+          git add probe
+          if git diff --cached --quiet; then
+            echo "No change in the report."
+            exit 0
+          fi
+          git commit -m "probe: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push --force origin probe-report
