@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 const SCRIPT = new URL("../.github/scripts/probe-report.mjs", import.meta.url).pathname;
@@ -192,4 +192,88 @@ test("PROBE-7: every GITHUB_OUTPUT line is key=value, and every step extracts cl
   }
   const keys = written.map((l) => l.split("=")[0]);
   assert.ok(keys.includes("token") && keys.includes("account"));
+});
+
+/** Extracts one `run:` block from probe.yml, dedented, with expressions resolved. */
+function stepScript(startLine) {
+  const lines = readFileSync(new URL("../.github/workflows/probe.yml", import.meta.url), "utf8").split("\n");
+  const from = lines.findIndex((l) => l === startLine);
+  assert.ok(from >= 0, `step not found: ${startLine}`);
+  let to = lines.findIndex((l, i) => i > from && /^      - name: |^      - uses: |^      # ---/.test(l));
+  if (to < 0) to = lines.length;
+  const block = lines.slice(from, to);
+  const runAt = block.findIndex((l) => l.trim() === "run: |");
+  assert.ok(runAt >= 0);
+  const body = block.slice(runAt + 1);
+  const indent = body.find((l) => l.trim())?.match(/^ */)[0].length ?? 10;
+  return body
+    .map((l) => l.slice(indent))
+    .join("\n")
+    .replace(/\$\{\{\s*steps\.secrets\.outputs\.\w+\s*\}\}/g, "no");
+}
+
+test("PROBE-8: a URL committed to probe-target.txt is used with no secret at all", async () => {
+  // The GitHub phone app has no screen for repository secrets, so the two-secret
+  // set-up is unreachable for the person this app is for. A workers.dev URL is not
+  // a credential, so it can be committed -- and then the probe needs no secret.
+  const { createServer } = await import("node:http");
+  const server = createServer((q, r) => {
+    r.writeHead(200, { "content-type": "application/json" });
+    r.end('{"ok":true,"memory":{"brain":"durable"}}');
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = server.address().port;
+
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "target-"));
+    mkdirSync(join(dir, ".github"), { recursive: true });
+    writeFileSync(
+      join(dir, ".github", "probe-target.txt"),
+      `# a comment, and a blank line below\n\nhttps://ignored.invalid\nhttp://127.0.0.1:${port}\n`
+    );
+    const outFile = join(dir, "out.txt");
+    writeFileSync(outFile, "");
+
+    // MUST be async. spawnSync blocks this process's event loop, so the test's own
+    // HTTP server can never accept the connection and every candidate times out to
+    // "000" -- which looks exactly like a broken workflow and is not one.
+    const r = await new Promise((resolve) => {
+      const child = spawn("bash", ["-eo", "pipefail", "-c", stepScript("      - name: Find the Worker URL")], {
+        cwd: dir,
+        env: { ...process.env, GITHUB_OUTPUT: outFile, PROBE_URL: "", CF_TOKEN: "", CF_ACCOUNT: "" },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.equal(r.status, 0, `exited ${r.status}\n${r.stdout}\n${r.stderr}`);
+
+    const out = Object.fromEntries(
+      readFileSync(outFile, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)])
+    );
+    assert.equal(out.url, `http://127.0.0.1:${port}`, "the reachable candidate must win");
+    assert.match(out.tried, /https:\/\/ignored\.invalid:000/, "an unreachable one is recorded, not fatal");
+    assert.doesNotMatch(out.tried, /:000000/, "a failure must not print its code twice");
+  } finally {
+    server.close();
+  }
+});
+
+test("PROBE-9: no workflow step can be killed by `set -e` on a failed curl", () => {
+  // `code=$(curl ...)` under `set -e` aborts the step before anything is written,
+  // which is how a run failed with every later step skipped and no explanation.
+  // Continuation lines are joined first: the fallback usually sits on the last one.
+  const yml = readFileSync(new URL("../.github/workflows/probe.yml", import.meta.url), "utf8");
+  const logical = yml
+    .replace(/\\\n\s*/g, " ")
+    .split("\n")
+    .map((l, i) => ({ l: l.trim(), n: i + 1 }));
+
+  const offending = logical
+    .filter(({ l }) => /\w=\$?\(?.*\bcurl\b/.test(l) && l.includes("$(curl"))
+    .filter(({ l }) => !/\|\|\s*\w+=/.test(l));
+  assert.deepEqual(offending, [], `curl assignment without a fallback: ${JSON.stringify(offending)}`);
+  assert.doesNotMatch(yml, /\|\|\s*echo\s+"000"/, "curl -w already prints 000; echoing it again doubles it");
 });

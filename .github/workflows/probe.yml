@@ -90,7 +90,9 @@ jobs:
             subdomain=$(curl -sS --max-time 30 \
               "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/subdomain" \
               -H "Authorization: Bearer $CF_TOKEN" \
-              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write((JSON.parse(s).result||{}).subdomain||"")}catch{process.stdout.write("")}})')
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write((JSON.parse(s).result||{}).subdomain||"")}catch{process.stdout.write("")}})' 2>/dev/null) || subdomain=""
+            # An unreachable API must leave subdomain empty, not abort the step: the
+            # committed probe-target.txt path still works without it.
           fi
           echo "subdomain=$subdomain"
 
@@ -99,6 +101,21 @@ jobs:
           # when X is empty it returns 1 and GitHub's shell runs with -e. That made
           # this step fail with no message and skipped every step after it. Use if.
           if [ -n "$PROBE_URL" ]; then candidates="$PROBE_URL"; fi
+
+          # A COMMITTED URL needs no secret at all. The owner set-up path that asks
+          # for two repository secrets is right, but it is also blocked for anyone
+          # working from the GitHub phone app, which has no secrets screen. The URL
+          # of a workers.dev deployment is not a credential -- /api/health is
+          # public and everything else needs a bearer token -- so it can live in the
+          # repository and this workflow still works with zero secrets.
+          if [ -f .github/probe-target.txt ]; then
+            while IFS= read -r line; do
+              case "$line" in
+                ""|"#"*) continue ;;
+              esac
+              candidates="$candidates $line"
+            done < .github/probe-target.txt
+          fi
           if [ -n "$subdomain" ]; then
             for name in jervis-v5new jervis-v5; do
               candidates="$candidates https://$name.$subdomain.workers.dev"
@@ -108,7 +125,13 @@ jobs:
           url=""
           tried=""
           for c in $candidates; do
-            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$c/api/health" || echo "000")
+            # Two bugs lived here. `curl -w '%{http_code}' || echo 000` printed the
+            # code twice on failure ("000000") because curl already writes 000. And
+            # assigning the result without `||` let `set -e` kill the step before
+            # anything was reported. `|| code=000` fixes both: compound commands are
+            # exempt from -e, and nothing is printed twice.
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$c/api/health" 2>/dev/null) || code="000"
+            if [ -z "$code" ]; then code="000"; fi
             tried="$tried $c:$code"
             if [ "$code" = "200" ]; then url="$c"; break; fi
           done
@@ -133,7 +156,8 @@ jobs:
             echo "code=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          code=$(curl -sS --max-time 45 -o probe/health.json -w '%{http_code}' "$URL/api/health" || echo "000")
+          code=$(curl -sS --max-time 45 -o probe/health.json -w '%{http_code}' "$URL/api/health" 2>/dev/null) || code="000"
+          if [ -z "$code" ]; then code="000"; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "HTTP $code"
           head -c 400 probe/health.json; echo
@@ -161,7 +185,8 @@ jobs:
           code=$(curl -sS --max-time 90 -o probe/ai.json -w '%{http_code}' \
             -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/ai/run/$model" \
             -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
-            -d "$body" || echo "000")
+            -d "$body" 2>/dev/null) || code="000"
+          if [ -z "$code" ]; then code="000"; fi
           echo "status=$code" >> "$GITHUB_OUTPUT"
           echo "model=$model" >> "$GITHUB_OUTPUT"
           echo "HTTP $code (model $model)"
