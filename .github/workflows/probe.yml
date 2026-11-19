@@ -72,23 +72,48 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROBE_URL: ${{ vars.PROBE_URL }}
         run: |
-          url=""
+          # WHY THIS TRIES MORE THAN ONE NAME
+          # wrangler.jsonc says "jervis-v5", but the service actually deployed from
+          # the Cloudflare Git integration is "jervis-v5new". Guessing one of those
+          # produced a probe that reported "URL could not be resolved" while the app
+          # was perfectly healthy -- an invisible result, which is worse than a red
+          # one. So every candidate is tried and the first that answers is used.
+          #
+          # Candidates, in order:
+          #   1. vars.PROBE_URL, if the owner sets one -- wins, always.
+          #   2. the workers.dev subdomain read from the API (needs the token).
+          #   3. https://<name>.<subdomain>.workers.dev for each known name.
           subdomain=""
           if [ "${{ steps.secrets.outputs.token }}" = "yes" ] && [ "${{ steps.secrets.outputs.account }}" = "yes" ]; then
-            # The workers.dev subdomain is not derivable from the account id, so it
-            # is asked for. A failure here is recorded, never guessed.
             subdomain=$(curl -sS --max-time 30 \
               "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/subdomain" \
               -H "Authorization: Bearer $CF_TOKEN" \
               | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write((JSON.parse(s).result||{}).subdomain||"")}catch{process.stdout.write("")}})')
           fi
+          echo "subdomain=$subdomain"
+
+          candidates=""
+          [ -n "$PROBE_URL" ] && candidates="$PROBE_URL"
           if [ -n "$subdomain" ]; then
-            url="https://jervis-v5new.$subdomain.workers.dev"
+            for name in jervis-v5new jervis-v5; do
+              candidates="$candidates https://$name.$subdomain.workers.dev"
+            done
           fi
-          echo "subdomain=$subdomain" >> "$GITHUB_OUTPUT"
+
+          url=""
+          tried=""
+          for c in $candidates; do
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$c/api/health" || echo "000")
+            tried="$tried $c:$code"
+            if [ "$code" = "200" ]; then url="$c"; break; fi
+          done
+
+          echo "tried:$tried" >> "$GITHUB_OUTPUT"
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "Probing: ${url:-<no url>}"
+          echo "Tried:$tried"
+          echo "Using: ${url:-<none answered>}"
 
       # ----------------------------------------------------------------- health
       - name: Fetch /api/health
@@ -98,7 +123,8 @@ jobs:
         run: |
           mkdir -p probe
           if [ -z "$URL" ]; then
-            echo '{"error":"no_url","note":"Could not resolve the Worker URL; see the secrets step."}' > probe/health.json
+            node -e 'require("fs").writeFileSync("probe/health.json", JSON.stringify({error:"no_url",tried:process.env.TRIED||""}))' \
+              TRIED="${{ steps.url.outputs.tried }}"
             echo "code=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi

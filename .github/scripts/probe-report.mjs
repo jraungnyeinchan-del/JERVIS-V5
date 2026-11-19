@@ -56,8 +56,18 @@ lines.push("");
 if (!health) {
   lines.push("- `/api/health` — **no response body at all**.");
 } else if (health.error === "no_url") {
-  lines.push("- **The Worker URL could not be resolved.** No probe was made, so nothing");
-  lines.push("  below is evidence about the running system.");
+  lines.push("- **No candidate URL answered.** Every name below was tried; none returned");
+  lines.push("  HTTP 200. This is *not* the same as the Worker being down — it can also");
+  lines.push("  mean the name changed, so check the list before drawing a conclusion.");
+  if (health.tried) {
+    lines.push("");
+    lines.push("| Candidate | HTTP |");
+    lines.push("|---|---|");
+    for (const item of String(health.tried).trim().split(/\s+/)) {
+      const i = item.lastIndexOf(":");
+      lines.push(`| \`${safe(item.slice(0, i))}\` | \`${safe(item.slice(i + 1))}\` |`);
+    }
+  }
 } else if (health.ok === true) {
   lines.push("- `/api/health` — **200, healthy**.");
   lines.push("");

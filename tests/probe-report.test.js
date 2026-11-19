@@ -79,15 +79,22 @@ test("PROBE-2: a key shape in the response body never reaches the report", () =>
   assert.equal(summary.brain, null);
 });
 
-test("PROBE-3: 'could not resolve the URL' is reported as no evidence, not as a failure", () => {
-  // The distinction that stops a wrong conclusion: a probe that never ran must not
-  // read as a Worker that is down.
+test("PROBE-3: a failed lookup lists every URL tried, and does not read as 'the Worker is down'", () => {
+  // The mistake this guards against actually happened: the probe reported "URL
+  // could not be resolved" while the app was healthy, because wrangler.jsonc says
+  // "jervis-v5" and the deployed service is "jervis-v5new". An invisible result is
+  // worse than a red one, so the candidate list is printed.
   const { markdown } = runReport({
-    health: { error: "no_url", note: "Could not resolve the Worker URL" },
+    health: {
+      error: "no_url",
+      tried: " https://jervis-v5new.abc.workers.dev:530 https://jervis-v5.abc.workers.dev:000",
+    },
     ai: { skipped: "missing_secrets" },
   });
-  assert.match(markdown, /could not be resolved/);
-  assert.match(markdown, /nothing\s+below is evidence/i);
+  assert.match(markdown, /No candidate URL answered/);
+  assert.match(markdown, /not\* the same as the Worker being down/);
+  assert.match(markdown, /jervis-v5new\.abc\.workers\.dev.*530/);
+  assert.match(markdown, /jervis-v5\.abc\.workers\.dev.*000/);
 });
 
 test("PROBE-4: a skipped AI probe says so, instead of implying the model works", () => {
