@@ -277,3 +277,57 @@ test("PROBE-9: no workflow step can be killed by `set -e` on a failed curl", () 
   assert.deepEqual(offending, [], `curl assignment without a fallback: ${JSON.stringify(offending)}`);
   assert.doesNotMatch(yml, /\|\|\s*echo\s+"000"/, "curl -w already prints 000; echoing it again doubles it");
 });
+
+test("PROBE-10: PROBE-URL.txt at the root works, and a placeholder is never probed", async () => {
+  // The GitHub phone app buries dotted directories. A root file is the first thing
+  // it shows, so the person this exists for can actually reach it. And an unfilled
+  // template must not be probed at all: it would report 000, which reads like a
+  // broken deployment instead of "not set up yet".
+  const { createServer } = await import("node:http");
+  const server = createServer((q, r) => {
+    r.writeHead(200, { "content-type": "application/json" });
+    r.end('{"ok":true}');
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = server.address().port;
+
+  const run = async (files) => {
+    const dir = mkdtempSync(join(tmpdir(), "url-file-"));
+    mkdirSync(join(dir, ".github"), { recursive: true });
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+    const outFile = join(dir, "out.txt");
+    writeFileSync(outFile, "");
+    const r = await new Promise((resolve) => {
+      const child = spawn("bash", ["-eo", "pipefail", "-c", stepScript("      - name: Find the Worker URL")], {
+        cwd: dir,
+        env: { ...process.env, GITHUB_OUTPUT: outFile, PROBE_URL: "", CF_TOKEN: "", CF_ACCOUNT: "" },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.equal(r.status, 0, `exited ${r.status}\n${r.stdout}\n${r.stderr}`);
+    return Object.fromEntries(
+      readFileSync(outFile, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)])
+    );
+  };
+
+  try {
+    // The root file is honoured.
+    const a = await run({ "PROBE-URL.txt": `# comment\n\nhttp://127.0.0.1:${port}\n` });
+    assert.equal(a.url, `http://127.0.0.1:${port}`);
+
+    // The shipped placeholder is skipped entirely -- no candidate, no 000.
+    const b = await run({ "PROBE-URL.txt": "https://jervis-v5new.REPLACE-ME.workers.dev\n" });
+    assert.equal(b.url, "");
+    assert.equal(b.tried.trim(), "", `the placeholder must not be probed, got: ${b.tried}`);
+
+    // The dotted path still works, for anyone who already set it up that way.
+    const c = await run({ ".github/probe-target.txt": `http://127.0.0.1:${port}\n` });
+    assert.equal(c.url, `http://127.0.0.1:${port}`);
+  } finally {
+    server.close();
+  }
+});
