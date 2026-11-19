@@ -83,6 +83,8 @@ src/
   ai/providers/         gemini.js, groq.js
 tests/                  node:test suites (85 tests, no network)
 docs/AUDIT.md           stage-5 audit report
+docs/PROBE-SETUP.md     how the agent sees production (GitHub Actions probe)
+.github/workflows/probe.yml   runs on push, writes probe/latest.md to probe-report
 docs/STAGE-6-AI-PROVIDERS.md  stage-6 report (bugs found, security review)
 wrangler.jsonc          Worker configuration
 ```

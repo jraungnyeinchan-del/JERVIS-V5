@@ -1,0 +1,31 @@
+# Where the probe should look. No secret needed.
+#
+# WHY THIS FILE EXISTS
+# The probe can find the Worker by itself, but only with a Cloudflare API token,
+# and that token has to be added from the GitHub WEBSITE -- the GitHub phone app
+# has no secrets screen. So the zero-secret path is this file: it is a plain URL,
+# committed, editable from the GitHub app in about four taps.
+#
+# IS A WORKERS.DEV URL A SECRET?
+# No. Anyone can request /api/health and get "200" back; every route that does
+# anything needs a bearer token the URL does not contain. A URL in a private
+# repository is less exposed than a hostname in a certificate transparency log,
+# which is where every workers.dev hostname already is.
+#
+# ONE URL PER LINE. Lines starting with # are ignored. The probe tries each one,
+# in order, and uses the first that answers HTTP 200. Anything else is listed in
+# the report with its status code.
+#
+# FINDING YOUR URL
+#   Cloudflare dashboard -> Workers & Pages -> the name of the running service
+#   (currently `jervis-v5new`; `wrangler.jsonc` says `jervis-v5`, and the two are
+#   different, which is exactly why guessing failed). The URL is
+#   https://<name>.<your-subdomain>.workers.dev
+#
+# EXAMPLE (replace, do not guess):
+#   https://jervis-v5new.example-subdomain.workers.dev
+#
+# Left with no active lines, the probe reports "no candidate URL answered" and
+# says plainly that this is not evidence that the Worker is down.
+
+# https://jervis-v5new.your-subdomain-here.workers.dev
