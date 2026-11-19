@@ -87,13 +87,23 @@
   "durable_objects": {
     "bindings": [
       { "name": "SHIELD", "class_name": "RateLimiter" },
-      { "name": "BUDGET", "class_name": "BudgetLedger" }
+      { "name": "BUDGET", "class_name": "BudgetLedger" },
+      // THE BRAIN. Always available, unlike D1, which needs a database created by
+      // hand before anything can be remembered. See src/brain/brain.js for why the
+      // memory lives in a Durable Object and what it is not allowed to store.
+      { "name": "BRAIN", "class_name": "Brain" }
     ]
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
+    },
+    // A NEW TAG IS REQUIRED FOR A NEW CLASS. Editing v1 would try to re-create
+    // classes that already exist on a deployed namespace and the deploy fails.
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Brain"]
     }
   ],
 
@@ -195,7 +205,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "SHIELD", "class_name": "RateLimiter" },
-          { "name": "BUDGET", "class_name": "BudgetLedger" }
+          { "name": "BUDGET", "class_name": "BudgetLedger" },
+          { "name": "BRAIN", "class_name": "Brain" }
         ]
       },
       // Reusing the SAME migration tag is correct here: the classes are the same
@@ -206,6 +217,10 @@
         {
           "tag": "v1",
           "new_sqlite_classes": ["RateLimiter", "BudgetLedger"]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": ["Brain"]
         }
       ],
       // No Cron Trigger in staging on purpose: a test Worker spending quota
