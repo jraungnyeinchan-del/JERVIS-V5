@@ -108,14 +108,32 @@ jobs:
           # of a workers.dev deployment is not a credential -- /api/health is
           # public and everything else needs a bearer token -- so it can live in the
           # repository and this workflow still works with zero secrets.
-          if [ -f .github/probe-target.txt ]; then
-            while IFS= read -r line; do
-              case "$line" in
-                ""|"#"*) continue ;;
-              esac
-              candidates="$candidates $line"
-            done < .github/probe-target.txt
-          fi
+          # TWO FILES, ONE MEANING. `.github/probe-target.txt` is the tidy place, but
+          # a dotted directory is hard to reach in the GitHub phone app, and the person
+          # this exists for works from a phone. So a plain `PROBE-URL.txt` at the root
+          # works too -- root files are the first thing the app shows.
+          for target in PROBE-URL.txt .github/probe-target.txt; do
+            if [ -f "$target" ]; then
+              while IFS= read -r line; do
+                line=$(printf '%s' "$line" | tr -d '\r' | sed 's/[[:space:]]*$//')
+                case "$line" in
+                  ""|"#"*) continue ;;
+                esac
+                candidates="$candidates $line"
+              done < "$target"
+            fi
+          done
+
+          # A placeholder must never be probed: it would produce a "000" that reads
+          # like a broken deployment when the real answer is "not filled in yet".
+          clean=""
+          for c in $candidates; do
+            case "$c" in
+              *REPLACE-ME*|*your-subdomain*|*example*) ;;
+              *) clean="$clean $c" ;;
+            esac
+          done
+          candidates="$clean"
           if [ -n "$subdomain" ]; then
             for name in jervis-v5new jervis-v5; do
               candidates="$candidates https://$name.$subdomain.workers.dev"
