@@ -95,7 +95,10 @@ jobs:
           echo "subdomain=$subdomain"
 
           candidates=""
-          [ -n "$PROBE_URL" ] && candidates="$PROBE_URL"
+          # NOTE: a bare `[ -n "$X" ] && ...` is the last command in its line, so
+          # when X is empty it returns 1 and GitHub's shell runs with -e. That made
+          # this step fail with no message and skipped every step after it. Use if.
+          if [ -n "$PROBE_URL" ]; then candidates="$PROBE_URL"; fi
           if [ -n "$subdomain" ]; then
             for name in jervis-v5new jervis-v5; do
               candidates="$candidates https://$name.$subdomain.workers.dev"
@@ -110,7 +113,9 @@ jobs:
             if [ "$code" = "200" ]; then url="$c"; break; fi
           done
 
-          echo "tried:$tried" >> "$GITHUB_OUTPUT"
+          # Must be key=value. `key:value` is rejected by the runner and fails the
+          # step with a message that does not name this line.
+          echo "tried=$tried" >> "$GITHUB_OUTPUT"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Tried:$tried"
           echo "Using: ${url:-<none answered>}"

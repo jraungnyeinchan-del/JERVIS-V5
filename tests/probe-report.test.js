@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 const SCRIPT = new URL("../.github/scripts/probe-report.mjs", import.meta.url).pathname;
@@ -125,4 +126,70 @@ test("PROBE-6: the workflow itself never prints a body and writes only to its ow
   assert.match(yml, /git checkout -B probe-report/, "the report goes to a fixed branch");
   assert.match(yml, /branches:\s*\n\s*- "arena\/\*\*"/, "it listens on the agent's branches only");
   assert.doesNotMatch(yml, /--force origin (main|arena\/)/, "it must never force-push a real branch");
+});
+
+test("PROBE-7: every GITHUB_OUTPUT line is key=value, and every step extracts cleanly", () => {
+  // Two real failures this catches, both of which I shipped once:
+  //   `echo "tried:$tried" >> $GITHUB_OUTPUT` -> the runner rejects it and the
+  //   step dies with a message that does not name the line; and a step body that
+  //   only works because a variable is set.
+  //
+  // So: parse the YAML, pull each `run:` block, and actually execute the ones
+  // that do not need a network, asserting exit 0 and a well-formed output file.
+  const yml = readFileSync(new URL("../.github/workflows/probe.yml", import.meta.url), "utf8");
+  const lines = yml.split("\n");
+
+  // 1. Every GITHUB_OUTPUT write must be `name=value`.
+  const bad = lines
+    .map((l, i) => ({ l: l.trim(), n: i + 1 }))
+    .filter(({ l }) => />>\s*"\$GITHUB_OUTPUT"/.test(l))
+    .filter(({ l }) => !/echo\s+"[A-Za-z_][A-Za-z0-9_]*=/.test(l));
+  assert.deepEqual(bad, [], `malformed GITHUB_OUTPUT writes: ${JSON.stringify(bad)}`);
+
+  // 2. Execute the steps that are pure shell and offline: the secrets step and
+  //    the URL step with no token, which is exactly the state of this repository
+  //    today, and the state the first two runs actually failed in.
+  const dir = mkdtempSync(join(tmpdir(), "wf-"));
+  const outFile = join(dir, "out.txt");
+  writeFileSync(outFile, "");
+
+  const steps = [
+    { start: "      - name: Which secrets are present" },
+    { start: "      - name: Find the Worker URL" },
+  ];
+
+  for (const { start } of steps) {
+    const from = lines.findIndex((l) => l === start);
+    assert.ok(from >= 0, `step not found: ${start}`);
+    let to = lines.findIndex((l, i) => i > from && /^      - name: |^      - uses: |^      # ---/.test(l));
+    if (to < 0) to = lines.length;
+
+    const block = lines.slice(from, to);
+    const runAt = block.findIndex((l) => l.trim() === "run: |");
+    assert.ok(runAt >= 0, `no run block in ${start}`);
+
+    let body = block.slice(runAt + 1);
+    const indent = body.find((l) => l.trim())?.match(/^ */)[0].length ?? 10;
+    body = body.map((l) => l.slice(indent));
+    // Substitute the workflow expressions with the values this repo really has.
+    const script = body
+      .join("\n")
+      .replace(/\$\{\{\s*steps\.secrets\.outputs\.\w+\s*\}\}/g, "no");
+
+    const r = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_OUTPUT: outFile, CF_TOKEN: "", CF_ACCOUNT: "", PROBE_URL: "" },
+    });
+    assert.equal(r.status, 0, `${start} exited ${r.status}\nSTDOUT:\n${r.stdout}\nSTDERR:\n${r.stderr}`);
+  }
+
+  // 3. The output file must parse as GitHub's key=value format.
+  const written = readFileSync(outFile, "utf8").split("\n").filter(Boolean);
+  assert.ok(written.length >= 3, `expected at least token/account/url outputs, got ${written.length}`);
+  for (const line of written) {
+    assert.match(line, /^[A-Za-z_][A-Za-z0-9_]*=.*/, `not key=value: ${line}`);
+  }
+  const keys = written.map((l) => l.split("=")[0]);
+  assert.ok(keys.includes("token") && keys.includes("account"));
 });
