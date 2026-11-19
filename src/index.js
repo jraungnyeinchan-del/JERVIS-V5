@@ -21,6 +21,12 @@ import {
   getSelfCheckHandler,
   applySelfCheckHandler,
 } from "./routes/style.js";
+import {
+  getBrainHandler,
+  rememberBrainHandler,
+  forgetBrainHandler,
+  resetBrainHandler,
+} from "./routes/brain.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -100,6 +106,13 @@ function buildRouter() {
   router.get("/api/selfcheck", getSelfCheckHandler);
   router.post("/api/selfcheck", applySelfCheckHandler);
 
+  // THE BRAIN — memory that needs no database and therefore works on a fresh
+  // deployment. See src/brain/brain.js for what it may and may not learn.
+  router.get("/api/brain", getBrainHandler);
+  router.post("/api/brain", rememberBrainHandler);
+  router.delete("/api/brain", forgetBrainHandler);
+  router.post("/api/brain/reset", resetBrainHandler);
+
   return router;
 }
 
@@ -157,6 +170,9 @@ export default {
  * rather than a useful message.
  */
 export { RateLimiter, BudgetLedger } from "./security/shield.js";
+// A Durable Object class that is not exported from the ENTRY POINT fails deploy
+// with a misleading migration error, not a missing-export error.
+export { Brain } from "./brain/brain.js";
 
 /**
  * Testable core. Kept as a named export rather than a method on the default

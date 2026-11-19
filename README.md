@@ -2,7 +2,8 @@
 
 Independent AI agent backend on Cloudflare Workers.
 
-**Current stage:** Stage 8 — bilingual output, owner-taught style, scheduled
+**Current stage:** Stage 8.4 — the brain (persistent memory with no database
+setup) — plus Stage 8 — bilingual output, owner-taught style, scheduled
 study. Memory (D1), web research, durable rate limiting and a daily budget cap
 are built behind the passphrase. Planning loops, voice and an autonomous agent
 are **not built**, and two of them are deliberately refused — see
@@ -12,8 +13,8 @@ are **not built**, and two of them are deliberately refused — see
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 404/404 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 282.33 KiB bundle (71.80 KiB gzip) |
+| Unit tests (`npm test`) | ✅ 422/422 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 304.10 KiB bundle (76.79 KiB gzip) |
 | Live runtime (`wrangler dev` + curl) | ✅ auth 401/200, D1 round-trip with Burmese, DO limiter 429 after 30, cron triggered, page script parses |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
 | Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
@@ -39,6 +40,8 @@ are **not built**, and two of them are deliberately refused — see
 | `GET/POST` | `/api/style` | Corrections and preferences — how JERVIS writes |
 | `DELETE` | `/api/style` | Forget one rule, one kind, or everything |
 | `GET/DELETE` | `/api/study` | Notes from the scheduled study session |
+| `GET/POST/DELETE` | `/api/brain` | Memory that needs no database (Durable Object) |
+| `POST` | `/api/brain/reset` | Forget lessons, keep facts |
 | `GET` | `/api/selfcheck` | Mechanical checks over the real prompt, rules, notes and config |
 | `POST` | `/api/selfcheck` | Apply the removals that are provably safe; nothing is added |
 

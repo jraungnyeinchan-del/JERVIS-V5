@@ -2,6 +2,7 @@ import { ok } from "../http/response.js";
 import { authStatus } from "../http/auth.js";
 import { ownerStatus } from "../config/owner.js";
 import { createShield } from "../security/shield.js";
+import { createBrain } from "../brain/brain.js";
 import { htmlPage, webManifest, appIcon } from "../ui/page.js";
 
 /**
@@ -91,6 +92,19 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
         durable_objects_bound: s.enabled,
       };
     })(),
+    /**
+     * MEMORY — the question the owner actually asked, answered as a fact.
+     *
+     * `brain` is a Durable Object, so it is present the moment the Worker deploys
+     * and needs no setup. `database` is D1, which has to be created by hand. Keeping
+     * the two separate is what stops "memory is on" from being true for one and
+     * false for the other, which is exactly the confusion that made the first
+     * deployed build look like it was remembering when it was not.
+     */
+    memory: {
+      brain: createBrain(env).scope,
+      database: env.DB ? "bound" : "absent",
+    },
     // Boolean only: whether a passphrase exists, never what it is or how long.
     owner: ownerStatus(env),
     routes,

@@ -176,10 +176,19 @@ button{
 }
 button:disabled{opacity:.45; cursor:default}
 button.ghost{background:transparent; color:var(--dim); border:1px solid var(--line); min-width:0; padding:0 12px; font-size:13px}
+/* Panel layout. The header row and the text use display:flex with wrap; the
+   defect this replaces had NO display rule at all, so every child of each .fact
+   row stretched to full width and a paragraph of checker text appeared as one
+   word per line -- the whole panel looked vertical on a phone. */
 .setup{
   padding:12px 14px; border-top:1px solid var(--line); background:#12181f;
   font-size:13.5px; color:var(--dim);
+  display:block; overflow-y:auto; max-height:42vh;
 }
+.setup > div{margin-bottom:6px}
+.setup #checkList, .setup #styleList, .setup #studyList, .setup #memList{margin:6px 0}
+.setup .fact{flex-wrap:wrap}
+.setup .fact small{flex:1 1 100%; margin-top:3px; line-height:1.45; overflow-wrap:anywhere; word-break:break-word}
 .setup input{
   width:100%; margin:8px 0; background:var(--panel-2); color:var(--fg);
   border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:inherit;
@@ -306,6 +315,7 @@ export function htmlPage() {
 <section class="setup" id="memPanel" hidden>
   <div><b>မှတ်ဉာဏ် — သင့်အကြောင်း</b></div>
   <div class="hint" id="memNote">ဖွင့်ထားမှ ကြည့်နိုင်မည်။</div>
+  <div id="brainStats"></div>
   <div id="memList"></div>
   <div class="hint">အသစ် ထည့်ရန် — ခေါင်းစဉ် နဲ့ တန်ဖိုး</div>
   <input id="memKey" placeholder="ခေါင်းစဉ် · ဥပမာ city" autocomplete="off">
@@ -899,54 +909,129 @@ export function htmlPage() {
     return memPhrase;
   }
 
+  /**
+   * THE BRAIN PANEL.
+   *
+   * Reads /api/brain first, because it works on every deployment: a Durable Object
+   * needs no setup step, while D1 has to be created by hand and on this deployment
+   * has not been. Only if the brain binding is absent does it fall back to the D1
+   * facts route.
+   *
+   * The panel also shows the COUNTERS and the ACTIVE LESSONS, because "it learns"
+   * is a claim the owner should be able to audit. A lesson shown here is a sentence
+   * the Worker chose from a fixed list after counting outcomes -- the panel says so
+   * rather than implying the model taught itself.
+   */
   function loadFacts() {
+    var t = token();
+    if (!t) return;
+    var phrase = memPhrase;
+    var headers = { authorization: "Bearer " + t };
+    if (phrase) headers["x-jervis-owner-phrase"] = phrase;
+
+    fetch("/api/brain", { headers: headers })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        memList.textContent = "";
+        if (b && b.scope === "disabled") return loadFactsFromD1();
+
+        if (!b || b.facts_locked) {
+          memNote.textContent =
+            "မှတ်ဉာဏ် ကို သော့စကား မပေးရင် မဖတ်နိုင်ပါ။ (စစ်ချက်/သင်ခန်းစာများကို ပြထားသည်)";
+        } else if (!b.facts || !b.facts.length) {
+          memNote.textContent = "ဘာမှ မမှတ်ထားသေးပါ။ အောက်မှာ ထည့်ပါ — D1 မလိုပါ။";
+        } else {
+          memNote.textContent = b.facts.length + " ခု မှတ်ထားသည် · ဦးနှောက် အမြဲ အလုပ်လုပ်နေသည်";
+          b.facts.forEach(function (f) {
+            var row = document.createElement("div");
+            row.className = "fact";
+            var k = document.createElement("b");
+            k.textContent = f.key;
+            var v = document.createElement("span");
+            // textContent, never innerHTML: a stored fact is text the owner typed.
+            v.textContent = f.value;
+            var del = document.createElement("button");
+            del.textContent = "×";
+            del.title = "ဖျက်မည်";
+            del.addEventListener("click", function () { forgetBrainFact(f.key); });
+            row.appendChild(k);
+            row.appendChild(v);
+            row.appendChild(del);
+            memList.appendChild(row);
+          });
+        }
+
+        // Counters and lessons: the audit view of "it is improving".
+        var boxes = document.getElementById("brainStats");
+        boxes.textContent = "";
+        if (b && b.counters) {
+          var line = document.createElement("div");
+          line.className = "hint";
+          line.textContent =
+            "စကားပြောချက် " + b.counters.turns + " ခု · ပြင်ဆင်ချက် " + b.counters.corrections + " ခု";
+          boxes.appendChild(line);
+        }
+        if (b && b.lessons && b.lessons.length) {
+          var lessons = document.createElement("div");
+          lessons.className = "hint";
+          lessons.textContent =
+            "သင်ယူထားသည် " + b.lessons.length + " ချက် (စက်က ရေတွက်ပြီး ရွေးထားသည်၊ model မရေးပါ): " +
+            b.lessons.join(", ");
+          boxes.appendChild(lessons);
+        }
+      })
+      .catch(function () { memNote.textContent = "ဖတ်၍ မရပါ။"; });
+  }
+
+  /** Only reached when the brain binding is absent on the deployment. */
+  function loadFactsFromD1() {
     var t = token();
     if (!t) return;
     fetch("/api/facts", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
         memList.textContent = "";
-        var facts = (b && b.facts) || [];
         if (!b.database || !b.database.configured) {
-          // The database binding ships commented out because a placeholder id
-          // breaks the deploy. That means every remembering feature is off at
-          // once, and the failure is otherwise SILENT: the assistant simply
-          // forgets, and nothing says why. Naming the command is the difference
-          // between a bug report and a fix.
           memNote.textContent =
-            "မှတ်ဉာဏ် မဖွင့်ရသေးပါ — D1 database မရှိသေးလို့ ဖြစ်ပါသည်။ " +
-            "Termux မှာ npx wrangler d1 create jervis-memory ကို run ပြီး id ကို " +
-            "wrangler.jsonc ထဲ ထည့်ပြီးမှ deploy ပြန်လုပ်ပါ။";
+            "ဦးနှောက် binding မရှိသေးပါ။ deploy အသစ်တစ်ခု လိုအပ်သည် (BRAIN + migration v2)။";
           return;
         }
-        if (!facts.length) {
-          memNote.textContent = "ဘာမှ မမှတ်ထားသေးပါ။ အောက်မှာ ထည့်ပါ။";
-          return;
-        }
-        memNote.textContent = facts.length + " ခု မှတ်ထားသည်";
+        var facts = b.facts || [];
+        memNote.textContent = facts.length ? facts.length + " ခု မှတ်ထားသည်" : "ဘာမှ မမှတ်ထားသေးပါ။";
         facts.forEach(function (f) {
           var row = document.createElement("div");
           row.className = "fact";
           var k = document.createElement("b");
           k.textContent = f.key;
           var v = document.createElement("span");
-          // textContent, never innerHTML: a stored fact is text the owner typed
-          // once and is untrusted by the time it is rendered.
           v.textContent = f.value;
-          var when = document.createElement("small");
-          when.textContent = String(f.learned_at || "").slice(0, 10);
-          var del = document.createElement("button");
-          del.textContent = "×";
-          del.title = "ဖျက်မည်";
-          del.addEventListener("click", function () { forgetFact(f.key); });
           row.appendChild(k);
           row.appendChild(v);
-          row.appendChild(when);
-          row.appendChild(del);
           memList.appendChild(row);
         });
       })
-      .catch(function () { memNote.textContent = "မှတ်ဉာဏ် ဖတ်၍ မရပါ။"; });
+      .catch(function () { memNote.textContent = "ဖတ်၍ မရပါ။"; });
+  }
+
+  function forgetBrainFact(key) {
+    var t = token();
+    var p = askPhrase();
+    if (!t || !p) return;
+    fetch("/api/brain", {
+      method: "DELETE",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify({ key: key })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) { memPhrase = null; memNote.textContent = "သော့စကား မမှန်ပါ။"; return; }
+        loadFacts();
+      })
+      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
   }
 
   function forgetFact(key) {
@@ -1489,7 +1574,7 @@ export function htmlPage() {
     if (!t || !k || !v) return;
     var p = askPhrase();
     if (!p) return;
-    fetch("/api/facts", {
+    fetch("/api/brain", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -1502,7 +1587,7 @@ export function htmlPage() {
       .then(function (o) {
         if (o.s !== 200) {
           memPhrase = null;
-          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "သိမ်း၍ မရပါ။";
+          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : ((o.b && o.b.error) || "သိမ်း၍ မရပါ။");
           return;
         }
         memKey.value = "";
@@ -1511,9 +1596,28 @@ export function htmlPage() {
       })
       .catch(function () { memNote.textContent = "သိမ်း၍ မရပါ။"; });
   });
+
   document.getElementById("memAll").addEventListener("click", function () {
     if (!window.confirm("မှတ်ထားတာ အားလုံး ဖျက်မှာ သေချာလား?")) return;
-    forgetFact(undefined);
+    var t = token();
+    var p = askPhrase();
+    if (!t || !p) return;
+    fetch("/api/brain", {
+      method: "DELETE",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      // all:true is explicit, never a side effect of a missing key.
+      body: JSON.stringify({ all: true })
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) { memPhrase = null; memNote.textContent = "သော့စကား မမှန်ပါ။"; return; }
+        loadFacts();
+      })
+      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
   });
 
   document.getElementById("unlockGo").addEventListener("click", doUnlock);

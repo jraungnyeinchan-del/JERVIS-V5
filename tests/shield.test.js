@@ -275,8 +275,27 @@ test("SHIELD-12: wrangler.jsonc binds both objects for BOTH environments", async
   const config = JSON.parse(json);
 
   for (const scope of [config, config.env.staging]) {
-    const names = scope.durable_objects.bindings.map((b) => `${b.name}->${b.class_name}`).sort();
-    assert.deepEqual(names, ["BUDGET->BudgetLedger", "SHIELD->RateLimiter"]);
+    const byName = new Map(scope.durable_objects.bindings.map((b) => [b.name, b.class_name]));
+    // The two shield objects must be bound in BOTH environments. Asserting the
+    // exact list would fail the moment a legitimate third object (the brain) is
+    // added -- which is exactly what happened -- so this asserts the property that
+    // matters: these two are present, and they are the right classes.
+    assert.equal(byName.get("SHIELD"), "RateLimiter");
+    assert.equal(byName.get("BUDGET"), "BudgetLedger");
+
+    /**
+     * Every bound class must be created by a migration, and no tag may be reused.
+     * The failure this prevents is the one that costs an afternoon: a new class
+     * declared with an existing tag, which fails at deploy time with a message
+     * about migrations rather than about the class.
+     */
+    const tags = scope.migrations.map((m) => m.tag);
+    assert.equal(new Set(tags).size, tags.length, "migration tags must be unique");
+    const created = new Set(scope.migrations.flatMap((m) => m.new_sqlite_classes || []));
+    for (const className of byName.values()) {
+      assert.ok(created.has(className), `${className} is bound but never created by a migration`);
+    }
+
     assert.equal(scope.migrations[0].tag, "v1");
     assert.deepEqual(scope.migrations[0].new_sqlite_classes.slice().sort(), ["BudgetLedger", "RateLimiter"]);
   }

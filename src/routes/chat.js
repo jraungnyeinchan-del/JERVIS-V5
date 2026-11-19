@@ -15,6 +15,29 @@ import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
 import { saveTurn } from "../storage/d1-memory.js";
 import { loadStyle, formatStyle } from "../storage/style.js";
 import { verifyAnswer } from "../ai/verify.js";
+import { createBrain } from "../brain/brain.js";
+
+/**
+ * Removes the owner's facts from a brain context block when the caller has not
+ * proved they are the owner.
+ *
+ * THE LESSONS SURVIVE, THE FACTS DO NOT. Splitting the block is deliberate: a
+ * lesson ("lookups keep failing for this") is an instruction about answer quality
+ * and reveals nothing about the owner's life, while a fact ("city: Yangon") is
+ * exactly the personal detail the lock exists to protect. Dropping the whole block
+ * would make the assistant worse for an unproven caller for no security gain.
+ */
+export function stripBrainFacts(context) {
+  const text = String(context || "");
+  const start = text.indexOf("WHAT THE OWNER HAS TOLD YOU ABOUT THEMSELVES");
+  if (start === -1) return text;
+  const end = text.indexOf("LESSONS FROM THIS DEPLOYMENT");
+  if (end === -1) {
+    // Nothing after it: the whole block was facts.
+    return text.slice(0, start).trim();
+  }
+  return (text.slice(0, start) + text.slice(end)).trim();
+}
 import { listFacts, formatFacts, rememberFact, filterRememberStream } from "../storage/owner-facts.js";
 
 /**
@@ -299,6 +322,13 @@ export async function chatHandler(request, ctx = {}) {
    */
   let answerText = "";
   let held = "";
+  /**
+   * What the brain will be told about this turn. Collected here rather than
+   * inferred later, because by the time onDone runs the stream has no context left
+   * and guessing would mean recording a lesson that never happened.
+   */
+  let lastProvider = "unknown";
+  let brainFailureReason = null;
   if (owner.state === "available") {
     /**
      * Searched across the whole submitted history rather than only the newest
@@ -571,7 +601,33 @@ export async function chatHandler(request, ctx = {}) {
   }
   const styleBlock = formatStyle(style);
 
-  const contextBlocks = [styleBlock, factsContext, memoryContext, webContext]
+  /**
+   * THE BRAIN — the memory that exists even when no database has been created.
+   *
+   * Loaded on EVERY request, locked or not, and gated on the unlock in exactly the
+   * same way facts are: a caller who has not proved they are the owner must not be
+   * read the owner's facts. What differs is availability, not access -- a Durable
+   * Object needs no setup, so this is the memory that actually works on a fresh
+   * deployment.
+   *
+   * It is read for its LESSONS even when locked, stripped of facts, because a
+   * lesson such as "lookups keep failing, say so instead of guessing" is a quality
+   * instruction and leaks nothing about the owner.
+   */
+  let brainContext = "";
+  const brain = createBrain(env);
+  if (brain.scope === "durable") {
+    try {
+      const full = await brain.context();
+      if (full) {
+        brainContext = unlocked ? full : stripBrainFacts(full);
+      }
+    } catch {
+      brainContext = "";
+    }
+  }
+
+  const contextBlocks = [brainContext, styleBlock, factsContext, memoryContext, webContext]
     .filter(Boolean)
     .join("\n\n");
   normalized = {
@@ -621,6 +677,7 @@ export async function chatHandler(request, ctx = {}) {
             send("delta", { text: filtered.emit });
           }
         } else if (chunk.type === "meta") {
+          if (chunk.provider) lastProvider = chunk.provider;
           send("meta", chunk);
         } else if (chunk.type === "usage") {
           send("usage", chunk);
@@ -651,7 +708,20 @@ export async function chatHandler(request, ctx = {}) {
               groundedText: webContext,
               sourceUrls: searchInfo && searchInfo.url ? [searchInfo.url] : [],
             });
-            if (verification.issues.length) send("verify", verification);
+            if (verification.issues.length) {
+              // Only outcomes the Worker can MEASURE become lessons. These two are
+              // counted, not interpreted: a broken cluster and an empty answer are
+              // facts about the last turn, and the lesson text that follows from
+              // them is a constant in src/brain/brain.js.
+              if (verification.issues.some((i) => i.kind === "broken_myanmar")) {
+                brainFailureReason = "myanmar";
+              }
+              send("verify", verification);
+            }
+            if (!answerText.trim()) brainFailureReason = brainFailureReason || "empty";
+            if (searchInfo && searchInfo.used === false && searchInfo.reason) {
+              brainFailureReason = brainFailureReason || "lookup";
+            }
           } catch {
             // A verifier that breaks must not turn a delivered answer into an error.
           }
@@ -672,6 +742,26 @@ export async function chatHandler(request, ctx = {}) {
       if (options.onDoneError) options.onDoneError(e);
     },
     onDone: async () => {
+      /**
+       * BRAIN OBSERVATION runs first and independently of D1.
+       *
+       * Counters and the last few questions, so the next request has continuity
+       * and the lessons table has something measured to act on. Best-effort: a
+       * failed write here must never cost the owner the conversation they just had.
+       */
+      if (brain.scope === "durable") {
+        try {
+          await brain.observe({
+            question: lastUserText,
+            ok: Boolean(answerText),
+            provider: lastProvider,
+            failure: brainFailureReason,
+          });
+        } catch {
+          // best-effort by contract
+        }
+      }
+
       // The facts write does NOT depend on a conversation id. Returning early
       // when the id is missing would have silently disabled learning on any
       // deployment that has a database but -- for whatever reason -- no token
