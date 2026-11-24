@@ -261,7 +261,7 @@ export function auditConfig(env = {}) {
           id: "config-database",
           state: "warn",
           detail: "No DB binding: memory, facts, style rules and study notes all silently do nothing.",
-          fix: "Run `npx wrangler d1 create jervis-memory`, paste the id into wrangler.jsonc, uncomment the d1_databases block, then deploy with --env=.",
+          fix: "Create \"jervis-memory\" in the Cloudflare dashboard (Storage & Databases → D1 → Create), paste the id into wrangler.jsonc, uncomment the d1_databases block, then deploy. The `npx wrangler d1 create` route does NOT work on Android/Termux — wrangler's workerd engine refuses to load there, which is why the dashboard is the way.",
         }
   );
 

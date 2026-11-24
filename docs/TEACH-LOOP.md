@@ -49,8 +49,12 @@ and arrives at the model later wrapped in the records-not-instructions framing.
 
 ## Owner activation
 
-1. `npx wrangler d1 create jervis-memory` → paste the id into `wrangler.jsonc`.
-2. `npx wrangler deploy` — the cron and `TEACH_LLM7_ENABLED=true` ship with it.
+1. Create the `jervis-memory` database → paste the id into `wrangler.jsonc`.
+   (On a phone/Termux use the Cloudflare dashboard: Storage & Databases → D1 →
+   Create. `npx wrangler d1 create` does NOT run on Android — wrangler's
+   workerd engine refuses to load there.)
+2. `npx wrangler deploy` (or push to GitHub and let Workers Builds deploy) — the
+   cron and `TEACH_LLM7_ENABLED=true` ship with it.
 3. Read what it learned: `GET /api/study` on the page's library panel.
 
 No signup, no API key, no card. Teachers that need an account are out of scope

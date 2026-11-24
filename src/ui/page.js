@@ -186,7 +186,7 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
   display:block; overflow-y:auto; max-height:42vh;
 }
 .setup > div{margin-bottom:6px}
-.setup #checkList, .setup #styleList, .setup #studyList, .setup #memList{margin:6px 0}
+.setup #checkList, .setup #styleList, .setup #studyList, .setup #memList, .setup #buildList{margin:6px 0}
 .setup .fact{flex-wrap:wrap}
 .setup .fact small{flex:1 1 100%; margin-top:3px; line-height:1.45; overflow-wrap:anywhere; word-break:break-word}
 .setup input{
@@ -194,6 +194,17 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
   border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:inherit;
 }
 .setup .row{display:flex; gap:8px; align-items:center}
+.setup select{
+  width:100%; margin:8px 0; background:var(--panel-2); color:var(--fg);
+  border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:inherit;
+}
+.codebox{flex:1 1 100%; margin-top:6px}
+.codebox pre{
+  margin:0; padding:10px; background:#0b0f14; border:1px solid var(--line);
+  border-radius:10px; overflow-x:auto; font-size:12px; line-height:1.5;
+  white-space:pre; color:#c9e4ff; max-height:40vh;
+}
+.codebox .row{margin-top:6px}
 .hint{font-size:12px; color:var(--dim); line-height:1.5}
 `;
 
@@ -267,6 +278,7 @@ export function htmlPage() {
   <h1>JERVIS <b>V5</b></h1>
   <button class="ghost" id="newchat">အသစ်</button>
   <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
+  <button class="ghost" id="buildBtn" title="ကုဒ် တည်ဆောက်">🧱</button>
   <button class="ghost" id="studyBtn" title="လေ့လာထားသည်">📚</button>
   <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
   <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
@@ -324,6 +336,23 @@ export function htmlPage() {
     <button id="memAdd">သိမ်းမည်</button>
     <button class="ghost" id="memAll">အားလုံး ဖျက်မည်</button>
     <button class="ghost" id="memClose">ပိတ်</button>
+  </div>
+</section>
+
+<section class="setup" id="builderPanel" hidden>
+  <div><b>JERVIS Builder — ကုဒ် တည်ဆောက်</b></div>
+  <div class="hint" id="buildNote">JERVIS ကိုယ်တိုင် ကုဒ် ရေးပြီး စစ်ဆေး သိမ်းပေးပါမည်။ ညတိုင်း ကုဒ်အသစ် ထပ်ရေးပြီး အဟောင်းကိုလည်း ဗားရှင်းအသစ်အဖြစ် ပြင်ပေးပါမည်။ အဟောင်းကို မဖျက်ပါ — ပြန်ယူလို့ ရပါသည်။</div>
+  <textarea id="buildPrompt" rows="2" placeholder="ဘာကုဒ် ရေးချင်လဲ · ဥပမာ စာရင်း တွက်ပေးတဲ့ Python function"></textarea>
+  <select id="buildLang">
+    <option value="python">Python</option>
+    <option value="javascript">JavaScript</option>
+    <option value="json">JSON</option>
+  </select>
+  <div id="buildList"></div>
+  <div class="row">
+    <button id="buildGo">ရေးခိုင်းမည်</button>
+    <button class="ghost" id="buildReload">ပြန်ဖတ်</button>
+    <button class="ghost" id="buildClose">ပိတ်</button>
   </div>
 </section>
 
@@ -589,7 +618,7 @@ export function htmlPage() {
         if (!b.database || !b.database.configured) {
           styleNote.textContent =
             "D1 database မရှိသေးလို့ ပြင်ဆင်ချက်တွေ သိမ်း၍ မရပါ။ " +
-            "npx wrangler d1 create jervis-memory ကို run ပြီး binding ဖွင့်ပါ။";
+            "Cloudflare Dashboard → Storage & Databases → D1 → Create (jervis-memory) ဖန်တီးပြီး binding ဖွင့်ပါ။";
           return;
         }
         styleList.textContent = "";
@@ -690,7 +719,7 @@ export function htmlPage() {
         if (!b.database || !b.database.configured) {
           styleNote.textContent =
             "D1 database မရှိသေးလို့ ပြင်ဆင်ချက်တွေ သိမ်း၍ မရပါ။ " +
-            "npx wrangler d1 create jervis-memory ကို run ပြီး binding ဖွင့်ပါ။";
+            "Cloudflare Dashboard → Storage & Databases → D1 → Create (jervis-memory) ဖန်တီးပြီး binding ဖွင့်ပါ။";
           return;
         }
         styleList.textContent = "";
@@ -725,7 +754,7 @@ export function htmlPage() {
         if (!b.database || !b.database.configured) {
           studyNote.textContent =
             "D1 database မရှိသေးလို့ လေ့လာမှု မှတ်စု သိမ်း၍ မရပါ။ " +
-            "npx wrangler d1 create jervis-memory ကို run ပြီး binding ဖွင့်ပါ။";
+            "Cloudflare Dashboard → Storage & Databases → D1 → Create (jervis-memory) ဖန်တီးပြီး binding ဖွင့်ပါ။";
           return;
         }
         if (!notes.length) {
@@ -902,9 +931,9 @@ export function htmlPage() {
   var memVal = document.getElementById("memVal");
   var memPhrase = null;
 
-  function askPhrase() {
+  function askPhrase(what) {
     if (memPhrase) return memPhrase;
-    var v = window.prompt("မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ");
+    var v = window.prompt(what || "မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ");
     if (v) memPhrase = v;
     return memPhrase;
   }
@@ -1057,6 +1086,163 @@ export function htmlPage() {
         loadFacts();
       })
       .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+  }
+
+  /* ------------------------------ builder (code) ---------------------------
+   * The code JERVIS writes by itself: built, checked and stored as versions.
+   *
+   * Every artifact row shows the real stored code with two one-tap actions --
+   * Copy and Download -- plus Improve (writes version N+1, keeps the old one)
+   * and Delete. Nothing here RUNS the code and nothing pretends to: the panel
+   * says "စစ်ပြီး" only because the Worker's mechanical checks passed.
+   */
+  var builderPanel = document.getElementById("builderPanel");
+  var buildList = document.getElementById("buildList");
+  var buildNote = document.getElementById("buildNote");
+  var buildPrompt = document.getElementById("buildPrompt");
+  var buildLang = document.getElementById("buildLang");
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { buildNote.textContent = "ကူးပြီးပါပြီ — နေရာမှာ ထည့်လို့ ရပါပြီ။"; },
+        function () { buildNote.textContent = "ကူး၍ မရပါ — စာသားကို ကိုင်ပြီး Select All နှိပ် ကူးပါ။"; }
+      );
+      return;
+    }
+    buildNote.textContent = "ကူး၍ မရပါ — စာသားကို ကိုင်ပြီး Select All နှိပ် ကူးပါ။";
+  }
+
+  function downloadArtifact(a) {
+    try {
+      var blob = new Blob([a.code || ""], { type: "text/plain;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = (a.path || "jervis-code").split("/").pop();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      buildNote.textContent = "ဒေါင်းပါမည် · " + link.download;
+    } catch (e) {
+      buildNote.textContent = "ဒေါင်း၍ မရပါ — Copy ကို သုံးပါ။";
+    }
+  }
+
+  function builderWrite(path, body, done) {
+    var t = token();
+    var p = askPhrase("ကုဒ် တည်ဆောက်ရန် သော့စကား ရိုက်ပါ");
+    if (!t || !p) return;
+    buildNote.textContent = "လုပ်ဆောင်နေသည်… (စက္ကန့်အနည်းငယ် ကြာနိုင်သည်)";
+    fetch(path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + t,
+        "x-jervis-owner-phrase": p
+      },
+      body: JSON.stringify(body)
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          memPhrase = null;
+          buildNote.textContent = (o.b && (o.b.error || o.b.message)) || "မလုပ်နိုင်သေးပါ။";
+          return;
+        }
+        buildNote.textContent = (o.b && o.b.status) || "ပြီးပါပြီ။";
+        if (done) done(o.b);
+        loadBuilder();
+      })
+      .catch(function () { buildNote.textContent = "ဆက်သွယ်၍ မရပါ။"; });
+  }
+
+  function loadBuilder() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/builder", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        buildList.textContent = "";
+        if (!b.database || !b.database.configured) {
+          buildNote.textContent = "memory (D1) မချိတ်ရသေး၍ ကုဒ် မသိမ်းနိုင်သေးပါ။";
+          return;
+        }
+        var items = b.artifacts || [];
+        buildNote.textContent = items.length
+          ? items.length + " ခု ရှိသည် · အသစ်ဆုံး အပေါ်တွင် · မျိုးဆက်အလိုက် သိမ်းထားသည်"
+          : "ကုဒ် မရှိသေးပါ — အောက်တွင် ရေးခိုင်းနိုင်သည်၊ သို့မဟုတ် ညတိုင်း ကိုယ့်ဘာသာ ရေးပါမည်။";
+        items.forEach(function (a) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var head = document.createElement("b");
+          head.textContent = a.path + " v" + a.version;
+          var meta = document.createElement("small");
+          var checks = a.checks || {};
+          meta.textContent = (a.language || "") + " · " + (a.created_at || "").slice(0, 10) +
+            " · စစ်ဆေးမှု: " + (checks.syntax_probe === "pass" ? "syntax အောင်" :
+              checks.syntax_probe === "skipped" ? "syntax မစစ်နိုင် (Python)" : "အထွေထွေ စစ်ဆေးမှုဖြင့်သာ") +
+            (a.replaces ? " · v" + (a.replaces) + " ကို ပြင်ထားသည်" : "");
+          row.appendChild(head);
+          row.appendChild(meta);
+
+          var box = document.createElement("div");
+          box.className = "codebox";
+          var pre = document.createElement("pre");
+          pre.textContent = a.code || "";
+          box.appendChild(pre);
+          var acts = document.createElement("div");
+          acts.className = "row";
+          var copy = document.createElement("button");
+          copy.className = "ghost";
+          copy.textContent = "ကူးမည်";
+          copy.addEventListener("click", function () { copyText(a.code || ""); });
+          var dl = document.createElement("button");
+          dl.className = "ghost";
+          dl.textContent = "ဒေါင်းမည်";
+          dl.addEventListener("click", function () { downloadArtifact(a); });
+          var imp = document.createElement("button");
+          imp.className = "ghost";
+          imp.textContent = "ပြင်စေမည်";
+          imp.addEventListener("click", function () {
+            builderWrite("/api/builder/improve", { id: a.id });
+          });
+          var del = document.createElement("button");
+          del.className = "ghost";
+          del.textContent = "ဖျက်မည်";
+          del.addEventListener("click", function () {
+            if (!window.confirm(a.path + " v" + a.version + " ကို ဖျက်မှာ သေချာလား?")) return;
+            // DELETE needs its own call shape; do it directly.
+            var t2 = token();
+            var p2 = askPhrase("ကုဒ် ဖျက်ရန် သော့စကား ရိုက်ပါ");
+            if (!t2 || !p2) return;
+            fetch("/api/builder", {
+              method: "DELETE",
+              headers: {
+                "content-type": "application/json",
+                authorization: "Bearer " + t2,
+                "x-jervis-owner-phrase": p2
+              },
+              body: JSON.stringify({ id: a.id })
+            })
+              .then(function (r) { return r.json().then(function (bb) { return { s: r.status, b: bb }; }); })
+              .then(function (o) {
+                if (o.s !== 200) { memPhrase = null; buildNote.textContent = "ဖျက်၍ မရပါ။"; return; }
+                loadBuilder();
+              })
+              .catch(function () { buildNote.textContent = "ဖျက်၍ မရပါ။"; });
+          });
+          acts.appendChild(copy);
+          acts.appendChild(dl);
+          acts.appendChild(imp);
+          acts.appendChild(del);
+          box.appendChild(acts);
+          row.appendChild(box);
+          buildList.appendChild(row);
+        });
+      })
+      .catch(function () { buildNote.textContent = "ဖတ်၍ မရပါ။"; });
   }
 
   var aiKeyNoticed = false;
@@ -1562,6 +1748,24 @@ export function htmlPage() {
   document.getElementById("memBtn").addEventListener("click", function () {
     memPanel.hidden = !memPanel.hidden;
     if (!memPanel.hidden) loadFacts();
+  });
+  document.getElementById("buildBtn").addEventListener("click", function () {
+    builderPanel.hidden = !builderPanel.hidden;
+    if (!builderPanel.hidden) loadBuilder();
+  });
+  document.getElementById("buildReload").addEventListener("click", loadBuilder);
+  document.getElementById("buildClose").addEventListener("click", function () {
+    builderPanel.hidden = true;
+  });
+  document.getElementById("buildGo").addEventListener("click", function () {
+    var promptText = buildPrompt.value.trim();
+    if (!promptText) {
+      buildNote.textContent = "ဘာကုဒ် ရေးချင်လဲ အရင် ရေးပါ။";
+      return;
+    }
+    builderWrite("/api/builder", { prompt: promptText, language: buildLang.value }, function () {
+      buildPrompt.value = "";
+    });
   });
   document.getElementById("memClose").addEventListener("click", function () {
     memPanel.hidden = true;

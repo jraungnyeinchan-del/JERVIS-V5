@@ -2,26 +2,28 @@
 
 Independent AI agent backend on Cloudflare Workers.
 
-**Current stage:** Stage 8.5 — the teach loop (daily fixed questions to the
-no-signup teacher AIs) — plus Stage 8.4, the brain (persistent memory with no
-database setup), and Stage 8 — bilingual output, owner-taught style, scheduled
-study. Memory (D1), web research, durable rate limiting and a daily budget cap
-are built behind the passphrase. Planning loops, voice and an autonomous agent
-are **not built**, and two of them are deliberately refused — see
-`docs/STAGE-8-LANGUAGE-STYLE-STUDY.md` and `docs/TEACH-LOOP.md`.
+**Current stage:** Stage 9 — THE BUILDER (JERVIS writes code by itself,
+mechanically checks it, stores it as versions, and improves its own work
+nightly) plus the memory-claim honesty guard ("မှတ်ထားပေးပါပြီ" may only be
+said when something was really saved — see `docs/BUILDER.md`). Below it: Stage
+8.5 teach loop, Stage 8.4 the brain, Stage 8 bilingual output + style + study.
+Memory (D1), web research, durable rate limiting and a daily budget cap are
+built behind the passphrase. The builder deliberately does NOT run code,
+deploy, or change JERVIS's own source.
 
 ## Status — verified, not assumed
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 444/444 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 309.03 KiB bundle (78.23 KiB gzip) |
+| Unit tests (`npm test`) | ✅ 474/474 pass (30 of them: builder + honesty guard) |
+| Build (`wrangler deploy --dry-run`) | ✅ 355.21 KiB bundle (88.07 KiB gzip) |
 | Live runtime (`wrangler dev` + curl) | ✅ auth 401/200, D1 round-trip with Burmese, DO limiter 429 after 30, cron triggered, page script parses |
+| Live chat on the deployed Worker | ✅ owner-confirmed working (2026-11-25); the exact hostname is deliberately not guessed here |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
 | Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
 | Final audit of PR #2 | ⚠️ REQUEST CHANGES — 4 findings, remediated (`docs/PR-2-INDEPENDENT-FINAL-AUDIT.md`, `docs/PR-2-AUDIT-REMEDIATION.md`) |
-| **Real provider call with a live key** | ❌ **never succeeded — all tests use mocks** |
-| Deployed to Cloudflare | ❌ not yet |
+| **Real provider call with a keyed API** | ❌ **never succeeded — keyed providers are mock-tested only** (Workers AI is live-confirmed) |
+| Deployed to Cloudflare | ✅ yes (Workers Builds); URL not recorded in this repo on purpose — see PROBE-URL.txt |
 
 ## Endpoints
 
@@ -45,6 +47,10 @@ are **not built**, and two of them are deliberately refused — see
 | `POST` | `/api/brain/reset` | Forget lessons, keep facts |
 | `GET` | `/api/selfcheck` | Mechanical checks over the real prompt, rules, notes and config |
 | `POST` | `/api/selfcheck` | Apply the removals that are provably safe; nothing is added |
+| `GET` | `/api/builder` | The code JERVIS built by itself — versions, checks, status |
+| `POST` | `/api/builder` | Build code from the owner's own words (phrase required) |
+| `POST` | `/api/builder/improve` | Improve one stored version into the next (phrase required) |
+| `DELETE` | `/api/builder` | Forget one version, one path, or everything (phrase required) |
 
 ### Quick example
 
@@ -211,6 +217,6 @@ for the stage-6 report.
 | 7 | D1 memory, research, durable shield + daily budget | ✅ implemented, 354 tests |
 | 8 | Bilingual output, self-taught style, scheduled study | ✅ implemented, 386 tests — awaiting one live provider call |
 | 8.5 | Teach loop — daily lessons from the no-signup teacher AIs (Workers AI, opt-in LLM7) | ✅ implemented, 12 tests |
-| 9 | Autonomous agent engine | ⏳ (crawler-and-absorb refused; see stage 8 doc) |
+| 9 | The Builder — self-coding, mechanical checks, versioned storage, nightly self-improvement, memory-claim honesty guard | ✅ implemented, 30 tests (`docs/BUILDER.md`) — code is never run, never deployed, source never self-edited (deliberate) |
 | 10 | Vision and voice | ⏳ |
 | 11–17 | Hardening, frontend, projects, perf, E2E, deploy, Android | ⏳ |
