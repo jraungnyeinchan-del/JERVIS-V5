@@ -25,20 +25,17 @@
   // ---------------------------------------------------------------------
   // MEMORY — D1 (free: 5M row reads/day, 100K writes/day, 5 GB).
   //
-  // Created once by the owner with:
-  //   npx wrangler d1 create jervis-memory
-  // then paste the database_id returned into the two blocks below.
+  // HOW IT WAS ACTUALLY CREATED (2026-11-25): from the Cloudflare dashboard —
+  // Storage & Databases → D1 → Create → "jervis-memory". `npx wrangler d1
+  // create` in Termux was tried first and CANNOT work: wrangler's workerd
+  // engine refuses to load on Android ("Unsupported platform: android arm64
+  // LE"). The phone is where the owner lives, so the dashboard tap path is the
+  // one that works. The active binding is declared once, under the D1 —
+  // LIFELONG MEMORY banner below; this note is history, not a second block.
   //
-  // Until that is done this binding is inert and memory simply does not persist;
-  // the chat still works. Nothing here is required for a working deployment.
+  // Without that binding memory simply does not persist and the chat still
+  // works. Nothing here is required for a working deployment.
   // ---------------------------------------------------------------------
-  // "d1_databases": [
-  //   {
-  //     "binding": "DB",
-  //     "database_name": "jervis-memory",
-  //     "database_id": "PASTE_ID_FROM_wrangler_d1_create"
-  //   }
-  // ],
   // ---------------------------------------------------------------------
   // SHIELD — Durable Objects (free tier: 1M requests/day, 1 GB storage).
   //
@@ -58,31 +55,31 @@
   // Facts, conversation history, style rules and study notes all live in D1 and
   // every call site reads env.DB. The binding name must be exactly DB.
   //
-  // WHY THIS IS STILL COMMENTED OUT, AND WHAT THAT COSTS
+  // WHY IT SHIPPED COMMENTED, AND WHAT THAT COST
   // A database_id that does not exist makes `wrangler deploy` fail, and the owner
   // deploys from a phone where a deploy error is a wall of text with no obvious
-  // action. So it ships disabled. The cost is real and is stated instead of
+  // action. So it shipped disabled. The cost was real and was stated instead of
   // hidden: with the binding absent, memory, facts, style and study all silently
-  // do nothing. /api/health reports database.configured:false and the page shows
-  // a loud warning in the memory panel, because a silent loss of every feature
-  // the owner asked for is worse than a deploy that refuses.
+  // did nothing. /api/health reported database.configured:false and the page
+  // showed a loud warning in the memory panel, because a silent loss of every
+  // feature the owner asked for is worse than a deploy that refuses.
   //
-  // ENABLING IT IS TWO COMMANDS. Run them in Termux, then uncomment the block:
+  // HOW IT WAS ENABLED (2026-11-25): the database was created from the
+  // Cloudflare dashboard (Storage & Databases → D1 → Create) and its id pasted
+  // below. The `npx wrangler d1 create` path this file documented earlier does
+  // not run on Android at all — wrangler's workerd engine refuses to load
+  // ("Unsupported platform: android arm64 LE") — so the dashboard is the way.
+  // Verified locally: with the binding present, style rules round-trip through
+  // D1 including Myanmar text, and /api/study, /api/facts and /api/health all
+  // report configured:true.
   //
-  //     npx wrangler d1 create jervis-memory
-  //     npx wrangler deploy --env=
-  //
-  // The first prints a database_id. Paste it below. Verified locally: with the
-  // binding present, style rules round-trip through D1 including Myanmar text,
-  // and /api/study, /api/facts and /api/health all report configured:true.
-  //
-  //   "d1_databases": [
-  //     {
-  //       "binding": "DB",
-  //       "database_name": "jervis-memory",
-  //       "database_id": "PASTE_ID_FROM_wrangler_d1_create"
-  //     }
-  //   ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jervis-memory",
+      "database_id": "d4f734a9-5c7b-4329-a8f8-eabb098ad529"
+    }
+  ],
   // ---------------------------------------------------------------------
   "durable_objects": {
     "bindings": [
@@ -194,10 +191,12 @@
         "binding": "AI"
       },
       // A DIFFERENT database from production, on purpose: a staging test run must
-      // not be able to delete the owner's real memory. Commented out for the same
-      // reason as production -- a placeholder id fails the deploy.
+      // not be able to delete the owner's real memory. Still commented out even
+      // though production is now enabled: this block needs its OWN database
+      // ("jervis-memory-staging"), which nobody has created yet, and a
+      // placeholder id fails the deploy.
       //
-      //     npx wrangler d1 create jervis-memory-staging
+      //     (create "jervis-memory-staging" from the dashboard, same tap path)
       //
       //   "d1_databases": [
       //     {
