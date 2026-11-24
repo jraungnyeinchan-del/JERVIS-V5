@@ -41,18 +41,88 @@ import { saveArtifact, listArtifacts, getArtifact, deleteArtifact } from "../sto
 
 /**
  * The rules every code-generation call is wrapped in. Frozen.
- * The model is told exactly one output contract: code, nothing else.
+ * The model is told exactly one output contract: COMPLETE code, nothing else.
+ *
+ * "COMPLETE" IS A CHECKLIST, NOT AN ADJECTIVE (the owner's 2026-11-25 request:
+ * "function စုံစုံ — with everything needed"). Each line below is something the
+ * mechanical checks or the owner can look at and say yes/no to.
  */
 export const CODEGEN_RULES = [
   "You are writing a code artifact that will be stored and shown to its owner.",
   "Output contract (strict):",
   "- Return ONLY the code. No markdown fences, no prose before or after, no explanations.",
-  "- The code must be complete and runnable as-is, with no placeholders and no '...'.",
-  "- Keep it small: under 80 lines. Prefer the boring, dependency-free solution.",
-  "- Include short comments that name the failure mode each guard protects against.",
-  "- If you are unsure of an API, use the standard library instead of inventing one.",
+  "- Every function must be COMPLETE, with everything it needs to be used today:",
+  "  * a one-line docstring saying what it does, its parameters, and what it returns;",
+  "  * input validation at the top (type/empty checks with a clear error message);",
+  "  * explicit handling of the edge cases: empty input, zero/None/NaN where they can occur;",
+  "  * no placeholders, no '...', no TODO — if a helper is needed, write it in the same file.",
+  "- End with a usage example block: 3-5 real calls with real values and expected results as comments.",
+  "- Keep it small: under 100 lines. Prefer the boring, dependency-free solution.",
+  "- Name the failure mode each guard protects against in a short comment.",
   "- Never invent credentials, URLs or tokens. Constants are placeholders at most.",
 ].join("\n");
+
+/**
+ * The Code Room presets — one tap in the panel fills the prompt with a known,
+ * well-specified task. Frozen for the same reason as the task ring: a preset is
+ * a promise about what will be built, not a suggestion the model may rewrite.
+ */
+export const BUILDER_PRESETS = Object.freeze([
+  {
+    id: "calc",
+    label: "calculator",
+    language: "python",
+    prompt:
+      "A calculator helper module: safe_eval (digits and + - * / only), percent, " +
+      "round_money, and a format_thousands function. Complete functions with " +
+      "validation and usage examples.",
+  },
+  {
+    id: "text",
+    label: "text tool",
+    language: "python",
+    prompt:
+      "A text utility module: slugify, word_count, truncate_on_word, and " +
+      "highlight_diff between two short strings. Complete functions with " +
+      "validation and usage examples.",
+  },
+  {
+    id: "data",
+    label: "data helper",
+    language: "python",
+    prompt:
+      "A small data helper module: parse_csv_row (quoted commas safe), to_csv_row, " +
+      "filter_rows by predicate, and a column_sum with zero-division handling. " +
+      "Complete functions with validation and usage examples.",
+  },
+  {
+    id: "game",
+    label: "game logic",
+    language: "javascript",
+    prompt:
+      "A tiny game logic module (ES module, no dependencies): a Score class with " +
+      "add/reset/highScore, and pure functions for a dice roll, a chance check, and " +
+      "a level threshold. Complete functions with validation and usage examples.",
+  },
+  {
+    id: "web",
+    label: "web widget",
+    language: "javascript",
+    prompt:
+      "A tiny UI helper module (ES module, no dependencies): el() to build an " +
+      "element safely with textContent only, on() for events with cleanup, and " +
+      "debounce(). Complete functions with validation and usage examples.",
+  },
+  {
+    id: "api",
+    label: "API client",
+    language: "javascript",
+    prompt:
+      "A tiny fetch wrapper module (ES module): requestJson with timeout and retry " +
+      "(max 2), typed errors, and a query-string builder. Complete functions with " +
+      "validation and usage examples. Never invent API keys or live URLs.",
+  },
+]);
 
 /**
  * The nightly task list. Frozen: nothing at runtime may add, edit or reorder it.
@@ -157,16 +227,28 @@ export function extractCode(text) {
 }
 
 /**
- * The delimiter balance scanner.
+ * The delimiter balance scanner — LANGUAGE-AWARE.
  *
  * Counts () [] {} outside strings and comments. A model that truncates mid-file
  * almost always leaves one open — the cheapest honest truncation detector there
- * is. Quote handling is deliberately simple (single, double, backtick, triple
- * quotes, "#" and "//" line comments, slash-star block comments); it reports
- * "unbalanced" rather than pretending to be a parser.
+ * is. It reports "unbalanced" rather than pretending to be a parser.
+ *
+ * WHY COMMENT RULES DEPEND ON THE LANGUAGE (a bug found by audit, 2026-11-25)
+ * The first version treated "#" and "//" as comment starters in EVERY language.
+ * That falsely rejected real code twice over:
+ *   - Python floor division: `a = (b // c) + d` — the "//" swallowed the rest
+ *     of the line, the "(" looked unclosed, and valid code failed the check.
+ *   - JS private fields: `class A { #n = 0; }` — the "#" swallowed the "}", and
+ *     valid modern JavaScript failed the same way.
+ * So: "#" opens a comment in Python only; "//" and slash-star in JavaScript
+ * only; JSON has no comments at all. Triple-quoted strings are Python-only (in
+ * JS, '' is a complete empty string, not the start of a triple), and backtick
+ * template strings are JS-only (Python 3 has no backtick strings).
  */
-export function checkBalanced(code) {
+export function checkBalanced(code, { language = "python" } = {}) {
   const src = String(code || "");
+  const lang = String(language || "python").toLowerCase();
+  const mode = lang === "javascript" || lang === "js" ? "js" : lang === "json" ? "json" : "python";
   const stack = [];
   const pairs = { ")": "(", "]": "[", "}": "{" };
   let state = "code";
@@ -212,29 +294,30 @@ export function checkBalanced(code) {
       continue;
     }
 
-    // code state
-    if (ch === "'" && src[i + 1] === "'" && src[i + 2] === "'") {
+    // code state — comments first, per language
+    if (mode === "python" && ch === "#") {
+      state = "line";
+      continue;
+    }
+    if (mode === "js" && ch === "/" && next === "/") {
+      state = "line";
+      i += 1;
+      continue;
+    }
+    if (mode === "js" && ch === "/" && next === "*") {
+      state = "block";
+      i += 1;
+      continue;
+    }
+    // strings, per language
+    if (mode === "python" && ch === "'" && src[i + 1] === "'" && src[i + 2] === "'") {
       state = "tquote";
       i += 2;
       continue;
     }
-    if (ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {
+    if (mode === "python" && ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {
       state = "tdquote";
       i += 2;
-      continue;
-    }
-    if (ch === "#") {
-      state = "line";
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      state = "line";
-      i += 1;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      state = "block";
-      i += 1;
       continue;
     }
     if (ch === "'" ) {
@@ -245,7 +328,7 @@ export function checkBalanced(code) {
       state = "dquote";
       continue;
     }
-    if (ch === "`") {
+    if (mode === "js" && ch === "`") {
       state = "backtick";
       continue;
     }
@@ -322,7 +405,7 @@ export function validateArtifact(code, { language = "python" } = {}) {
     problems.push("not_code");
   }
 
-  const balance = checkBalanced(text);
+  const balance = checkBalanced(text, { language: lang });
   checks.balanced = balance.balanced ? "pass" : "fail";
   if (!balance.balanced) problems.push(balance.problem);
 
