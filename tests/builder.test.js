@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import {
   BUILDER_TASKS,
+  BUILDER_PRESETS,
   CODEGEN_RULES,
   IMPROVE_RULES,
   MAX_BUILDER_CALLS_PER_RUN,
@@ -184,15 +185,35 @@ test("BUILD-2: extractCode takes fenced code, survives an unterminated fence, an
 });
 
 test("BUILD-3: checkBalanced sees through strings and comments, and catches truncation", () => {
-  assert.equal(checkBalanced('s = "((("  # {{{\n').balanced, true);
-  assert.equal(checkBalanced("def f():\n    return '(' ").balanced, true);
-  assert.equal(checkBalanced("/* ( */ x").balanced, true);
-  assert.equal(checkBalanced('x = """{ not code }"""\n').balanced, true);
+  assert.equal(checkBalanced('s = "((("  # {{{\n', { language: "python" }).balanced, true);
+  assert.equal(checkBalanced("def f():\n    return '(' ", { language: "python" }).balanced, true);
+  assert.equal(checkBalanced("/* ( */ x", { language: "javascript" }).balanced, true);
+  assert.equal(checkBalanced('x = """{ not code }"""\n', { language: "python" }).balanced, true);
 
   assert.equal(checkBalanced("def f(:\n").balanced, false);
   assert.equal(checkBalanced("function f() {").balanced, false);
   assert.equal(checkBalanced("x = 'unterminated").balanced, false);
   assert.equal(checkBalanced("x = '''never closed").balanced, false);
+});
+
+test("BUILD-3b: comment rules are per-language (audit regressions: floor-div, private fields)", () => {
+  // Python floor division is NOT a comment: "// (c + d)" must not swallow parens.
+  assert.equal(checkBalanced("a = (b // c) + (d)\n", { language: "python" }).balanced, true);
+  // JS private fields are NOT comments: "#n = 0;" must not swallow the "}".
+  assert.equal(
+    checkBalanced("class A { #n = 0; inc() { this.#n += 1; } }", { language: "javascript" }).balanced,
+    true
+  );
+  // ...and the languages keep their own comments working:
+  assert.equal(checkBalanced("x = 1  # (comment with paren\n", { language: "python" }).balanced, true);
+  assert.equal(checkBalanced("const y = 1; // (comment\n", { language: "javascript" }).balanced, true);
+  // Triple quotes are Python-only; in JS, '' is a complete empty string.
+  assert.equal(checkBalanced("const s = '' + 'x';", { language: "javascript" }).balanced, true);
+  // JSON has no comments: a "#" is just a character.
+  assert.equal(checkBalanced('{"tag": "#hashtag)"}', { language: "json" }).balanced, true);
+  // And truncation is still caught in every mode.
+  assert.equal(checkBalanced("class A { #n = 0;", { language: "javascript" }).balanced, false);
+  assert.equal(checkBalanced("a = (b // c", { language: "python" }).balanced, false);
 });
 
 test("BUILD-4: validateArtifact refuses what did not pass — every problem is named", () => {
@@ -234,11 +255,19 @@ test("BUILD-4: validateArtifact refuses what did not pass — every problem is n
   assert.equal(badJson.ok, false);
 });
 
-test("BUILD-5: the rules themselves demand code-only output, and both prompts are frozen", () => {
+test("BUILD-5: the rules themselves demand COMPLETE functions, and both prompts are frozen", () => {
   assert.match(CODEGEN_RULES, /Return ONLY the code/);
+  assert.match(CODEGEN_RULES, /COMPLETE/);
+  assert.match(CODEGEN_RULES, /docstring/);
+  assert.match(CODEGEN_RULES, /input validation/);
+  assert.match(CODEGEN_RULES, /usage example/);
   assert.match(IMPROVE_RULES, /full improved code/);
   assert.match(IMPROVE_RULES, /Do not add dependencies/);
   assert.equal(MAX_BUILDER_CALLS_PER_RUN, 2, "one build plus one improvement");
+  assert.ok(Object.isFrozen(BUILDER_PRESETS), "presets are frozen");
+  for (const p of BUILDER_PRESETS) {
+    assert.ok(p.id && p.label && p.language && p.prompt);
+  }
 });
 
 /* ----------------------------- build & improve --------------------------- */
@@ -499,6 +528,42 @@ test("BUILD-21: the artifact store versions per path and deletes exactly what it
   assert.equal((await deleteArtifact(db, { path: "built/x.py" })), 1);
   assert.equal(db.rows.length, 1);
   assert.equal((await deleteArtifact(db, {})), 1, "explicit empty object clears the rest");
+});
+
+test("BUILD-22b: a non-integer id is refused, never coerced into a wrong version", async () => {
+  const db = fakeDb();
+  await saveArtifact(db, { path: "built/x.py", language: "python", task: "t", code: GOOD_PY });
+  const env = { ...ROUTE_ENV, DB: db };
+
+  // `Number(true)` is 1 and `Number("")` is 0 — coercing those would delete or
+  // improve the wrong version. The route must see them as "no id".
+  for (const bad of [true, "", "abc", 1.5, null]) {
+    const del = await callWorker("/api/builder", {
+      method: "DELETE",
+      body: { id: bad },
+      env,
+      headers: { ...AUTH, ...PHRASE },
+    });
+    assert.equal(del.res.status, 400, `id ${JSON.stringify(bad)} must be refused`);
+    assert.equal(db.rows.length, 1, "and nothing may be deleted");
+  }
+
+  const improve = await callWorker("/api/builder/improve", {
+    method: "POST",
+    body: { id: true },
+    env,
+    headers: { ...AUTH, ...PHRASE },
+  });
+  assert.equal(improve.res.status, 404);
+});
+
+test("BUILD-23: GET /api/builder ships the frozen presets for the Code Room", async () => {
+  const db = fakeDb();
+  const env = { ...ROUTE_ENV, DB: db };
+  const get = await callWorker("/api/builder", { env, headers: AUTH });
+  assert.equal(get.res.status, 200);
+  assert.ok(Array.isArray(get.body.presets) && get.body.presets.length >= 4);
+  assert.ok(get.body.presets.every((p) => p.id && p.label && p.prompt && p.language));
 });
 
 test("BUILD-22: the scheduled export runs study, teach AND build quietly, unattended", async () => {

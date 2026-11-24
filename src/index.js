@@ -35,6 +35,8 @@ import {
   improveBuilderHandler,
   deleteBuilderHandler,
 } from "./routes/builder.js";
+import { showroomHandler, embedHandler } from "./routes/showroom.js";
+import { agentHandler } from "./routes/agent.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -78,6 +80,13 @@ function buildRouter() {
   router.get("/api", rootHandler);
   router.get("/api/health", healthHandler);
 
+  // Display surfaces. /showroom is the read-only Brain inventory ("ဦးနှောက်
+  // ပြခန်း"); /embed is the frameable chat window for other pages the owner
+  // controls — the "chat anywhere" surface. See src/routes/showroom.js for why
+  // one is frameable and the other is not.
+  router.get("/showroom", showroomHandler);
+  router.get("/embed", embedHandler);
+
   // Stage 6 — AI provider integration layer
   router.post("/api/ai/generate", generateHandler);
   router.post("/api/ai/stream", streamHandler);
@@ -90,6 +99,11 @@ function buildRouter() {
 
   // Stage 6.5 — the streaming endpoint the phone UI calls.
   router.post("/api/chat", chatHandler);
+
+  // AGENT MODE — the bounded tool loop (search/knowledge/remember/note, max 3
+  // steps). Non-streaming on purpose: an agent turn is a sequence the owner
+  // should read as a record, not watch as tokens. See src/tools/agent.js.
+  router.post("/api/agent", agentHandler);
 
   // Stage 6.6 — the owner passphrase. Verified in the Worker, never by the
   // model; see src/config/owner.js for why that distinction is load-bearing.

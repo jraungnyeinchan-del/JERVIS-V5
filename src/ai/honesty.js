@@ -89,10 +89,16 @@ const REASON_TEXT = {
   no_fact: "တကယ် မမှတ်ထားနိုင်ခဲ့၍",
 };
 
-/** Splits prose into clause-sized pieces so one negated sentence cannot mask another. */
+/**
+ * Splits prose into clause-sized pieces so one negated sentence cannot mask
+ * another. Burmese splits on ။ ၊ and the bare marks; English ALSO splits on a
+ * period followed by a space — without that, "I did not save it. I have saved
+ * the next one." was ONE clause and the negation hid the real claim (found by
+ * audit, 2026-11-25). A period with no space (v1.2, 3.5, U+1031.) never splits.
+ */
 function clauses(text) {
   return String(text || "")
-    .split(/[\n။၊!?]+/)
+    .split(/[\n။၊!?]+|(?<=\.)\s+/)
     .map((c) => c.trim())
     .filter(Boolean);
 }

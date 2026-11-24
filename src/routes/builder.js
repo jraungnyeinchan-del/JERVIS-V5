@@ -8,6 +8,7 @@ import {
   runInteractiveBuild,
   generateArtifact,
   IMPROVE_RULES,
+  BUILDER_PRESETS,
   builderStatusLine,
 } from "../tools/builder.js";
 
@@ -70,6 +71,7 @@ export async function getBuilderHandler(request, ctx = {}) {
       created_at: a.created_at,
       code: a.code,
     })),
+    presets: BUILDER_PRESETS,
     database: { configured: true },
     note: "Code is stored as versions: improving writes version N+1 and never overwrites.",
   });
@@ -170,7 +172,12 @@ export async function improveBuilderHandler(request, ctx = {}) {
     return fail("Invalid request", { status: 400, code: "bad_request" });
   }
 
-  const id = Number(body?.id);
+  const rawId = body?.id;
+  const id =
+    (typeof rawId === "number" && Number.isInteger(rawId)) ||
+    (typeof rawId === "string" && /^\d+$/.test(rawId))
+      ? Number(rawId)
+      : NaN;
   const source = Number.isFinite(id) ? await getArtifact(database, { id }) : null;
   if (!source) {
     return fail("No such code version.", { status: 404, code: "not_found" });
@@ -285,7 +292,14 @@ export async function deleteBuilderHandler(request, ctx = {}) {
     const cleared = await deleteArtifact(database, {});
     return ok({ removed: cleared });
   }
-  const id = body?.id != null && Number.isFinite(Number(body.id)) ? Number(body.id) : null;
+  // Strict: only a real integer id counts. `Number(true)` is 1 and `Number("")`
+  // is 0 — coercing arbitrary JSON into an id would delete the wrong version.
+  const rawId = body?.id;
+  const id =
+    (typeof rawId === "number" && Number.isInteger(rawId)) ||
+    (typeof rawId === "string" && /^\d+$/.test(rawId))
+      ? Number(rawId)
+      : null;
   const path = body?.path ? String(body.path) : null;
   if (id == null && !path) {
     return fail("Name what to delete: id, path, or all.", { status: 400, code: "bad_request" });

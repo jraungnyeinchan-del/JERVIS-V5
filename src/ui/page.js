@@ -144,6 +144,7 @@ main{ padding-block-start:18px; }
   font-size:19px; line-height:1; display:grid; place-items:center;
 }
 .attach.on{color:var(--accent); border-color:var(--accent)}
+.composer button.ghost.on{color:var(--accent); border-color:var(--accent)}
 button.stop{
   background:var(--err); color:#fff; border:0; border-radius:10px;
   padding:0 12px; font:inherit; font-weight:600;
@@ -194,6 +195,12 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
   border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:inherit;
 }
 .setup .row{display:flex; gap:8px; align-items:center}
+.chips{display:flex; flex-wrap:wrap; gap:6px; margin:6px 0}
+.chips button{
+  background:var(--panel-2); color:var(--fg); border:1px solid var(--line);
+  border-radius:999px; padding:6px 12px; font-size:12.5px; min-width:0; font-weight:600;
+}
+.chips button.on{border-color:var(--accent); color:var(--accent)}
 .setup select{
   width:100%; margin:8px 0; background:var(--panel-2); color:var(--fg);
   border:1px solid var(--line); border-radius:11px; padding:11px 12px; font:inherit;
@@ -282,6 +289,7 @@ export function htmlPage() {
   <button class="ghost" id="studyBtn" title="လေ့လာထားသည်">📚</button>
   <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
   <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
+  <button class="ghost" id="showBtn" title="ဦးနှောက် ပြခန်း">🏛</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
@@ -340,14 +348,17 @@ export function htmlPage() {
 </section>
 
 <section class="setup" id="builderPanel" hidden>
-  <div><b>JERVIS Builder — ကုဒ် တည်ဆောက်</b></div>
+  <div><b>JERVIS Code Room — ကုဒ်ရေးခန်း</b></div>
   <div class="hint" id="buildNote">JERVIS ကိုယ်တိုင် ကုဒ် ရေးပြီး စစ်ဆေး သိမ်းပေးပါမည်။ ညတိုင်း ကုဒ်အသစ် ထပ်ရေးပြီး အဟောင်းကိုလည်း ဗားရှင်းအသစ်အဖြစ် ပြင်ပေးပါမည်။ အဟောင်းကို မဖျက်ပါ — ပြန်ယူလို့ ရပါသည်။</div>
-  <textarea id="buildPrompt" rows="2" placeholder="ဘာကုဒ် ရေးချင်လဲ · ဥပမာ စာရင်း တွက်ပေးတဲ့ Python function"></textarea>
+  <div class="hint">အဆင့် ၁ — function အမျိုးအစား ရွေးပါ (သို့) ကိုယ်တိုင် ရေးပါ</div>
+  <div class="chips" id="buildPresets"></div>
+  <textarea id="buildPrompt" rows="3" placeholder="ဘာ function လိုချင်လဲ · ဥပမာ စာရင်း တွက်ပေးတဲ့ function"></textarea>
   <select id="buildLang">
     <option value="python">Python</option>
     <option value="javascript">JavaScript</option>
     <option value="json">JSON</option>
   </select>
+  <div class="hint">အဆင့် ၂ — ရေးခိုင်းမည် နှိပ်ပါ · အဆင့် ၃ — ရလဒ်ကို ကူး/ဒေါင်းပါ</div>
   <div id="buildList"></div>
   <div class="row">
     <button id="buildGo">ရေးခိုင်းမည်</button>
@@ -386,10 +397,18 @@ export function htmlPage() {
   <button class="rm" id="removeImg">ဖျက်မည်</button>
 </div>
 
+<div class="chips" id="starters" style="padding:8px 12px 0">
+  <button class="ghost" data-fill="ဒီနေ့ ဘာတွေ လေ့လာခဲ့လဲ ပြောပြပါ">🧠 လေ့လာချက်</button>
+  <button class="ghost" data-fill="Python function တစ်ခု ရေးပေးပါ">🧱 code ရေးခိုင်း</button>
+  <button class="ghost" data-fill="ကျွန်တော့် အကြောင်း ဘာတွေ မှတ်ထားလဲ">💭 မှတ်ထားချက်</button>
+  <button class="ghost" id="exportBtn" title="စကားဝိုင်း ဖိုင်အဖြစ် သိမ်းမည်">⇩ သိမ်းမည်</button>
+</div>
+
 <div class="composer">
   <button class="attach" id="attach" aria-label="ပုံ ထည့်">＋</button>
   <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
+  <button id="agentBtn" class="ghost" title="Agent မုဒ် — အလုပ်လုပ်ပြီးမှ ဖြေမည်">🤖</button>
   <button id="send">ပို့</button>
   <button id="stop" class="stop" hidden>ရပ်</button>
 </div>
@@ -545,8 +564,135 @@ export function htmlPage() {
     var el = document.createElement("div");
     el.className = "msg " + (kind || "bot");
     el.textContent = text;
+    if (kind === "user") stampTime(el);
     log.appendChild(el);
     return el;
+  }
+
+  /** HH:MM under a finished message. Bot replies are stamped when the stream
+   *  ends, because the streaming path rewrites textContent on every delta and
+   *  would wipe any child added earlier. */
+  function clock() {
+    try { return new Date().toTimeString().slice(0, 5); } catch (e) { return ""; }
+  }
+  function stampTime(el) {
+    var t = document.createElement("div");
+    t.className = "meta";
+    t.textContent = clock();
+    el.appendChild(t);
+  }
+
+  /* --------------------------- chat polish (Stage 9.5) --------------------
+   * Standard-chat affordances the owner asked for: starter prompts, copy per
+   * answer, and exporting the conversation. All client-side; nothing new
+   * leaves the device. */
+  var startersEl = document.getElementById("starters");
+  var startChips = [];
+  for (var si = 0; si < startersEl.children.length; si += 1) {
+    if (startersEl.children[si].id !== "exportBtn") startChips.push(startersEl.children[si]);
+  }
+  function hideStarters() {
+    startChips.forEach(function (c) { c.hidden = true; });
+  }
+  startChips.forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      input.value = chip.getAttribute("data-fill") || "";
+      input.focus();
+    });
+  });
+
+  function exportChat() {
+    if (!history.length) {
+      note("စကားဝိုင်း မရှိသေးပါ။");
+      return;
+    }
+    var lines = history.map(function (m) {
+      var content = typeof m.content === "string"
+        ? m.content
+        : (m.content || []).filter(function (p) { return p && p.type === "text"; })
+            .map(function (p) { return p.text; }).join(" ");
+      return (m.role === "user" ? "YOU: " : "JERVIS: ") + content;
+    });
+    var blob = new Blob([lines.join("\\n\\n")], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "jervis-chat-" + new Date().toISOString().slice(0, 10) + ".txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    note("စကားဝိုင်း သိမ်းပါမည်။");
+  }
+
+  /* ------------------------------ agent mode ------------------------------
+   * The 🤖 toggle sends the turn to /api/agent instead of /api/chat: JERVIS
+   * may then use its bounded tools (search, knowledge, remember, note) and the
+   * page shows the STEP TRAIL before the answer — every action visible, as the
+   * agent contract requires. The phrase rides along when the session has one,
+   * so the remember tool can write; without it the step honestly reports
+   * "not_unlocked". */
+  var agentMode = false;
+  var agentBtn = document.getElementById("agentBtn");
+
+  function sendAgent(text, t) {
+    busy = true;
+    gen += 1;
+    var myGen = gen;
+    sendBtn.disabled = true;
+    input.value = "";
+    input.style.height = "auto";
+    hideStarters();
+    bubble(text, "user");
+    history.push({ role: "user", content: text });
+    saveHistory();
+    var wait = bubble("… အလုပ်လုပ်နေသည်", "bot");
+    scrollDown();
+
+    var headers = {
+      "content-type": "application/json",
+      authorization: "Bearer " + t
+    };
+    if (memPhrase) headers["x-jervis-owner-phrase"] = memPhrase;
+
+    fetch("/api/agent", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ messages: history.slice(-12) })
+    })
+      .then(function (res) { return res.json().then(function (b) { return { s: res.status, b: b }; }); })
+      .then(function (o) {
+        if (myGen !== gen) return;
+        wait.remove();
+        if (o.s !== 200) {
+          note("Agent · " + o.s + " · " + ((o.b && (o.b.error || o.b.message)) || "မလုပ်နိုင်ပါ"));
+          scrollDown();
+          return;
+        }
+        (o.b.steps || []).forEach(function (st) {
+          meta("🔧 " + st.tool + " · " + String(st.input || "").slice(0, 60) +
+               " → " + String(st.result || "").slice(0, 90));
+        });
+        var replyEl = bubble(o.b.answer || "", "bot");
+        if (o.b.answer) {
+          history.push({ role: "assistant", content: o.b.answer });
+          saveHistory();
+          attachFeedback(replyEl);
+        }
+        stampTime(replyEl);
+        scrollDown();
+      })
+      .catch(function () {
+        if (myGen !== gen) return;
+        wait.remove();
+        note("ဆက်သွယ်၍ မရပါ။");
+        scrollDown();
+      })
+      .then(function () {
+        if (myGen !== gen) return;
+        busy = false;
+        sendBtn.disabled = false;
+      });
   }
 
   /**
@@ -568,6 +714,18 @@ export function htmlPage() {
     var fix = document.createElement("button");
     fix.textContent = "✎";
     fix.title = "ပြင်ချင်တယ်";
+    var copy = document.createElement("button");
+    copy.textContent = "⧉";
+    copy.title = "အဖြေ ကူးမည်";
+    copy.addEventListener("click", function () {
+      var text = bubbleEl.textContent || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { copy.textContent = "✓"; },
+          function () { copy.textContent = "⧉"; }
+        );
+      }
+    });
     good.addEventListener("click", function () {
       var note = window.prompt("ဘာကို ကောင်းတယ်လို့ ထင်လဲ? (ဥပမာ: ဒီလို တိုတိုဖြေတာ ကောင်းတယ်)");
       if (note) postStyle("preference", note);
@@ -578,6 +736,7 @@ export function htmlPage() {
     });
     row.appendChild(good);
     row.appendChild(fix);
+    row.appendChild(copy);
     // Inserted after the bubble, not inside it: model output is a text node and
     // nothing else may live in it.
     bubbleEl.insertAdjacentElement("afterend", row);
@@ -1101,6 +1260,28 @@ export function htmlPage() {
   var buildNote = document.getElementById("buildNote");
   var buildPrompt = document.getElementById("buildPrompt");
   var buildLang = document.getElementById("buildLang");
+  var buildPresets = document.getElementById("buildPresets");
+
+  /** Preset chips — rendered from the server's frozen list, one tap fills the prompt. */
+  function renderPresets(presets) {
+    buildPresets.textContent = "";
+    (presets || []).forEach(function (p) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "ghost";
+      chip.textContent = p.label;
+      chip.addEventListener("click", function () {
+        buildPrompt.value = p.prompt;
+        if (p.language) buildLang.value = p.language;
+        for (var i = 0; i < buildPresets.children.length; i += 1) {
+          buildPresets.children[i].classList.remove("on");
+        }
+        chip.classList.add("on");
+        buildNote.textContent = "preset ရွေးပြီး — ပြင်ချင်ရင် စာကြည့်ပြီး ရေးခိုင်းပါ။";
+      });
+      buildPresets.appendChild(chip);
+    });
+  }
 
   function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1165,6 +1346,7 @@ export function htmlPage() {
       .then(function (r) { return r.json(); })
       .then(function (b) {
         buildList.textContent = "";
+        renderPresets(b.presets);
         if (!b.database || !b.database.configured) {
           buildNote.textContent = "memory (D1) မချိတ်ရသေး၍ ကုဒ် မသိမ်းနိုင်သေးပါ။";
           return;
@@ -1182,8 +1364,8 @@ export function htmlPage() {
           var checks = a.checks || {};
           meta.textContent = (a.language || "") + " · " + (a.created_at || "").slice(0, 10) +
             " · စစ်ဆေးမှု: " + (checks.syntax_probe === "pass" ? "syntax အောင်" :
-              checks.syntax_probe === "skipped" ? "syntax မစစ်နိုင် (Python)" : "အထွေထွေ စစ်ဆေးမှုဖြင့်သာ") +
-            (a.replaces ? " · v" + (a.replaces) + " ကို ပြင်ထားသည်" : "");
+              checks.syntax_probe === "skipped" ? "syntax မစစ်နိုင် (interpreter မရှိ)" : "အထွေထွေ စစ်ဆေးမှုဖြင့်သာ") +
+            (a.replaces ? " · အဟောင်းတစ်ခုကို ပြင်ထားသည်" : "");
           row.appendChild(head);
           row.appendChild(meta);
 
@@ -1338,6 +1520,13 @@ export function htmlPage() {
       note("token ထဲက မမှန်တဲ့ စာလုံးတွေကို ဖျက်ပြီးပါပြီ။ (မြန်မာစာ/space ပါနေခဲ့သည်)");
     }
 
+    // Agent mode: text-only turns go to the bounded tool loop instead of the
+    // plain chat relay. An image still takes the normal path (vision).
+    if (agentMode && !pendingImage) {
+      sendAgent(text, t);
+      return;
+    }
+
     busy = true;
     gen += 1;
     var myGen = gen;
@@ -1346,6 +1535,7 @@ export function htmlPage() {
     stopBtn.hidden = false;
     input.value = "";
     input.style.height = "auto";
+    hideStarters();
 
     var shot = pendingImage;
     var userEl = bubble(text, "user");
@@ -1519,6 +1709,7 @@ export function htmlPage() {
           // rate, and offering the buttons on one invites the owner to "correct"
           // a fault that was really a dropped connection.
           attachFeedback(replyEl);
+          stampTime(replyEl);
         } else if (replyEl.isConnected) replyEl.remove();
         scrollDown();
       })
@@ -1752,6 +1943,21 @@ export function htmlPage() {
   document.getElementById("buildBtn").addEventListener("click", function () {
     builderPanel.hidden = !builderPanel.hidden;
     if (!builderPanel.hidden) loadBuilder();
+  });
+  document.getElementById("showBtn").addEventListener("click", function () {
+    window.location.href = "/showroom";
+  });
+  document.getElementById("exportBtn").addEventListener("click", exportChat);
+  document.getElementById("agentBtn").addEventListener("click", function () {
+    agentMode = !agentMode;
+    agentBtn.classList.toggle("on", agentMode);
+    input.placeholder = agentMode
+      ? "Agent မုဒ် — အလုပ်လုပ်ခိုင်းပါ… (ရှာ/မှတ်/ကုဒ်)"
+      : "မေးခွန်း ရေးပါ…";
+    var agentMsg = agentMode
+      ? "Agent မုဒ် ဖွင့်ပြီ — JERVIS က အလုပ်လုပ်ပြီးမှ ဖြေပါမည်၊ အဆင့်တိုင်း ပြပါမည်။"
+      : "Agent မုဒ် ပိတ်ပြီ — ပုံမှန် စကားပြောပါ။";
+    note(agentMsg);
   });
   document.getElementById("buildReload").addEventListener("click", loadBuilder);
   document.getElementById("buildClose").addEventListener("click", function () {

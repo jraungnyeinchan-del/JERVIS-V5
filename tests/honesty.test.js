@@ -82,6 +82,19 @@ test("HON-5: the prompt layer states the same rule in the model's own instructio
   assert.match(MEMORY_CLAIM_RULES, /No block, no claim/);
 });
 
+test("HON-9: English periods split clauses too — a negation cannot mask a claim", () => {
+  // Before the fix this was ONE clause: the negation hid the real claim.
+  const mixed = detectMemoryClaim("I did not save it. I have saved the next one.");
+  assert.equal(mixed.claimed, true);
+
+  // A period with no space never splits: decimals and versions stay whole.
+  const decimal = detectMemoryClaim("မှတ်ထားပေးပါပြီ v1.2");
+  assert.equal(decimal.claimed, true);
+
+  // And the honest English negation is still protected.
+  assert.equal(detectMemoryClaim("I could not save it.").claimed, false);
+});
+
 /* --------------------------- the live chat stream ------------------------- */
 
 const CHAT_ENV = {
