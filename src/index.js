@@ -12,6 +12,7 @@ import { chatHandler } from "./routes/chat.js";
 import { unlockHandler } from "./routes/owner.js";
 import { listFactsHandler, addFactHandler, forgetFactHandler } from "./routes/facts.js";
 import { runStudySession } from "./tools/study.js";
+import { runTeachSession } from "./tools/teach.js";
 import {
   getStyleHandler,
   addStyleHandler,
@@ -149,13 +150,26 @@ export default {
    * to run while nobody is watching -- see src/tools/study.js for the reasoning
    * about what was refused and why.
    *
+   * THE SECOND PASS TEACHES: after the research notes, the teach loop asks one
+   * FIXED template question per topic of the no-signup teacher AIs (Workers AI,
+   * optionally LLM7) and stores the answer as another study note -- data, never
+   * instructions. Same fence, same topics, same owner deletability. See
+   * src/tools/teach.js.
+   *
    * FAILURE IS QUIET ON PURPOSE: a cron that throws just retries on the next
    * schedule, and there is nobody to show an error to. Each topic's failure is
    * recorded in the notes metadata instead.
    */
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
-    const run = runStudySession({ db: env.DB, env, now: new Date(event.scheduledTime || Date.now()) });
+    const now = new Date(event.scheduledTime || Date.now());
+    // Study first, then teach, serially: one quiet daily job, not two racing
+    // ones, and the teacher calls stay behind the research calls so a slow
+    // paper source cannot stack model calls on top of it.
+    const run = (async () => {
+      await runStudySession({ db: env.DB, env, now });
+      await runTeachSession({ db: env.DB, env, now });
+    })();
     // waitUntil so the platform does not consider the event finished before the
     // writes land, which would let a slow source be silently truncated.
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(run.catch(() => {}));

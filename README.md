@@ -2,19 +2,20 @@
 
 Independent AI agent backend on Cloudflare Workers.
 
-**Current stage:** Stage 8.4 — the brain (persistent memory with no database
-setup) — plus Stage 8 — bilingual output, owner-taught style, scheduled
+**Current stage:** Stage 8.5 — the teach loop (daily fixed questions to the
+no-signup teacher AIs) — plus Stage 8.4, the brain (persistent memory with no
+database setup), and Stage 8 — bilingual output, owner-taught style, scheduled
 study. Memory (D1), web research, durable rate limiting and a daily budget cap
 are built behind the passphrase. Planning loops, voice and an autonomous agent
 are **not built**, and two of them are deliberately refused — see
-`docs/STAGE-8-LANGUAGE-STYLE-STUDY.md`.
+`docs/STAGE-8-LANGUAGE-STYLE-STUDY.md` and `docs/TEACH-LOOP.md`.
 
 ## Status — verified, not assumed
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | ✅ 422/422 pass |
-| Build (`wrangler deploy --dry-run`) | ✅ 304.10 KiB bundle (76.79 KiB gzip) |
+| Unit tests (`npm test`) | ✅ 444/444 pass |
+| Build (`wrangler deploy --dry-run`) | ✅ 309.03 KiB bundle (78.23 KiB gzip) |
 | Live runtime (`wrangler dev` + curl) | ✅ auth 401/200, D1 round-trip with Burmese, DO limiter 429 after 30, cron triggered, page script parses |
 | Independent audit | ✅ 8 defects found, fixed, regression-tested (`docs/STAGE-6-AUDIT.md`) |
 | Patch verification | ✅ 4 further defects found & fixed (`docs/STAGE-6-PATCH-VERIFICATION.md`) |
@@ -39,7 +40,7 @@ are **not built**, and two of them are deliberately refused — see
 | `GET/POST/DELETE` | `/api/facts` | Durable owner facts (visible, editable, deletable) |
 | `GET/POST` | `/api/style` | Corrections and preferences — how JERVIS writes |
 | `DELETE` | `/api/style` | Forget one rule, one kind, or everything |
-| `GET/DELETE` | `/api/study` | Notes from the scheduled study session |
+| `GET/DELETE` | `/api/study` | Notes from the scheduled study and teach sessions |
 | `GET/POST/DELETE` | `/api/brain` | Memory that needs no database (Durable Object) |
 | `POST` | `/api/brain/reset` | Forget lessons, keep facts |
 | `GET` | `/api/selfcheck` | Mechanical checks over the real prompt, rules, notes and config |
@@ -209,6 +210,7 @@ for the stage-6 report.
 | 6 | AI provider layer (Gemini + Groq) | ✅ implemented, audited, 108 tests — awaiting one live provider call |
 | 7 | D1 memory, research, durable shield + daily budget | ✅ implemented, 354 tests |
 | 8 | Bilingual output, self-taught style, scheduled study | ✅ implemented, 386 tests — awaiting one live provider call |
+| 8.5 | Teach loop — daily lessons from the no-signup teacher AIs (Workers AI, opt-in LLM7) | ✅ implemented, 12 tests |
 | 9 | Autonomous agent engine | ⏳ (crawler-and-absorb refused; see stage 8 doc) |
 | 10 | Vision and voice | ⏳ |
 | 11–17 | Hardening, frontend, projects, perf, E2E, deploy, Android | ⏳ |

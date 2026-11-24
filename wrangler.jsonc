@@ -139,6 +139,14 @@
     // Comma-separated. Change this to change what is studied; nothing else can.
     "STUDY_TOPICS": "AI news,self-developing AI,general game development,code development",
 
+    // --- Teach loop: the owner's directive is "learn from AIs that need no
+    // account". Teachers are Workers AI (a binding, no secret) and — when this
+    // is true — the anonymous LLM7 gateway. Only the fixed template questions
+    // in src/tools/teach.js ever leave; owner conversations are never sent to
+    // these teachers. This is a DIFFERENT switch from LLM7_ENABLED above,
+    // which opts LLM7 into the interactive chat chain and stays unset.
+    "TEACH_LLM7_ENABLED": "true",
+
     // --- Stage 6.6: owner identity ---
     // OWNER_NAME is not a secret: it is the name JERVIS uses when speaking to
     // the owner, and it appears on screen. Set it in the dashboard.
@@ -245,6 +253,8 @@
         // Restated because vars are not inherited. No cron runs in staging, so
         // this list is only used if someone triggers a study by hand.
         "STUDY_TOPICS": "AI news,code development",
+        // Restated for parity: the teach loop reads the same topic list above.
+        "TEACH_LLM7_ENABLED": "true",
 
         // Owner unlock, restated because vars are not inherited by environments.
         // Staging is deliberately harsher: the same five guesses, but a staging
