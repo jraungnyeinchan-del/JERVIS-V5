@@ -145,13 +145,19 @@ test("SELF-5: a prompt that grants configuration power fails, even if it sounds 
   assert.equal(check.state, "fail");
 });
 
-test("SELF-6: a missing DB binding is a warning that names the command; the other four features are silent without it", () => {
+test("SELF-6: a missing DB binding is a warning that names the fix; the other four features are silent without it", () => {
   // Found by running it: with no binding, memory/facts/style/study all do nothing
   // and nothing said so.
+  //
+  // UPDATED 2026-11-25: the fix used to name `npx wrangler d1 create`, which
+  // cannot run on the owner's Android phone ("Unsupported platform: android
+  // arm64 LE"). The pin now requires the dashboard path — the one that actually
+  // works — and that the dead end is documented rather than hidden.
   const check = auditConfig({ DAILY_AI_CAP: "10" }).find((c) => c.id === "config-database");
   assert.equal(check.state, "warn");
   assert.match(check.detail, /silently do nothing/);
-  assert.match(check.fix, /wrangler d1 create/);
+  assert.match(check.fix, /Cloudflare dashboard/);
+  assert.match(check.fix, /does NOT work on Android/);
 
   const withDb = auditConfig({ DAILY_AI_CAP: "10", DB: {} }).find((c) => c.id === "config-database");
   assert.equal(withDb.state, "pass");

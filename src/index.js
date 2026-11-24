@@ -13,6 +13,7 @@ import { unlockHandler } from "./routes/owner.js";
 import { listFactsHandler, addFactHandler, forgetFactHandler } from "./routes/facts.js";
 import { runStudySession } from "./tools/study.js";
 import { runTeachSession } from "./tools/teach.js";
+import { runBuilderSession } from "./tools/builder.js";
 import {
   getStyleHandler,
   addStyleHandler,
@@ -28,6 +29,12 @@ import {
   forgetBrainHandler,
   resetBrainHandler,
 } from "./routes/brain.js";
+import {
+  getBuilderHandler,
+  postBuilderHandler,
+  improveBuilderHandler,
+  deleteBuilderHandler,
+} from "./routes/builder.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -114,6 +121,14 @@ function buildRouter() {
   router.delete("/api/brain", forgetBrainHandler);
   router.post("/api/brain/reset", resetBrainHandler);
 
+  // Stage 9 — THE BUILDER. JERVIS writes code, checks it mechanically, stores it
+  // as versions, and improves its own work nightly. See src/tools/builder.js for
+  // what it deliberately does NOT do (run code, deploy, change its own source).
+  router.get("/api/builder", getBuilderHandler);
+  router.post("/api/builder", postBuilderHandler);
+  router.post("/api/builder/improve", improveBuilderHandler);
+  router.delete("/api/builder", deleteBuilderHandler);
+
   return router;
 }
 
@@ -156,6 +171,12 @@ export default {
    * instructions. Same fence, same topics, same owner deletability. See
    * src/tools/teach.js.
    *
+   * THE THIRD PASS BUILDS: the builder writes one small code artifact from a
+   * frozen task, runs the mechanical checks, stores it as a version, then tries
+   * to improve its newest stored artifact into the next version. Two model calls
+   * per night, same no-signup teacher chain, and the code is DATA like the
+   * lessons -- never instructions, never executed. See src/tools/builder.js.
+   *
    * FAILURE IS QUIET ON PURPOSE: a cron that throws just retries on the next
    * schedule, and there is nobody to show an error to. Each topic's failure is
    * recorded in the notes metadata instead.
@@ -163,12 +184,13 @@ export default {
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
     const now = new Date(event.scheduledTime || Date.now());
-    // Study first, then teach, serially: one quiet daily job, not two racing
-    // ones, and the teacher calls stay behind the research calls so a slow
-    // paper source cannot stack model calls on top of it.
+    // Study first, then teach, then build, serially: one quiet daily job, not
+    // three racing ones, and the teacher calls stay behind the research calls so
+    // a slow paper source cannot stack model calls on top of them.
     const run = (async () => {
       await runStudySession({ db: env.DB, env, now });
       await runTeachSession({ db: env.DB, env, now });
+      await runBuilderSession({ db: env.DB, env, now });
     })();
     // waitUntil so the platform does not consider the event finished before the
     // writes land, which would let a slow source be silently truncated.

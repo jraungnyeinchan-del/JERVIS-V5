@@ -37,6 +37,7 @@
 
 import { timingSafeEqual } from "../http/auth.js";
 import { REMEMBER_INSTRUCTIONS } from "../storage/owner-facts.js";
+import { MEMORY_CLAIM_RULES } from "../ai/honesty.js";
 import { buildLanguageBlock } from "./language.js";
 
 /** Phrase normalisation: case, spacing, and zero-width joiners. */
@@ -221,6 +222,12 @@ export function buildSystemPrompt(env = {}, unlocked = false, extra = "", option
 
   // Honesty is not a privilege, so it is not inside a profile.
   parts.push("", INTEGRITY_INSTRUCTIONS);
+
+  // Claims about remembering are checked TWICE: this rule asks the model for the
+  // truth, and src/ai/honesty.js corrects the answer afterwards if the Worker
+  // actually saved nothing. Both layers are on every request — the 2026-11-25
+  // "မှတ်ထားပေးပါပြီ" fabrication happened to the owner, not to a stranger.
+  parts.push("", MEMORY_CLAIM_RULES);
 
   parts.push(unlocked ? ownerProfile({ name: env.OWNER_NAME }) : RESTRICTED_PROFILE);
   if (extra) parts.push("", extra);

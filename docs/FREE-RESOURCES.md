@@ -38,6 +38,9 @@
 ```bash
 npx wrangler d1 create jervis-memory
 ```
+(⚠️ Android/Termux တွင် ဤ command မရပါ — wrangler သည် Android ပေါ်တွင် လုံးဝ မလည်ပတ်ပါ။
+အဲ့ဒီအတွက် Cloudflare Dashboard → Storage & Databases → D1 → Create
+(jervis-memory) မှ ဖန်တီးပါ — ပြီးလျှင် `database_id` ကို အောက်ပါအတိုင်း ထည့်ပါ)
 → ရလာသော `database_id` ကို `wrangler.jsonc` ထဲက ကွက်လပ် ၂ ခုတွင် ထည့်ပါ
 → ပြီးလျှင် `#` ဖြင့် comment ဖျက်ပါ (ရှင်းလင်းချက် ပါသည်)
 

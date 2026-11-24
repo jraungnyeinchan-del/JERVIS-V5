@@ -13,6 +13,7 @@ import { research, formatResearchContext, wantsResearch } from "../tools/researc
 import { containsPhrase, buildSystemPrompt, ownerStatus, ownerName } from "../config/owner.js";
 import { loadMemory, formatMemoryContext } from "../storage/memory-context.js";
 import { saveTurn } from "../storage/d1-memory.js";
+import { guardMemoryClaims } from "../ai/honesty.js";
 import { loadStyle, formatStyle } from "../storage/style.js";
 import { verifyAnswer } from "../ai/verify.js";
 import { createBrain } from "../brain/brain.js";
@@ -322,6 +323,13 @@ export async function chatHandler(request, ctx = {}) {
    */
   let answerText = "";
   let held = "";
+  /**
+   * Whether the learned facts were already written during the stream (they are,
+   * at the `done` frame, so the honesty guard can state what really happened).
+   * onDone keeps the write as a fallback for a client that disconnected before
+   * `done` arrived, and this flag stops the same fact being written twice.
+   */
+  let factsWritten = false;
   /**
    * What the brain will be told about this turn. Collected here rather than
    * inferred later, because by the time onDone runs the stream has no context left
@@ -692,6 +700,51 @@ export async function chatHandler(request, ctx = {}) {
             send("delta", { text: tail.emit });
           }
           /**
+           * FACTS FIRST, THEN THE HONESTY GUARD — the lesson of 2026-11-25.
+           *
+           * The model said "မှတ်ထားပေးပါပြီ" while the Worker had saved
+           * nothing. The correction must be TRUE at the moment it is written, so
+           * the facts are persisted HERE, before "done", rather than in onDone.
+           * The answer text never waited on the database — it is already fully
+           * on screen; only the terminal frames wait out one tiny insert per
+           * fact. `factsWritten` keeps onDone as the fallback writer for a
+           * client that disconnected before this frame.
+           */
+          let savedFacts = 0;
+          let memoryReason = "no_fact";
+          if (learned.length) {
+            if (!unlocked) {
+              memoryReason = "not_unlocked";
+            } else if (!env.DB) {
+              memoryReason = "no_database";
+            } else {
+              for (const fact of learned) {
+                try {
+                  const written = await rememberFact(env.DB, fact);
+                  if (written && written.saved) savedFacts += 1;
+                } catch {
+                  memoryReason = "write_failed";
+                }
+              }
+              factsWritten = true;
+              if (!savedFacts && memoryReason === "no_fact") memoryReason = "write_failed";
+            }
+          }
+          /**
+           * A save-claim in the answer is compared with what was ACTUALLY
+           * saved. A claim with zero saved facts gets a correction line that
+           * says "မမှတ်ထားနိုင်သေးပါ" — appended, never rewritten, so the
+           * owner sees both the claim and the truth.
+           */
+          const guarded = guardMemoryClaims(answerText, {
+            saved: savedFacts > 0,
+            reason: memoryReason,
+          });
+          if (guarded.corrected) {
+            answerText = guarded.text;
+            send("delta", { text: `\n\n${guarded.footer}` });
+          }
+          /**
            * VERIFY before "done".
            *
            * Deliberately last and deliberately mechanical: it looks at the text
@@ -773,12 +826,14 @@ export async function chatHandler(request, ctx = {}) {
         await saveTurn(env.DB, { conversationId, role: "assistant", content: answerText });
       }
       /**
-       * Facts the model proposed are written here, by the Worker, after the
-       * answer is delivered. Only on an UNLOCKED turn: an unproven caller must
+       * Facts the model proposed are written here, by the Worker, as a FALLBACK
+       * for turns that ended without a `done` frame (a closed tab mid-answer).
+       * Normal turns already wrote them at `done`, before the honesty guard --
+       * see `factsWritten`. Only on an UNLOCKED turn: an unproven caller must
        * not be able to write into the owner's lifelong memory by getting the
        * model to emit a block. Bounded at three by filterRememberStream.
        */
-      if (unlocked && learned.length) {
+      if (unlocked && learned.length && !factsWritten) {
         for (const fact of learned) {
           await rememberFact(env.DB, fact);
         }
