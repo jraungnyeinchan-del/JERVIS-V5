@@ -138,17 +138,38 @@ test("MEM-8: forgetting works — a delete really deletes", async () => {
   assert.equal(db.rows.some((r) => r.conversation_id === "c2"), true, "other conversations survive");
 });
 
-test("MEM-9: the D1 binding ships disabled, so a missing id cannot break a deploy", async () => {
+test("MEM-9: the D1 binding ships with a real database id — never a placeholder, never silently off", async () => {
   // A placeholder database_id in wrangler.jsonc looks harmless and fails at
   // deploy time, when the owner is on a phone with no way to read the error.
-  // A working deployment matters more than a feature that is not yet enabled,
-  // so the binding is documented and commented out until the owner creates the
-  // database and pastes a real id.
+  // The binding used to ship commented out for exactly that reason. Since
+  // 2026-11-25 the owner created the database from the Cloudflare dashboard
+  // and the binding is ENABLED, so the same protection now enforces the other
+  // side: the block must be live and the id must be a real UUID. A placeholder
+  // or a dead commented block fails HERE first, before a deploy ever sees it.
   const { readFile } = await import("node:fs/promises");
   const config = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 
-  assert.equal(/^\s*"d1_databases"/m.test(config), false, "the prod D1 block must stay commented out");
-  assert.match(config, /wrangler d1 create/, "but the exact command must be documented in place");
+  // Only uncommented lines count as shipped config; the staging template may
+  // stay commented with its placeholder until a staging database exists.
+  const live = config
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line))
+    .join("\n");
+
+  assert.match(live, /^\s*"d1_databases":\s*\[/m, "the prod D1 block must be live");
+  const id = live.match(/"database_id":\s*"([^"]+)"/);
+  assert.ok(id, "a database_id must be set");
+  assert.match(
+    id[1],
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    "the id must be a real UUID, not a placeholder"
+  );
+
+  // The trap that cost the owner an evening must stay documented in place:
+  // `npx wrangler d1 create` cannot run on Android (workerd refuses to load),
+  // so the database is created from the dashboard instead.
+  assert.match(config, /wrangler d1 create/, "the wrangler path and its failure must stay documented");
+  assert.match(config, /dashboard/i, "and the dashboard path that works must be named");
 
   // The AI binding, by contrast, must be live: it is what makes the keyless
   // provider work at all.
