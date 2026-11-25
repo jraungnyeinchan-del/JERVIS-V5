@@ -218,5 +218,6 @@ for the stage-6 report.
 | 8 | Bilingual output, self-taught style, scheduled study | ✅ implemented, 386 tests — awaiting one live provider call |
 | 8.5 | Teach loop — daily lessons from the no-signup teacher AIs (Workers AI, opt-in LLM7) | ✅ implemented, 12 tests |
 | 9 | The Builder — self-coding, mechanical checks, versioned storage, nightly self-improvement, memory-claim honesty guard | ✅ implemented, 30 tests (`docs/BUILDER.md`) — code is never run, never deployed, source never self-edited (deliberate) |
-| 10 | Vision and voice | ⏳ |
+| 9.5 | Standard chat polish, agent mode (bounded tools), Brain Showroom, chat-everywhere embed | ✅ merged (PR #13), 492 tests at merge |
+| 10 | Voice (Web Speech, on-device), reminders (`remind` tool → one-time chat delivery), lesson numbering, self-check surfaces | ✅ this stage, 504 tests |
 | 11–17 | Hardening, frontend, projects, perf, E2E, deploy, Android | ⏳ |

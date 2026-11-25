@@ -4,6 +4,7 @@ import { requireAuth, createRateLimiter, clientKey } from "../http/auth.js";
 import { phraseMatches, containsPhrase } from "../config/owner.js";
 import { createBrain } from "../brain/brain.js";
 import { runAgentTurn, createAgentRouter, AGENT_TOOLS, MAX_AGENT_STEPS } from "../tools/agent.js";
+import { createReminder, parseDue } from "../storage/reminders.js";
 import { searchWeb, formatSearchContext } from "../tools/web-search.js";
 import { lookupKnowledge, formatKnowledgeContext } from "../tools/knowledge.js";
 import { rememberFact } from "../storage/owner-facts.js";
@@ -150,6 +151,8 @@ export async function agentHandler(request, ctx = {}) {
       return saved ? `saved: ${pair.key}=${pair.value}` : "not_saved: no memory store is configured";
     }
 
+    if (tool === "remind") return executeRemind(input);
+
     // tool === "note"
     if (!env.DB) return "not_saved: no database is configured";
     const text = String(input || "").trim().slice(0, 500);
@@ -161,6 +164,30 @@ export async function agentHandler(request, ctx = {}) {
       url: "",
     }).catch(() => false);
     return saved ? "saved" : "not_saved";
+  }
+
+  /**
+   * tool === "remind" — set a reminder. Same gate as remember: a deadline is
+   * personal, so the passphrase is required before anything is stored.
+   * The input is parsed as two key=value pairs, never executed: "note=... |
+   * due=+3d". A missing time is reported back, not defaulted — silently choosing
+   * a time is how a reminder becomes a wrong appointment.
+   */
+  async function executeRemind(input) {
+    if (!unlocked) return "not_unlocked: the owner passphrase is required to set reminders";
+    if (!env.DB) return "not_saved: no database is configured";
+    const parts = String(input || "")
+      .split("|")
+      .map((p) => parseKeyEquals(p))
+      .filter(Boolean);
+    const note = (parts.find((p) => p.key === "note") || {}).value || "";
+    const dueRaw = (parts.find((p) => p.key === "due") || {}).value || "";
+    const dueAt = parseDue(dueRaw);
+    if (!note.trim()) return "bad_input: expected note=TEXT | due=+3d";
+    if (!dueAt) return "bad_input: due must be +30m / +2h / +3d / +2w or a date";
+    const now = options.now != null ? new Date(options.now) : new Date();
+    const saved = await createReminder(env.DB, { note: note.trim(), dueAt, now }).catch(() => null);
+    return saved ? `reminder #${saved.id} due ${dueAt.slice(0, 10)}` : "not_saved";
   }
 
   let router = null;

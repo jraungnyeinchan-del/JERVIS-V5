@@ -37,6 +37,11 @@ import {
 } from "./routes/builder.js";
 import { showroomHandler, embedHandler } from "./routes/showroom.js";
 import { agentHandler } from "./routes/agent.js";
+import {
+  getRemindersHandler,
+  postRemindersHandler,
+  deleteRemindersHandler,
+} from "./routes/reminders.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -142,6 +147,12 @@ function buildRouter() {
   router.post("/api/builder", postBuilderHandler);
   router.post("/api/builder/improve", improveBuilderHandler);
   router.delete("/api/builder", deleteBuilderHandler);
+
+  // REMINDERS — deadlines the owner sets through the agent's `remind` tool or
+  // here directly; surfaced once when due, on the next unlocked chat turn.
+  router.get("/api/reminders", getRemindersHandler);
+  router.post("/api/reminders", postRemindersHandler);
+  router.delete("/api/reminders", deleteRemindersHandler);
 
   return router;
 }

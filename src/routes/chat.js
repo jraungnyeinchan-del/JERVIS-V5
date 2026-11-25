@@ -610,6 +610,24 @@ export async function chatHandler(request, ctx = {}) {
   const styleBlock = formatStyle(style);
 
   /**
+   * REMINDERS — deadlines the owner set through the agent.
+   *
+   * Due ones are surfaced HERE, once, and marked seen in the same call: one
+   * delivery per deadline, not nagging on every turn. Personal like facts and
+   * corrections, so the same unlock gate applies. Read failures degrade to
+   * silence — a reminder problem must never take the chat down.
+   */
+  let reminderContext = "";
+  if (unlocked && env.DB) {
+    try {
+      const { dueReminders, formatReminders } = await import("../storage/reminders.js");
+      reminderContext = formatReminders(await dueReminders(env.DB, { markSeen: true }));
+    } catch {
+      reminderContext = "";
+    }
+  }
+
+  /**
    * THE BRAIN — the memory that exists even when no database has been created.
    *
    * Loaded on EVERY request, locked or not, and gated on the unlock in exactly the
@@ -635,7 +653,7 @@ export async function chatHandler(request, ctx = {}) {
     }
   }
 
-  const contextBlocks = [brainContext, styleBlock, factsContext, memoryContext, webContext]
+  const contextBlocks = [brainContext, styleBlock, factsContext, reminderContext, memoryContext, webContext]
     .filter(Boolean)
     .join("\n\n");
   normalized = {
