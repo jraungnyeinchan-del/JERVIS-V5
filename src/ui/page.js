@@ -401,6 +401,7 @@ export function htmlPage() {
   <button class="ghost" data-fill="ဒီနေ့ ဘာတွေ လေ့လာခဲ့လဲ ပြောပြပါ">🧠 လေ့လာချက်</button>
   <button class="ghost" data-fill="Python function တစ်ခု ရေးပေးပါ">🧱 code ရေးခိုင်း</button>
   <button class="ghost" data-fill="ကျွန်တော့် အကြောင်း ဘာတွေ မှတ်ထားလဲ">💭 မှတ်ထားချက်</button>
+  <button class="ghost" id="voiceBtn" title="အဖြေများကို အသံဖြင့် ဖတ်ပြ">🔊</button>
   <button class="ghost" id="exportBtn" title="စကားဝိုင်း ဖိုင်အဖြစ် သိမ်းမည်">⇩ သိမ်းမည်</button>
 </div>
 
@@ -408,6 +409,7 @@ export function htmlPage() {
   <button class="attach" id="attach" aria-label="ပုံ ထည့်">＋</button>
   <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
+  <button class="attach" id="micBtn" title="အသံဖြင့် ပြောမည်">🎤</button>
   <button id="agentBtn" class="ghost" title="Agent မုဒ် — အလုပ်လုပ်ပြီးမှ ဖြေမည်">🤖</button>
   <button id="send">ပို့</button>
   <button id="stop" class="stop" hidden>ရပ်</button>
@@ -625,6 +627,77 @@ export function htmlPage() {
     note("စကားဝိုင်း သိမ်းပါမည်။");
   }
 
+  /* -------------------------------- voice (Stage 10) ----------------------
+   * Speech in, speech out — via the browser's own Web Speech API. No key, no
+   * server round-trip, no audio ever sent to JERVIS: recognition and synthesis
+   * both happen on the device the owner is holding.
+   *
+   * HONEST LIMITS, SAID ON THE BUTTON PRESS, NOT HIDDEN:
+   *   - speech INPUT needs SpeechRecognition, which Firefox (the owner's
+   *     browser) does not implement. When it is missing the mic says so and
+   *     points at the keyboard instead of pretending to listen.
+   *   - speech OUTPUT needs speechSynthesis and a system voice for the
+   *     language. Burmese voices are rare on desktops; the answer is still
+   *     spoken with whatever voice exists, and text always remains on screen.
+   * Voice is a convenience layer. Nothing here is load-bearing. */
+  var voiceBtn = document.getElementById("voiceBtn");
+  var micBtn = document.getElementById("micBtn");
+  var speakAnswers = false;
+  var Recognizer = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  function speak(text) {
+    if (!speakAnswers || !window.speechSynthesis || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(text).slice(0, 600));
+      // Myanmar script check — speak Burmese text as Burmese when a voice exists.
+      u.lang = /[က-႟]/.test(text) ? "my" : "en";
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* voice is a convenience; a failure must never break the chat */ }
+  }
+
+  micBtn.addEventListener("click", function () {
+    if (!Recognizer) {
+      note("ဒီ browser က အသံ ဖမ်းခြင်း မထောက်ပံ့ပါ — ကီးဘုတ်ဖြင့် ရေးပါ (Firefox တွင် မရသေးပါ)။");
+      return;
+    }
+    var rec = new Recognizer();
+    rec.lang = "my";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = function (ev) {
+      var said = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : "";
+      if (said) {
+        input.value = said;
+        send();
+      }
+    };
+    rec.onerror = function () {
+      micBtn.classList.remove("on");
+      note("အသံ ဖမ်း၍ မရပါ — ကီးဘုတ်ဖြင့် ရေးပါ။");
+    };
+    rec.onend = function () { micBtn.classList.remove("on"); };
+    try {
+      rec.start();
+      micBtn.classList.add("on");
+    } catch (e) {
+      note("အသံဖမ်း စတင်၍ မရပါ။");
+    }
+  });
+
+  voiceBtn.addEventListener("click", function () {
+    if (!window.speechSynthesis) {
+      speakAnswers = false;
+      voiceBtn.classList.remove("on");
+      note("ဒီ browser က အသံဖြင့် ဖတ်ပြခြင်း မထောက်ပံ့ပါ။");
+      return;
+    }
+    speakAnswers = !speakAnswers;
+    voiceBtn.classList.toggle("on", speakAnswers);
+    var voiceMsg = speakAnswers ? "အဖြေများကို အသံဖြင့် ဖတ်ပြပါမည် 🔊" : "အသံ ပိတ်ပြီ 🔇";
+    note(voiceMsg);
+  });
+
   /* ------------------------------ agent mode ------------------------------
    * The 🤖 toggle sends the turn to /api/agent instead of /api/chat: JERVIS
    * may then use its bounded tools (search, knowledge, remember, note) and the
@@ -680,6 +753,7 @@ export function htmlPage() {
           attachFeedback(replyEl);
         }
         stampTime(replyEl);
+        speak(o.b.answer || "");
         scrollDown();
       })
       .catch(function () {
@@ -921,13 +995,31 @@ export function htmlPage() {
           return;
         }
         studyNote.textContent = notes.length + " ခု · လေ့လာထားသည်";
-        notes.forEach(function (n) {
+        // D — lessons: every collected note IS a lesson from the nightly teach
+        // loop, so the list is numbered like a course. Oldest is lesson 1; the
+        // newest is named at the top so "today's lesson" needs no scrolling.
+        var ordered = notes.slice().sort(function (a, b) {
+          return String(a.learned_at || "").localeCompare(String(b.learned_at || ""));
+        });
+        var total = ordered.length;
+        if (total) {
+          var hero = document.createElement("div");
+          hero.className = "fact";
+          var heroLabel = document.createElement("b");
+          heroLabel.textContent = "သင်ခန်းစာ " + total;
+          var heroTitle = document.createElement("span");
+          heroTitle.textContent = (ordered[total - 1].title || "").slice(0, 90);
+          hero.appendChild(heroLabel);
+          hero.appendChild(heroTitle);
+          studyList.appendChild(hero);
+        }
+        ordered.forEach(function (n, i) {
           var row = document.createElement("div");
           row.className = "fact";
           var topic = document.createElement("b");
-          topic.textContent = n.topic;
+          topic.textContent = "သင်ခန်းစာ " + (i + 1);
           var title = document.createElement("span");
-          title.textContent = n.title;
+          title.textContent = (n.topic || "") + " — " + (n.title || "");
           var when = document.createElement("small");
           when.textContent = String(n.learned_at || "").slice(0, 10);
           row.appendChild(topic);
@@ -1167,6 +1259,7 @@ export function htmlPage() {
             b.lessons.join(", ");
           boxes.appendChild(lessons);
         }
+        loadReminders();
       })
       .catch(function () { memNote.textContent = "ဖတ်၍ မရပါ။"; });
   }
@@ -1197,6 +1290,7 @@ export function htmlPage() {
           row.appendChild(v);
           memList.appendChild(row);
         });
+        loadReminders();
       })
       .catch(function () { memNote.textContent = "ဖတ်၍ မရပါ။"; });
   }
@@ -1220,6 +1314,60 @@ export function htmlPage() {
         loadFacts();
       })
       .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+  }
+
+  /* Reminders — shown with the facts because they are the same kind of thing:
+   * personal, phrase-protected writes the owner must be able to see and delete.
+   * Delivery happens once on a chat turn; this is the full list, due or not. */
+  function loadReminders() {
+    var t = token();
+    if (!t) return;
+    fetch("/api/reminders", { headers: { authorization: "Bearer " + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        var list = (b && b.reminders) || [];
+        if (!list.length) return;
+        var head = document.createElement("div");
+        head.className = "hint";
+        head.textContent = "သတိပေးချက် " + list.length + " ခု (ရလာရင် စကားပြောရာတွင် တစ်ခါ ပြပါမည်)";
+        memList.appendChild(head);
+        list.forEach(function (rm) {
+          var row = document.createElement("div");
+          row.className = "fact";
+          var k = document.createElement("b");
+          k.textContent = String(rm.due_at || "").slice(0, 10);
+          var v = document.createElement("span");
+          v.textContent = rm.note;
+          var del = document.createElement("button");
+          del.textContent = "×";
+          del.title = "ဖျက်မည်";
+          del.addEventListener("click", function () { forgetReminder(rm.id); });
+          row.appendChild(k);
+          row.appendChild(v);
+          row.appendChild(del);
+          memList.appendChild(row);
+        });
+      })
+      .catch(function () { /* reminders are optional; the panel still works */ });
+  }
+
+  function forgetReminder(id) {
+    var t = token();
+    var p = askPhrase();
+    if (!t || !p) return;
+    fetch("/api/reminders?id=" + encodeURIComponent(id), {
+      method: "DELETE",
+      headers: { authorization: "Bearer " + t, "x-jervis-owner-phrase": p }
+    })
+      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (o) {
+        if (o.s === 200) {
+          note("ဖျက်ပြီးပါပြီ။");
+          loadFacts();
+        } else if (o.s === 401) note("သော့စကား မမှန်ပါ။");
+        else note("ဖျက်၍ မရပါ။");
+      })
+      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
   }
 
   function forgetFact(key) {
@@ -1710,6 +1858,7 @@ export function htmlPage() {
           // a fault that was really a dropped connection.
           attachFeedback(replyEl);
           stampTime(replyEl);
+          speak(replyText);
         } else if (replyEl.isConnected) replyEl.remove();
         scrollDown();
       })

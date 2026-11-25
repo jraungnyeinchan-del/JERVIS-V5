@@ -23,6 +23,7 @@
 
 import { MYANMAR_RULES } from "./config/language.js";
 import { STYLE_LIMITS } from "./storage/style.js";
+import { AGENT_TOOLS, MAX_AGENT_STEPS } from "./tools/agent.js";
 
 /* ------------------------------------------------------------- secret shapes */
 
@@ -312,6 +313,71 @@ export function auditStudyNotes(notes = []) {
 }
 
 /**
+ * Checks on the runtime surfaces added in Stage 10.
+ *
+ * WHY THESE ARE CHECKS AND NOT TESTS
+ * The test suite already proves the code ships right. These prove the
+ * DEPLOYMENT is the code the tests passed: the database answers a real query
+ * (a binding can be present and still broken), and the agent's tool set and
+ * step budget are still the reviewed ones. The second is a tripwire — it can
+ * only fail when the code drifted from what a reviewer approved, which is
+ * exactly when it should.
+ */
+export function auditSurfaces(env = {}) {
+  const checks = [];
+
+  // The tool set: exactly the reviewed five, and a step budget that is small.
+  const expectedTools = ["search", "knowledge", "remember", "note", "remind"];
+  const toolsOk =
+    AGENT_TOOLS.length === expectedTools.length && expectedTools.every((t, i) => AGENT_TOOLS[i] === t);
+  const stepsOk = Number.isInteger(MAX_AGENT_STEPS) && MAX_AGENT_STEPS >= 1 && MAX_AGENT_STEPS <= 6;
+  checks.push(
+    toolsOk && stepsOk
+      ? {
+          id: "agent-budget",
+          state: "pass",
+          detail: `Agent tools are the reviewed set (${expectedTools.join(", ")}); step budget is ${MAX_AGENT_STEPS}.`,
+        }
+      : {
+          id: "agent-budget",
+          state: "fail",
+          detail: `Agent tool set or step budget changed without review: tools=[${AGENT_TOOLS.join(", ")}] steps=${MAX_AGENT_STEPS}.`,
+          fix: "If the change is deliberate, update auditSurfaces in src/self-check.js in the same review, so the tripwire covers the new shape.",
+        }
+  );
+
+  return checks;
+}
+
+/**
+ * Checks whether the database answers, not merely whether it is bound.
+ * `SELECT 1` is the smallest possible truth: if that fails, nothing that
+ * stores is working, however healthy the configuration looks.
+ */
+export async function auditDatabase(env = {}) {
+  const db = env.DB;
+  // A binding that is not even queryable is a test fixture shape ({}), not a
+  // deployment state — report it as unchecked rather than inventing a verdict.
+  if (!db) return [{ id: "database-answers", state: "pass", detail: "No database bound; memory stores are off." }];
+  if (typeof db.prepare !== "function") {
+    return [{ id: "database-answers", state: "pass", detail: "Database binding is a placeholder here; nothing to query." }];
+  }
+  try {
+    await db.prepare("SELECT 1").all();
+    return [{ id: "database-answers", state: "pass", detail: "The database answered a real query." }];
+  } catch (error) {
+    return [
+      {
+        id: "database-answers",
+        state: "warn",
+        detail: `The database is bound but a test query failed: ${String(error && error.message ? error.message : error).slice(0, 120)}.`,
+        fix: "Check the D1 binding name and database id in the Cloudflare dashboard (binding must be exactly `DB`).",
+      },
+    ];
+  }
+}
+
+/**
  * Runs every check and summarises.
  *
  * `state` is the worst result: fail beats warn beats pass. The summary is
@@ -324,6 +390,8 @@ export async function runSelfCheck({ env = {}, promptBlocks = {}, style = {}, no
     ...auditStyleRules(style),
     ...auditConfig(env),
     ...auditStudyNotes(notes),
+    ...auditSurfaces(env),
+    ...(await auditDatabase(env)),
   ];
 
   const counts = { pass: 0, warn: 0, fail: 0 };

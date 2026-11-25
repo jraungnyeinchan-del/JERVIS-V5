@@ -74,7 +74,9 @@ test("AG-1: the action protocol parses strictly — bad blocks never become acti
 });
 
 test("AG-2: the tool set and the step budget are frozen", () => {
-  assert.deepEqual([...AGENT_TOOLS], ["search", "knowledge", "remember", "note"]);
+  // Stage 10 adds `remind` (the reviewed five). The set is frozen again here;
+  // src/self-check.js auditSurfaces() carries the same tripwire at runtime.
+  assert.deepEqual([...AGENT_TOOLS], ["search", "knowledge", "remember", "note", "remind"]);
   assert.ok(Object.isFrozen(AGENT_TOOLS));
   assert.equal(MAX_AGENT_STEPS, 3);
   assert.match(AGENT_PROTOCOL, /\[\[ACTION\]\]/);

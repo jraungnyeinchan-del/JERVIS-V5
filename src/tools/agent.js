@@ -32,7 +32,7 @@ import { isAiError, AiErrorCode } from "../ai/errors.js";
 import { createAi } from "../ai/index.js";
 
 /** The only tools that exist. Frozen: the model cannot widen this. */
-export const AGENT_TOOLS = Object.freeze(["search", "knowledge", "remember", "note"]);
+export const AGENT_TOOLS = Object.freeze(["search", "knowledge", "remember", "note", "remind"]);
 
 /** Hard step ceiling. Three actions is a task; thirty is a runaway. */
 export const MAX_AGENT_STEPS = 3;
@@ -45,11 +45,13 @@ const ACTION_MARKER = Object.freeze({ open: "[[ACTION]]", close: "[[/ACTION]]" }
 export const AGENT_PROTOCOL = [
   "You are JERVIS in AGENT MODE. You may use tools before answering, a few steps at a time.",
   "At each turn, EITHER ask for exactly one tool action by emitting exactly this block:",
-  '  [[ACTION]]{"tool":"search|knowledge|remember|note","input":"a short query or key=value"}[[/ACTION]]',
+  '  [[ACTION]]{"tool":"search|knowledge|remember|note|remind","input":"a short query or key=value"}[[/ACTION]]',
   "OR write your final answer to the user with NO action block at all.",
   "Tools: search (web search), knowledge (encyclopaedia lookup), remember (store owner fact as",
   "key=value, only when the user gave a fact), note (store a short study note about what you just",
-  "learned). Use a tool only when it changes your answer. After tool results arrive, either ask",
+  "learned), remind (set a reminder; input is exactly note=TEXT | due=+30m or +2h or +3d or +2w",
+  "or a date; only when the user asked to be reminded).",
+  "Use a tool only when it changes your answer. After tool results arrive, either ask",
   "for the next tool or answer. Never claim a tool ran when no action block was emitted.",
   "When you answer, answer the user's language directly and plainly.",
 ].join("\n");
