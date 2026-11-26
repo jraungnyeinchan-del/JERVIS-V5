@@ -22,6 +22,8 @@
  * no panels, no settings. The workspace stays on /; this is the window.
  */
 
+import { RICH_TOKENIZER_SRC } from "./rich.js";
+
 const EMBED_CSS = `
 :root{
   --bg:#0b0f14; --panel:#131a23; --line:#243040; --fg:#e6edf6; --dim:#8b9bb0;
@@ -53,6 +55,23 @@ button{
   background:var(--accent); color:#04121f; cursor:pointer;
 }
 button:disabled{opacity:.45}
+.rich{display:flex; flex-direction:column; gap:5px}
+.rich p{margin:0; white-space:pre-wrap}
+.rich h3,.rich h4,.rich h5{margin:3px 0 0; font-size:14.5px; line-height:1.6; font-weight:650}
+.rich h5{font-size:13.5px; color:var(--dim)}
+.rich strong{color:#fff}
+.rich code{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px;
+  background:rgba(77,163,255,.12); border:1px solid rgba(77,163,255,.25);
+  border-radius:5px; padding:1px 4px}
+.rich pre{margin:2px 0; padding:8px 10px; background:#0a1119; border:1px solid var(--line);
+  border-radius:9px; overflow-x:auto}
+.rich pre code{background:none; border:0; padding:0; color:#bfe3ff}
+.rich .uli,.rich .oli{display:flex; gap:7px; align-items:baseline}
+.rich .uli .mark,.rich .oli .mark{color:var(--accent); flex:0 0 auto}
+.rich blockquote{margin:2px 0; padding:2px 0 2px 10px; border-left:3px solid var(--accent); color:var(--dim)}
+.rich hr{border:0; border-top:1px solid var(--line); margin:5px 0; width:100%}
+.msg.typing::after{content:"…"; color:var(--dim); animation:blink 1.1s infinite}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
 `;
 
 export function htmlEmbed() {
@@ -104,10 +123,64 @@ export function htmlEmbed() {
     try { return window.localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
   }
 
-  function bubble(text, kind) {
+  // Rich text from plain-string tokens — built as DOM, never innerHTML.
+  var richToTokens = ${RICH_TOKENIZER_SRC};
+
+  function partNodes(parts) {
+    var nodes = [];
+    (parts || []).forEach(function (p) {
+      if (p.k === "b") { var s = document.createElement("strong"); s.textContent = p.v; nodes.push(s); }
+      else if (p.k === "i") { var s2 = document.createElement("em"); s2.textContent = p.v; nodes.push(s2); }
+      else if (p.k === "c") { var s3 = document.createElement("code"); s3.textContent = p.v; nodes.push(s3); }
+      else nodes.push(document.createTextNode(p.v));
+    });
+    return nodes;
+  }
+
+  function renderRich(container, text) {
+    container.textContent = "";
+    var rich = document.createElement("div");
+    rich.className = "rich";
+    richToTokens(text).forEach(function (tk) {
+      if (tk.t === "code") {
+        var pre = document.createElement("pre");
+        var code = document.createElement("code");
+        code.textContent = tk.text;
+        pre.appendChild(code);
+        rich.appendChild(pre);
+        return;
+      }
+      if (tk.t === "hr") {
+        rich.appendChild(document.createElement("hr"));
+        return;
+      }
+      var el;
+      if (tk.t === "h") el = document.createElement("h" + Math.min(tk.level + 2, 5));
+      else if (tk.t === "quote") el = document.createElement("blockquote");
+      else if (tk.t === "li") {
+        el = document.createElement("div");
+        el.className = tk.ordered ? "oli" : "uli";
+        var mark = document.createElement("span");
+        mark.className = "mark";
+        mark.textContent = tk.ordered ? (tk.n || "1") + "." : "•";
+        el.appendChild(mark);
+        var body = document.createElement("span");
+        partNodes(tk.parts).forEach(function (n) { body.appendChild(n); });
+        el.appendChild(body);
+        rich.appendChild(el);
+        return;
+      } else el = document.createElement("p");
+      partNodes(tk.parts).forEach(function (n) { el.appendChild(n); });
+      rich.appendChild(el);
+    });
+    container.appendChild(rich);
+  }
+
+  function bubble(text, kind, rich) {
     var d = document.createElement("div");
     d.className = "msg " + kind;
-    d.textContent = text;
+    if (rich) renderRich(d, text);
+    else d.textContent = text;
     log.appendChild(d);
     log.scrollTop = log.scrollHeight;
     return d;
@@ -133,10 +206,11 @@ export function htmlEmbed() {
     busy = true;
     sendBtn.disabled = true;
     input.value = "";
-    bubble(text, "user");
+    bubble(text, "user", true);
     historyMsgs.push({ role: "user", content: text });
 
-    var reply = bubble("…", "bot");
+    var reply = bubble("", "bot", true);
+    reply.classList.add("typing");
     var acc = "";
     var started = false;
 
@@ -149,6 +223,7 @@ export function htmlEmbed() {
       body: JSON.stringify({ messages: historyMsgs.slice(-12) })
     }).then(function (res) {
       if (!res.ok || !res.body) {
+        reply.classList.remove("typing");
         reply.textContent = "ဆက်သွယ်၍ မရပါ (HTTP " + res.status + ")။";
         finish();
         return;
@@ -159,7 +234,7 @@ export function htmlEmbed() {
       function pump() {
         return reader.read().then(function (r) {
           if (r.done) {
-            if (!started && !acc) reply.textContent = "အဖြေ မရပါ။";
+            if (!started && !acc) { reply.classList.remove("typing"); reply.textContent = "အဖြေ မရပါ။"; }
             finish();
             return;
           }
@@ -175,8 +250,8 @@ export function htmlEmbed() {
             try { payload = JSON.parse(dataLine.slice(6)); } catch (e) { return; }
             if (payload && typeof payload.text === "string" && frame.indexOf("event: delta") !== -1) {
               acc += payload.text;
-              if (!started) { started = true; reply.textContent = ""; }
-              reply.textContent = acc;
+              if (!started) { started = true; reply.classList.remove("typing"); }
+              renderRich(reply, acc);
               log.scrollTop = log.scrollHeight;
             }
           });
@@ -185,6 +260,7 @@ export function htmlEmbed() {
       }
       return pump();
     }).catch(function () {
+      reply.classList.remove("typing");
       reply.textContent = "ဆက်သွယ်၍ မရပါ။";
       finish();
     });

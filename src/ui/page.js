@@ -22,6 +22,8 @@
  */
 
 /** Escapes text for safe inclusion in HTML text nodes. */
+import { RICH_TOKENIZER_SRC } from "./rich.js";
+
 export function escapeHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -213,6 +215,58 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
 }
 .codebox .row{margin-top:6px}
 .hint{font-size:12px; color:var(--dim); line-height:1.5}
+
+/* ---- Stage 11 — the polished surfaces ------------------------------------
+   Rich text, sheet dialogs and toasts. The chat used to show raw markdown
+   asterisks inside plain bubbles and ask questions through browser dialogs:
+   functional, but rough. Everything below is presentation only — the content
+   itself still arrives as text nodes built by renderRich. */
+.msg{box-shadow:0 1px 3px rgba(0,0,0,.28)}
+.msg.bot{background:var(--panel); border:1px solid var(--line)}
+.msg.user{background:var(--user); border:1px solid #2a3c54}
+.rich{display:flex; flex-direction:column; gap:7px}
+.rich p{margin:0; white-space:pre-wrap}
+.rich h3,.rich h4,.rich h5{margin:4px 0 0; line-height:1.6; font-weight:650}
+.rich h3{font-size:16px}
+.rich h4{font-size:15px}
+.rich h5{font-size:14px; color:var(--dim)}
+.rich strong{color:#fff; font-weight:650}
+.rich em{font-style:italic; color:#d7e6f7}
+.rich code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px;
+  background:rgba(77,163,255,.12); border:1px solid rgba(77,163,255,.25);
+  border-radius:6px; padding:1px 5px}
+.rich pre{margin:2px 0; padding:10px 12px; background:#0a1119; border:1px solid var(--line);
+  border-radius:10px; overflow-x:auto}
+.rich pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.7; color:#bfe3ff}
+.rich .uli,.rich .oli{display:flex; gap:8px; align-items:baseline}
+.rich .uli .mark,.rich .oli .mark{color:var(--accent); flex:0 0 auto; font-weight:600}
+.rich blockquote{margin:2px 0; padding:2px 0 2px 12px; border-left:3px solid var(--accent); color:var(--dim)}
+.rich hr{border:0; border-top:1px solid var(--line); margin:6px 0; width:100%}
+.msg.typing::after{content:"…"; color:var(--dim); animation:blink 1.1s infinite}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+button{transition:border-color .15s, background .15s, color .15s, transform .05s}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.sheet-back{position:fixed; inset:0; background:rgba(4,8,14,.55); z-index:50;
+  display:flex; align-items:flex-end; justify-content:center;
+  backdrop-filter:blur(3px); animation:fadein .15s ease-out}
+.sheet{width:100%; max-width:520px; background:var(--panel); border:1px solid var(--line);
+  border-radius:18px 18px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+  display:flex; flex-direction:column; gap:12px; animation:rise .18s ease-out}
+@media (min-width:560px){.sheet-back{align-items:center}.sheet{border-radius:18px}}
+.sheet-title{font-size:15px; font-weight:650; line-height:1.6}
+.sheet-input{width:100%; font:inherit; color:var(--fg); background:var(--panel-2);
+  border:1px solid var(--line); border-radius:12px; padding:11px 12px; outline:none}
+.sheet-input:focus{border-color:var(--accent)}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+@keyframes rise{from{transform:translateY(14px); opacity:.6}to{transform:none; opacity:1}}
+.toast{position:fixed; left:50%; bottom:calc(82px + env(safe-area-inset-bottom));
+  transform:translateX(-50%) translateY(10px); opacity:0;
+  background:#1c2a3c; color:var(--fg); border:1px solid var(--line);
+  padding:10px 16px; border-radius:12px; font-size:13.5px; z-index:60;
+  max-width:86vw; text-align:center; transition:opacity .22s, transform .22s;
+  box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
 `;
 
 /**
@@ -484,8 +538,8 @@ export function htmlPage() {
         var m = parsed[i];
         if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") continue;
         history.push({ role: m.role, content: m.content });
-        // Rebuild the transcript as text nodes. Never innerHTML.
-        bubble(m.content, m.role === "user" ? "user" : "bot");
+        // Rebuild the transcript as real DOM from tokens. Never innerHTML.
+        bubble(m.content, m.role === "user" ? "user" : "bot", true);
       }
       if (history.length) scrollDown();
     } catch (e) { history.length = 0; }
@@ -561,11 +615,81 @@ export function htmlPage() {
     return clean;
   }
 
-  // Untrusted text goes in as a text node, never as HTML.
-  function bubble(text, kind) {
+  // Untrusted text goes in as a text node, never as HTML. Rich formatting
+  // (bold, lists, code blocks) is built as real DOM from plain-string tokens —
+  // see src/ui/rich.js for why the tokenizer never produces markup.
+  var richToTokens = ${RICH_TOKENIZER_SRC};
+
+  function partNodes(parts) {
+    var nodes = [];
+    (parts || []).forEach(function (p) {
+      if (p.k === "b") {
+        var strong = document.createElement("strong");
+        strong.textContent = p.v;
+        nodes.push(strong);
+      } else if (p.k === "i") {
+        var em = document.createElement("em");
+        em.textContent = p.v;
+        nodes.push(em);
+      } else if (p.k === "c") {
+        var code = document.createElement("code");
+        code.textContent = p.v;
+        nodes.push(code);
+      } else {
+        nodes.push(document.createTextNode(p.v));
+      }
+    });
+    return nodes;
+  }
+
+  function renderRich(container, text) {
+    container.textContent = "";
+    var rich = document.createElement("div");
+    rich.className = "rich";
+    var tokens = richToTokens(text);
+    tokens.forEach(function (tk) {
+      var el = null;
+      if (tk.t === "h") {
+        el = document.createElement("h" + Math.min(tk.level + 2, 5));
+      } else if (tk.t === "code") {
+        el = document.createElement("pre");
+        var code = document.createElement("code");
+        code.textContent = tk.text;
+        el.appendChild(code);
+        rich.appendChild(el);
+        return;
+      } else if (tk.t === "li") {
+        el = document.createElement("div");
+        el.className = tk.ordered ? "oli" : "uli";
+        var mark = document.createElement("span");
+        mark.className = "mark";
+        mark.textContent = tk.ordered ? (tk.n || "1") + "." : "•";
+        el.appendChild(mark);
+        var body = document.createElement("span");
+        partNodes(tk.parts).forEach(function (n) { body.appendChild(n); });
+        el.appendChild(body);
+        rich.appendChild(el);
+        return;
+      } else if (tk.t === "quote") {
+        el = document.createElement("blockquote");
+      } else if (tk.t === "hr") {
+        el = document.createElement("hr");
+        rich.appendChild(el);
+        return;
+      } else {
+        el = document.createElement("p");
+      }
+      partNodes(tk.parts).forEach(function (n) { el.appendChild(n); });
+      rich.appendChild(el);
+    });
+    container.appendChild(rich);
+  }
+
+  function bubble(text, kind, rich) {
     var el = document.createElement("div");
     el.className = "msg " + (kind || "bot");
-    el.textContent = text;
+    if (rich) renderRich(el, text);
+    else el.textContent = text;
     if (kind === "user") stampTime(el);
     log.appendChild(el);
     return el;
@@ -719,7 +843,8 @@ export function htmlPage() {
     bubble(text, "user");
     history.push({ role: "user", content: text });
     saveHistory();
-    var wait = bubble("… အလုပ်လုပ်နေသည်", "bot");
+    var wait = bubble("", "bot", true);
+    wait.classList.add("typing");
     scrollDown();
 
     var headers = {
@@ -746,7 +871,7 @@ export function htmlPage() {
           meta("🔧 " + st.tool + " · " + String(st.input || "").slice(0, 60) +
                " → " + String(st.result || "").slice(0, 90));
         });
-        var replyEl = bubble(o.b.answer || "", "bot");
+        var replyEl = bubble(o.b.answer || "", "bot", true);
         if (o.b.answer) {
           history.push({ role: "assistant", content: o.b.answer });
           saveHistory();
@@ -801,12 +926,12 @@ export function htmlPage() {
       }
     });
     good.addEventListener("click", function () {
-      var note = window.prompt("ဘာကို ကောင်းတယ်လို့ ထင်လဲ? (ဥပမာ: ဒီလို တိုတိုဖြေတာ ကောင်းတယ်)");
-      if (note) postStyle("preference", note);
+      askText("ဘာကို ကောင်းတယ်လို့ ထင်လဲ?", "ဥပမာ: ဒီလို တိုတိုဖြေတာ ကောင်းတယ်")
+        .then(function (rule) { if (rule) postStyle("preference", rule); });
     });
     fix.addEventListener("click", function () {
-      var note = window.prompt("ဘယ်လို ဖြေသင့်လဲ? (ဥပမာ: မြန်မာလို ရေးပြီး အင်္ဂလိပ်စကားလုံး မရောပါနဲ့)");
-      if (note) postStyle("correction", note);
+      askText("ဘယ်လို ဖြေသင့်လဲ?", "ဥပမာ: မြန်မာလို ရေးပြီး အင်္ဂလိပ်စကားလုံး မရောပါနဲ့")
+        .then(function (rule) { if (rule) postStyle("correction", rule); });
     });
     row.appendChild(good);
     row.appendChild(fix);
@@ -820,24 +945,25 @@ export function htmlPage() {
   function postStyle(kind, rule) {
     var t = token();
     if (!t) return;
-    var p = window.prompt("သော့စကား ရိုက်ပါ");
-    if (!p) return;
-    fetch("/api/style", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + t,
-        "x-jervis-owner-phrase": p
-      },
-      body: JSON.stringify({ kind: kind, rule: rule })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s === 200) note("မှတ်ထားပြီ။ နောက်အဖြေမှာ လိုက်နာမည်။");
-        else if (o.s === 401) note("သော့စကား မမှန်ပါ။");
-        else note("မှတ်၍ မရပါ။");
+    askPhrase("မှတ်ထားရန် သော့စကား ရိုက်ပါ").then(function (p) {
+      if (!p) return;
+      fetch("/api/style", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + t,
+          "x-jervis-owner-phrase": p
+        },
+        body: JSON.stringify({ kind: kind, rule: rule })
       })
-      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s === 200) note("မှတ်ထားပြီ။ နောက်အဖြေမှာ လိုက်နာမည်။");
+          else if (o.s === 401) note("သော့စကား မမှန်ပါ။");
+          else note("မှတ်၍ မရပါ။");
+        })
+        .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
+    });
   }
 
   /** Loads the style list. A missing database is named, not implied. */
@@ -915,30 +1041,32 @@ export function htmlPage() {
   function runCheck(apply) {
     var t = token();
     if (!t) return;
-    var headers = { authorization: "Bearer " + t };
-    var init = { method: apply ? "POST" : "GET", headers: headers };
-    if (apply) {
-      var p = window.prompt("သော့စကား ရိုက်ပါ");
-      if (!p) return;
-      headers["content-type"] = "application/json";
-      headers["x-jervis-owner-phrase"] = p;
-      init.body = "{}";
-    }
-    fetch("/api/selfcheck", init)
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s !== 200) {
-          checkNote.textContent = "စစ်၍ မရပါ (" + o.s + ") · " + ((o.b && o.b.error) || "");
-          return;
-        }
-        if (apply && o.b.applied) {
-          checkNote.textContent = o.b.note || "";
-          runCheck(false);
-          return;
-        }
-        renderCheck(o.b);
-      })
-      .catch(function () { checkNote.textContent = "ဆက်သွယ်၍ မရပါ။"; });
+    var ready = apply ? askPhrase("ပြင်ဆင်ရန် သော့စကား ရိုက်ပါ") : Promise.resolve(null);
+    ready.then(function (p) {
+      if (apply && !p) return;
+      var headers = { authorization: "Bearer " + t };
+      var init = { method: apply ? "POST" : "GET", headers: headers };
+      if (apply) {
+        headers["content-type"] = "application/json";
+        headers["x-jervis-owner-phrase"] = p;
+        init.body = "{}";
+      }
+      return fetch("/api/selfcheck", init)
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s !== 200) {
+            checkNote.textContent = "စစ်၍ မရပါ (" + o.s + ") · " + ((o.b && o.b.error) || "");
+            return;
+          }
+          if (apply && o.b.applied) {
+            checkNote.textContent = o.b.note || "";
+            runCheck(false);
+            return;
+          }
+          renderCheck(o.b);
+        })
+        .catch(function () { checkNote.textContent = "ဆက်သွယ်၍ မရပါ။"; });
+    });
   }
 
   /** Loads the stored style rules. A missing database is named, not implied. */
@@ -1039,11 +1167,97 @@ export function htmlPage() {
     return el;
   }
 
+  /* --------------------------------- dialogs ------------------------------
+   * Every prompt and confirmation is an in-page sheet — the old prompt() and
+   * confirm() browser chrome is unstyleable and freezes the whole tab
+   * view on mobile, which is exactly what "rough" feels like. Same questions,
+   * same answers, a proper surface. */
+  function askText(title, placeholder, opts) {
+    return new Promise(function (resolve) {
+      var back = document.createElement("div");
+      back.className = "sheet-back";
+      var sheet = document.createElement("div");
+      sheet.className = "sheet";
+      var h = document.createElement("div");
+      h.className = "sheet-title";
+      h.textContent = title;
+      var input = document.createElement("input");
+      input.className = "sheet-input";
+      input.placeholder = placeholder || "";
+      if (opts && opts.secret) {
+        input.type = "password";
+        input.autocomplete = "off";
+      }
+      var row = document.createElement("div");
+      row.className = "row";
+      var ok = document.createElement("button");
+      ok.textContent = "OK";
+      var cancel = document.createElement("button");
+      cancel.className = "ghost";
+      cancel.textContent = "မလုပ်တော့ပါ";
+      function done(value) {
+        if (back.parentNode) back.parentNode.removeChild(back);
+        resolve(value);
+      }
+      ok.addEventListener("click", function () { done(input.value); });
+      cancel.addEventListener("click", function () { done(null); });
+      input.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") done(input.value);
+        if (ev.key === "Escape") done(null);
+      });
+      row.appendChild(ok);
+      row.appendChild(cancel);
+      sheet.appendChild(h);
+      sheet.appendChild(input);
+      sheet.appendChild(row);
+      back.appendChild(sheet);
+      back.addEventListener("click", function (ev) { if (ev.target === back) done(null); });
+      document.body.appendChild(back);
+      input.focus();
+    });
+  }
+
+  function askConfirm(title) {
+    return new Promise(function (resolve) {
+      var back = document.createElement("div");
+      back.className = "sheet-back";
+      var sheet = document.createElement("div");
+      sheet.className = "sheet";
+      var h = document.createElement("div");
+      h.className = "sheet-title";
+      h.textContent = title;
+      var row = document.createElement("div");
+      row.className = "row";
+      var yes = document.createElement("button");
+      yes.textContent = "ဟုတ်ကဲ့၊ ဖျက်မည်";
+      var no = document.createElement("button");
+      no.className = "ghost";
+      no.textContent = "မလုပ်တော့ပါ";
+      function done(value) {
+        if (back.parentNode) back.parentNode.removeChild(back);
+        resolve(value);
+      }
+      yes.addEventListener("click", function () { done(true); });
+      no.addEventListener("click", function () { done(false); });
+      row.appendChild(yes);
+      row.appendChild(no);
+      sheet.appendChild(h);
+      sheet.appendChild(row);
+      back.appendChild(sheet);
+      back.addEventListener("click", function (ev) { if (ev.target === back) done(false); });
+      document.body.appendChild(back);
+    });
+  }
+
   function note(text) {
     var el = document.createElement("div");
-    el.className = "msg note";
+    el.className = "toast";
     el.textContent = text;
-    log.appendChild(el);
+    document.body.appendChild(el);
+    setTimeout(function () { el.classList.add("show"); }, 10);
+    setTimeout(function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 6000);
     return el;
   }
 
@@ -1183,10 +1397,12 @@ export function htmlPage() {
   var memPhrase = null;
 
   function askPhrase(what) {
-    if (memPhrase) return memPhrase;
-    var v = window.prompt(what || "မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ");
-    if (v) memPhrase = v;
-    return memPhrase;
+    if (memPhrase) return Promise.resolve(memPhrase);
+    return askText(what || "မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ", "", { secret: true })
+      .then(function (v) {
+        if (v) memPhrase = v;
+        return memPhrase;
+      });
   }
 
   /**
@@ -1297,23 +1513,25 @@ export function htmlPage() {
 
   function forgetBrainFact(key) {
     var t = token();
-    var p = askPhrase();
-    if (!t || !p) return;
-    fetch("/api/brain", {
-      method: "DELETE",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + t,
-        "x-jervis-owner-phrase": p
-      },
-      body: JSON.stringify({ key: key })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s !== 200) { memPhrase = null; memNote.textContent = "သော့စကား မမှန်ပါ။"; return; }
-        loadFacts();
+    if (!t) return;
+    askPhrase().then(function (p) {
+      if (!p) return;
+      fetch("/api/brain", {
+        method: "DELETE",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + t,
+          "x-jervis-owner-phrase": p
+        },
+        body: JSON.stringify({ key: key })
       })
-      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s !== 200) { memPhrase = null; memNote.textContent = "သော့စကား မမှန်ပါ။"; return; }
+          loadFacts();
+        })
+        .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+    });
   }
 
   /* Reminders — shown with the facts because they are the same kind of thing:
@@ -1353,46 +1571,50 @@ export function htmlPage() {
 
   function forgetReminder(id) {
     var t = token();
-    var p = askPhrase();
-    if (!t || !p) return;
-    fetch("/api/reminders?id=" + encodeURIComponent(id), {
-      method: "DELETE",
-      headers: { authorization: "Bearer " + t, "x-jervis-owner-phrase": p }
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s === 200) {
-          note("ဖျက်ပြီးပါပြီ။");
-          loadFacts();
-        } else if (o.s === 401) note("သော့စကား မမှန်ပါ။");
-        else note("ဖျက်၍ မရပါ။");
+    if (!t) return;
+    askPhrase().then(function (p) {
+      if (!p) return;
+      fetch("/api/reminders?id=" + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: { authorization: "Bearer " + t, "x-jervis-owner-phrase": p }
       })
-      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s === 200) {
+            note("ဖျက်ပြီးပါပြီ။");
+            loadFacts();
+          } else if (o.s === 401) note("သော့စကား မမှန်ပါ။");
+          else note("ဖျက်၍ မရပါ။");
+        })
+        .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); });
+    });
   }
 
   function forgetFact(key) {
     var t = token();
-    var p = askPhrase();
-    if (!t || !p) return;
-    fetch("/api/facts", {
-      method: "DELETE",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + t,
-        "x-jervis-owner-phrase": p
-      },
-      body: JSON.stringify({ key: key })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s !== 200) {
-          memPhrase = null;
-          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "ဖျက်၍ မရပါ။";
-          return;
-        }
-        loadFacts();
+    if (!t) return;
+    askPhrase().then(function (p) {
+      if (!p) return;
+      fetch("/api/facts", {
+        method: "DELETE",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + t,
+          "x-jervis-owner-phrase": p
+        },
+        body: JSON.stringify({ key: key })
       })
-      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s !== 200) {
+            memPhrase = null;
+            memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : "ဖျက်၍ မရပါ။";
+            return;
+          }
+          loadFacts();
+        })
+        .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+    });
   }
 
   /* ------------------------------ builder (code) ---------------------------
@@ -1461,30 +1683,32 @@ export function htmlPage() {
 
   function builderWrite(path, body, done) {
     var t = token();
-    var p = askPhrase("ကုဒ် တည်ဆောက်ရန် သော့စကား ရိုက်ပါ");
-    if (!t || !p) return;
-    buildNote.textContent = "လုပ်ဆောင်နေသည်… (စက္ကန့်အနည်းငယ် ကြာနိုင်သည်)";
-    fetch(path, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + t,
-        "x-jervis-owner-phrase": p
-      },
-      body: JSON.stringify(body)
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s !== 200) {
-          memPhrase = null;
-          buildNote.textContent = (o.b && (o.b.error || o.b.message)) || "မလုပ်နိုင်သေးပါ။";
-          return;
-        }
-        buildNote.textContent = (o.b && o.b.status) || "ပြီးပါပြီ။";
-        if (done) done(o.b);
-        loadBuilder();
+    if (!t) return;
+    askPhrase("ကုဒ် တည်ဆောက်ရန် သော့စကား ရိုက်ပါ").then(function (p) {
+      if (!p) return;
+      buildNote.textContent = "လုပ်ဆောင်နေသည်… (စက္ကန့်အနည်းငယ် ကြာနိုင်သည်)";
+      fetch(path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + t,
+          "x-jervis-owner-phrase": p
+        },
+        body: JSON.stringify(body)
       })
-      .catch(function () { buildNote.textContent = "ဆက်သွယ်၍ မရပါ။"; });
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s !== 200) {
+            memPhrase = null;
+            buildNote.textContent = (o.b && (o.b.error || o.b.message)) || "မလုပ်နိုင်သေးပါ။";
+            return;
+          }
+          buildNote.textContent = (o.b && o.b.status) || "ပြီးပါပြီ။";
+          if (done) done(o.b);
+          loadBuilder();
+        })
+        .catch(function () { buildNote.textContent = "ဆက်သွယ်၍ မရပါ။"; });
+    });
   }
 
   function loadBuilder() {
@@ -1542,26 +1766,30 @@ export function htmlPage() {
           del.className = "ghost";
           del.textContent = "ဖျက်မည်";
           del.addEventListener("click", function () {
-            if (!window.confirm(a.path + " v" + a.version + " ကို ဖျက်မှာ သေချာလား?")) return;
-            // DELETE needs its own call shape; do it directly.
-            var t2 = token();
-            var p2 = askPhrase("ကုဒ် ဖျက်ရန် သော့စကား ရိုက်ပါ");
-            if (!t2 || !p2) return;
-            fetch("/api/builder", {
-              method: "DELETE",
-              headers: {
-                "content-type": "application/json",
-                authorization: "Bearer " + t2,
-                "x-jervis-owner-phrase": p2
-              },
-              body: JSON.stringify({ id: a.id })
-            })
-              .then(function (r) { return r.json().then(function (bb) { return { s: r.status, b: bb }; }); })
-              .then(function (o) {
-                if (o.s !== 200) { memPhrase = null; buildNote.textContent = "ဖျက်၍ မရပါ။"; return; }
-                loadBuilder();
-              })
-              .catch(function () { buildNote.textContent = "ဖျက်၍ မရပါ။"; });
+            askConfirm(a.path + " v" + a.version + " ကို ဖျက်မှာ သေချာလား?").then(function (yes) {
+              if (!yes) return;
+              // DELETE needs its own call shape; do it directly.
+              var t2 = token();
+              if (!t2) return;
+              askPhrase("ကုဒ် ဖျက်ရန် သော့စကား ရိုက်ပါ").then(function (p2) {
+                if (!p2) return;
+                fetch("/api/builder", {
+                  method: "DELETE",
+                  headers: {
+                    "content-type": "application/json",
+                    authorization: "Bearer " + t2,
+                    "x-jervis-owner-phrase": p2
+                  },
+                  body: JSON.stringify({ id: a.id })
+                })
+                  .then(function (r) { return r.json().then(function (bb) { return { s: r.status, b: bb }; }); })
+                  .then(function (o) {
+                    if (o.s !== 200) { memPhrase = null; buildNote.textContent = "ဖျက်၍ မရပါ။"; return; }
+                    loadBuilder();
+                  })
+                  .catch(function () { buildNote.textContent = "ဖျက်၍ မရပါ။"; });
+              });
+            });
           });
           acts.appendChild(copy);
           acts.appendChild(dl);
@@ -1686,7 +1914,7 @@ export function htmlPage() {
     hideStarters();
 
     var shot = pendingImage;
-    var userEl = bubble(text, "user");
+    var userEl = bubble(text, "user", true);
     if (shot) {
       // Shown from the local data URL only; nothing is fetched from a remote host.
       var thumb = document.createElement("img");
@@ -1707,7 +1935,8 @@ export function htmlPage() {
     clearImage();
     saveHistory();
 
-    var replyEl = bubble("", "bot");
+    var replyEl = bubble("", "bot", true);
+    replyEl.classList.add("typing");
     var replyText = "";
     var metaEl = null;
     activeReply = {
@@ -1789,7 +2018,8 @@ export function htmlPage() {
               if (myGen !== gen) return;
               if (event === "delta") {
                 replyText += data.text || "";
-                replyEl.textContent = replyText;
+                replyEl.classList.remove("typing");
+                renderRich(replyEl, replyText);
                 scrollDown();
               } else if (event === "search") {
                 // Telling the owner whether the answer was grounded in a live
@@ -2131,52 +2361,57 @@ export function htmlPage() {
     var k = memKey.value.trim();
     var v = memVal.value.trim();
     if (!t || !k || !v) return;
-    var p = askPhrase();
-    if (!p) return;
-    fetch("/api/brain", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + t,
-        "x-jervis-owner-phrase": p
-      },
-      body: JSON.stringify({ key: k, value: v })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s !== 200) {
-          memPhrase = null;
-          memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : ((o.b && o.b.error) || "သိမ်း၍ မရပါ။");
-          return;
-        }
-        memKey.value = "";
-        memVal.value = "";
-        loadFacts();
+    askPhrase().then(function (p) {
+      if (!p) return;
+      fetch("/api/brain", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + t,
+          "x-jervis-owner-phrase": p
+        },
+        body: JSON.stringify({ key: k, value: v })
       })
-      .catch(function () { memNote.textContent = "သိမ်း၍ မရပါ။"; });
+        .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+        .then(function (o) {
+          if (o.s !== 200) {
+            memPhrase = null;
+            memNote.textContent = o.s === 401 ? "သော့စကား မမှန်ပါ။" : ((o.b && o.b.error) || "သိမ်း၍ မရပါ။");
+            return;
+          }
+          memKey.value = "";
+          memVal.value = "";
+          loadFacts();
+        })
+        .catch(function () { memNote.textContent = "သိမ်း၍ မရပါ။"; });
+    });
   });
 
   document.getElementById("memAll").addEventListener("click", function () {
-    if (!window.confirm("မှတ်ထားတာ အားလုံး ဖျက်မှာ သေချာလား?")) return;
-    var t = token();
-    var p = askPhrase();
-    if (!t || !p) return;
-    fetch("/api/brain", {
-      method: "DELETE",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + t,
-        "x-jervis-owner-phrase": p
-      },
-      // all:true is explicit, never a side effect of a missing key.
-      body: JSON.stringify({ all: true })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s !== 200) { memPhrase = null; memNote.textContent = "သော့စကား မမှန်ပါ။"; return; }
-        loadFacts();
-      })
-      .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+    askConfirm("မှတ်ထားတာ အားလုံး ဖျက်မှာ သေချာလား?").then(function (yes) {
+      if (!yes) return;
+      var t = token();
+      if (!t) return;
+      askPhrase().then(function (p) {
+        if (!p) return;
+        fetch("/api/brain", {
+          method: "DELETE",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + t,
+            "x-jervis-owner-phrase": p
+          },
+          // all:true is explicit, never a side effect of a missing key.
+          body: JSON.stringify({ all: true })
+        })
+          .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+          .then(function (o) {
+            if (o.s !== 200) { memPhrase = null; memNote.textContent = "သော့စကား မမှန်ပါ။"; return; }
+            loadFacts();
+          })
+          .catch(function () { memNote.textContent = "ဖျက်၍ မရပါ။"; });
+      });
+    });
   });
 
   document.getElementById("unlockGo").addEventListener("click", doUnlock);
