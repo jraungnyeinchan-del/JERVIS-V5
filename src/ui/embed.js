@@ -36,25 +36,42 @@ body{
   font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Myanmar",sans-serif;
 }
 #log{flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px}
+/* Burmese typography parity with the main page (Design Arena round
+   da-2026-11-27-002). line-break:normal keeps Myanmar syllables whole and the
+   taller line-height leaves room for stacked consonants and tone marks; the old
+   the old strict break mode + 1.55 here reintroduced the clipping the main page fixed.
+   Narrow frames also get more bubble width. */
 .msg{
   max-width:88%; padding:9px 12px; border-radius:12px; white-space:pre-wrap;
-  overflow-wrap:anywhere; line-break:strict;
+  overflow-wrap:break-word; line-break:normal; word-break:normal; line-height:1.95;
 }
+@media (max-width:420px){.msg{max-width:96%}}
 .msg.bot{align-self:flex-start; background:var(--panel); border:1px solid var(--line)}
 .msg.user{align-self:flex-end; background:var(--user); border:1px solid #27384f}
 .msg.note{align-self:center; color:var(--dim); font-size:11.5px; text-align:center}
-.composer{display:flex; gap:8px; padding:10px; border-top:1px solid var(--line)}
+.composer{display:flex; flex-wrap:wrap; gap:8px; padding:10px; border-top:1px solid var(--line)}
 textarea{
-  flex:1; resize:none; min-height:42px; max-height:120px;
+  flex:1; min-width:0; resize:none; min-height:42px; max-height:120px;
   background:var(--panel); color:var(--fg); border:1px solid var(--line);
   border-radius:12px; padding:10px 12px; font:inherit; outline:none;
 }
 textarea:focus{border-color:var(--accent)}
 button{
   font:inherit; font-weight:600; border:0; border-radius:12px; padding:0 16px;
+  min-height:42px; min-width:64px;
   background:var(--accent); color:#04121f; cursor:pointer;
 }
 button:disabled{opacity:.45}
+button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.meta{align-self:flex-start; font-size:11px; color:var(--dim); margin:-4px 0 0 6px}
+.retry{background:none; border:1px solid var(--accent); color:var(--accent);
+  border-radius:999px; padding:8px 14px; font-size:12.5px;
+  align-self:flex-start; min-height:0; min-width:0}
+.jump{position:fixed; left:50%; transform:translateX(-50%);
+  bottom:calc(58px + env(safe-area-inset-bottom)); z-index:10;
+  background:var(--panel); color:var(--accent); border:1px solid var(--accent);
+  border-radius:999px; padding:6px 12px; font-size:12px;
+  min-height:0; min-width:0}
 .rich{display:flex; flex-direction:column; gap:5px}
 .rich p{margin:0; white-space:pre-wrap}
 .rich h3,.rich h4,.rich h5{margin:3px 0 0; font-size:14.5px; line-height:1.6; font-weight:650}
@@ -76,6 +93,12 @@ button:disabled{opacity:.45}
 
 export function htmlEmbed() {
   // No backticks inside the script (outer template literal), no innerHTML.
+  //
+  // HOST INTEGRATION (round da-2026-11-27-002): the host page chooses the
+  // iframe's size and should give the frame a meaningful title, e.g.
+  //   <iframe src="/embed#t=..." title="JERVIS chat" width="380" height="560">
+  // Recommended minimum 320x420. Tab moves into and out of the frame like any
+  // element; the widget never steals focus or scroll from the host page.
   return `<!doctype html>
 <html lang="my">
 <head>
@@ -92,7 +115,7 @@ export function htmlEmbed() {
   <div class="msg bot">မင်္ဂလာပါ။ ကျွန်ုပ်က JERVIS ဖြစ်ပါသည်။ မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါသည်။</div>
 </div>
 <div class="composer">
-  <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
+  <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…" aria-label="မေးခွန်း ရေးပါ"></textarea>
   <button id="send">ပို့</button>
 </div>
 <script>
@@ -194,6 +217,61 @@ export function htmlEmbed() {
       .join(" ");
   }
 
+  /* Failure recovery and follow-scroll (accepted findings, Design Arena round
+     da-2026-11-27-002): a broken stream used to be replaced wholesale by
+     "cannot connect", throwing away whatever had arrived. Now the partial reply
+     is kept and marked incomplete, with a persistent manual retry. /api/chat is
+     a stateless completion relay (no tools, no stored side effects), so retry
+     cannot repeat an action - only spend tokens again, which is the owner's
+     call. Follow new content only while the reader is near the bottom. */
+  var jumpEl = null;
+  function nearBottom() {
+    return log.scrollHeight - log.scrollTop - log.clientHeight < 72;
+  }
+  function showJump() {
+    if (!jumpEl) {
+      jumpEl = document.createElement("button");
+      jumpEl.className = "jump";
+      jumpEl.setAttribute("aria-label", "အောက်ဆုံးသို့ သွားမည်");
+      jumpEl.textContent = "⬇အောက်ဆုံး";
+      jumpEl.addEventListener("click", function () {
+        log.scrollTop = log.scrollHeight;
+        hideJump();
+      });
+      document.body.appendChild(jumpEl);
+    }
+    jumpEl.hidden = false;
+  }
+  function hideJump() { if (jumpEl) jumpEl.hidden = true; }
+  function followScroll() {
+    if (nearBottom()) { log.scrollTop = log.scrollHeight; hideJump(); }
+    else { showJump(); }
+  }
+  log.addEventListener("scroll", function () { if (nearBottom()) hideJump(); });
+
+  function markIncomplete(reply, acc, text, statusText) {
+    reply.classList.remove("typing");
+    if (acc) {
+      renderRich(reply, acc);
+      var tag = document.createElement("div");
+      tag.className = "meta";
+      tag.textContent = "မပြီး — အဖြေ ပြတ်သွားသည်";
+      reply.appendChild(tag);
+    } else {
+      reply.textContent = statusText || "ဆက်သွယ်၍ မရပါ။";
+    }
+    var retry = document.createElement("button");
+    retry.className = "retry";
+    retry.setAttribute("aria-label", "ထပ်စမ်းမည်");
+    retry.textContent = "↻ ထပ်စမ်း";
+    retry.addEventListener("click", function () {
+      retry.remove();
+      attempt(text);
+    });
+    log.appendChild(retry);
+    followScroll();
+  }
+
   function send() {
     if (busy) return;
     var t = token();
@@ -203,11 +281,16 @@ export function htmlEmbed() {
     }
     var text = input.value.trim();
     if (!text) return;
-    busy = true;
-    sendBtn.disabled = true;
     input.value = "";
     bubble(text, "user", true);
     historyMsgs.push({ role: "user", content: text });
+    attempt(text);
+  }
+
+  function attempt(text) {
+    busy = true;
+    sendBtn.disabled = true;
+    var t = token();
 
     var reply = bubble("", "bot", true);
     reply.classList.add("typing");
@@ -223,9 +306,8 @@ export function htmlEmbed() {
       body: JSON.stringify({ messages: historyMsgs.slice(-12) })
     }).then(function (res) {
       if (!res.ok || !res.body) {
-        reply.classList.remove("typing");
-        reply.textContent = "ဆက်သွယ်၍ မရပါ (HTTP " + res.status + ")။";
-        finish();
+        markIncomplete(reply, acc, text, "ဆက်သွယ်၍ မရပါ (HTTP " + res.status + ")။");
+        finish(false);
         return;
       }
       var reader = res.body.getReader();
@@ -235,7 +317,7 @@ export function htmlEmbed() {
         return reader.read().then(function (r) {
           if (r.done) {
             if (!started && !acc) { reply.classList.remove("typing"); reply.textContent = "အဖြေ မရပါ။"; }
-            finish();
+            finish(true);
             return;
           }
           buf += decoder.decode(r.value, { stream: true });
@@ -252,7 +334,7 @@ export function htmlEmbed() {
               acc += payload.text;
               if (!started) { started = true; reply.classList.remove("typing"); }
               renderRich(reply, acc);
-              log.scrollTop = log.scrollHeight;
+              followScroll();
             }
           });
           return pump();
@@ -260,13 +342,14 @@ export function htmlEmbed() {
       }
       return pump();
     }).catch(function () {
-      reply.classList.remove("typing");
-      reply.textContent = "ဆက်သွယ်၍ မရပါ။";
-      finish();
+      markIncomplete(reply, acc, text);
+      finish(false);
     });
 
-    function finish() {
-      if (acc) historyMsgs.push({ role: "assistant", content: acc });
+    function finish(ok) {
+      // Only a completed reply joins history: a partial answer is not an
+      // assistant turn, and a retry must re-ask from the original question.
+      if (ok && acc) historyMsgs.push({ role: "assistant", content: acc });
       busy = false;
       sendBtn.disabled = false;
     }
@@ -274,7 +357,9 @@ export function htmlEmbed() {
 
   sendBtn.addEventListener("click", send);
   input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    // Enter sends only outside input-method composition (isComposing / keyCode
+    // 229): a Burmese IME Enter confirms a segment, it must not send the draft.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       send();
     }

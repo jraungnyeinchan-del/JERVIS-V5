@@ -435,7 +435,7 @@ export function htmlPage() {
 <section class="setup" id="unlockPanel" hidden>
   <div><b>ပိုင်ရှင် သော့စကား</b></div>
   <div class="hint">သင့်ဖုန်းထဲတွင်သာ သိမ်းထားမည်။ Reload လုပ်ရင် ပြန်ဖွင့်ရမည်။</div>
-  <input id="phrase" type="password" autocomplete="off" spellcheck="false" placeholder="သော့စကား">
+  <input id="phrase" type="password" autocomplete="off" spellcheck="false" placeholder="သော့စကား" aria-label="သော့စကား">
   <div class="row">
     <button id="unlockGo">ဖွင့်မည်</button>
     <button class="ghost" id="unlockCancel">မလုပ်တော့</button>
@@ -473,7 +473,7 @@ export function htmlPage() {
 <div class="composer">
   <button class="attach" id="attach" aria-label="ပုံ ထည့်">＋</button>
   <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-  <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…"></textarea>
+  <textarea id="input" rows="1" placeholder="မေးခွန်း ရေးပါ…" aria-label="မေးခွန်း ရေးပါ"></textarea>
   <button class="attach" id="micBtn" title="အသံဖြင့် ပြောမည်">🎤</button>
   <button id="agentBtn" class="ghost" title="Agent မုဒ် — အလုပ်လုပ်ပြီးမှ ဖြေမည်">🤖</button>
   <button id="send">ပို့</button>
@@ -1199,6 +1199,7 @@ export function htmlPage() {
       var input = document.createElement("input");
       input.className = "sheet-input";
       input.placeholder = placeholder || "";
+      input.setAttribute("aria-label", title);
       if (opts && opts.secret) {
         input.type = "password";
         input.autocomplete = "off";
@@ -1218,7 +1219,7 @@ export function htmlPage() {
       ok.addEventListener("click", function () { done(input.value); });
       cancel.addEventListener("click", function () { done(null); });
       input.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter") done(input.value);
+        if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) done(input.value);
       });
       /* Sheet-level keys (ARIA APG modal dialog pattern): Escape closes, Tab
          cycles inside the sheet. Listened on the backdrop so the keys work no
@@ -2312,7 +2313,9 @@ export function htmlPage() {
   });
 
   input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    // isComposing / keyCode 229: an IME Enter confirms a segment, it must not
+    // send the draft (Burmese keyboards on Android).
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       send();
     }
