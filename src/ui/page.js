@@ -267,6 +267,17 @@ button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
   max-width:86vw; text-align:center; transition:opacity .22s, transform .22s;
   box-shadow:0 6px 24px rgba(0,0,0,.35)}
 .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+/* ---- Stage 12 -- specialist-advice polish -------------------------------
+   Accepted findings from Design Arena round da-2026-11-27-001. The message
+   column is capped and centred on wide screens (prose past ~90ch is tiring to
+   read), and a jump-to-latest control backs conditional auto-follow. The dark
+   anchor stays #0b0f14. */
+main{ padding-inline:max(14px, calc((100% - 920px) / 2)); }
+.jump{position:fixed; left:50%; transform:translateX(-50%);
+  bottom:calc(84px + env(safe-area-inset-bottom)); z-index:40;
+  background:var(--panel-2); color:var(--fg); border:1px solid var(--accent);
+  border-radius:999px; padding:8px 14px; font-size:12.5px; font-weight:600;
+  cursor:pointer; min-width:0; box-shadow:0 6px 20px rgba(0,0,0,.4)}
 `;
 
 /**
@@ -338,17 +349,17 @@ export function htmlPage() {
 <header>
   <h1>JERVIS <b>V5</b></h1>
   <button class="ghost" id="newchat">အသစ်</button>
-  <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်">🧠</button>
-  <button class="ghost" id="buildBtn" title="ကုဒ် တည်ဆောက်">🧱</button>
-  <button class="ghost" id="studyBtn" title="လေ့လာထားသည်">📚</button>
-  <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
-  <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
-  <button class="ghost" id="showBtn" title="ဦးနှောက် ပြခန်း">🏛</button>
+  <button class="ghost" id="memBtn" title="မှတ်ဉာဏ်" aria-label="မှတ်ဉာဏ်">🧠</button>
+  <button class="ghost" id="buildBtn" title="ကုဒ် တည်ဆောက်" aria-label="ကုဒ် တည်ဆောက်">🧱</button>
+  <button class="ghost" id="studyBtn" title="လေ့လာထားသည်" aria-label="လေ့လာထားသည်">📚</button>
+  <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်" aria-label="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
+  <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး" aria-label="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
+  <button class="ghost" id="showBtn" title="ဦးနှောက် ပြခန်း" aria-label="ဦးနှောက် ပြခန်း">🏛</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
        different questions deserve two indicators. -->
-  <button class="chip lock" id="lock" hidden>🔒</button>
+  <button class="chip lock" id="lock" aria-label="သော့" hidden>🔒</button>
 </header>
 
 <main id="log">
@@ -1174,10 +1185,14 @@ export function htmlPage() {
    * same answers, a proper surface. */
   function askText(title, placeholder, opts) {
     return new Promise(function (resolve) {
+      var opener = document.activeElement;
       var back = document.createElement("div");
       back.className = "sheet-back";
       var sheet = document.createElement("div");
       sheet.className = "sheet";
+      sheet.setAttribute("role", "dialog");
+      sheet.setAttribute("aria-modal", "true");
+      sheet.setAttribute("aria-label", title);
       var h = document.createElement("div");
       h.className = "sheet-title";
       h.textContent = title;
@@ -1197,13 +1212,27 @@ export function htmlPage() {
       cancel.textContent = "မလုပ်တော့ပါ";
       function done(value) {
         if (back.parentNode) back.parentNode.removeChild(back);
+        if (opener && opener.focus) { try { opener.focus(); } catch (e) { /* gone */ } }
         resolve(value);
       }
       ok.addEventListener("click", function () { done(input.value); });
       cancel.addEventListener("click", function () { done(null); });
       input.addEventListener("keydown", function (ev) {
         if (ev.key === "Enter") done(input.value);
-        if (ev.key === "Escape") done(null);
+      });
+      /* Sheet-level keys (ARIA APG modal dialog pattern): Escape closes, Tab
+         cycles inside the sheet. Listened on the backdrop so the keys work no
+         matter which control holds focus, and focus returns to the opener. */
+      back.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") { ev.preventDefault(); done(null); return; }
+        if (ev.key !== "Tab") return;
+        var list = sheet.querySelectorAll("button, input");
+        if (!list.length) return;
+        var first = list[0];
+        var last = list[list.length - 1];
+        if (!sheet.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+        else if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+        else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
       });
       row.appendChild(ok);
       row.appendChild(cancel);
@@ -1219,10 +1248,14 @@ export function htmlPage() {
 
   function askConfirm(title) {
     return new Promise(function (resolve) {
+      var opener = document.activeElement;
       var back = document.createElement("div");
       back.className = "sheet-back";
       var sheet = document.createElement("div");
       sheet.className = "sheet";
+      sheet.setAttribute("role", "dialog");
+      sheet.setAttribute("aria-modal", "true");
+      sheet.setAttribute("aria-label", title);
       var h = document.createElement("div");
       h.className = "sheet-title";
       h.textContent = title;
@@ -1235,10 +1268,23 @@ export function htmlPage() {
       no.textContent = "မလုပ်တော့ပါ";
       function done(value) {
         if (back.parentNode) back.parentNode.removeChild(back);
+        if (opener && opener.focus) { try { opener.focus(); } catch (e) { /* gone */ } }
         resolve(value);
       }
       yes.addEventListener("click", function () { done(true); });
       no.addEventListener("click", function () { done(false); });
+      /* Same modal-key contract as askText: Escape cancels, Tab stays inside. */
+      back.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") { ev.preventDefault(); done(false); return; }
+        if (ev.key !== "Tab") return;
+        var list = sheet.querySelectorAll("button, input");
+        if (!list.length) return;
+        var first = list[0];
+        var last = list[list.length - 1];
+        if (!sheet.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+        else if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+        else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+      });
       row.appendChild(yes);
       row.appendChild(no);
       sheet.appendChild(h);
@@ -1246,6 +1292,9 @@ export function htmlPage() {
       back.appendChild(sheet);
       back.addEventListener("click", function (ev) { if (ev.target === back) done(false); });
       document.body.appendChild(back);
+      // Initial focus on the least destructive action (ARIA APG alert-dialog
+      // guidance): confirming here destroys data, cancelling does not.
+      no.focus();
     });
   }
 
@@ -1309,6 +1358,32 @@ export function htmlPage() {
   function scrollDown() {
     log.scrollTop = log.scrollHeight;
   }
+
+  /* Conditional auto-follow (accepted finding, Design Arena round
+     da-2026-11-27-001): the stream used to yank the view to the bottom on every
+     token, which threw away the place of anyone reading an earlier message.
+     Follow only while the reader is already near the bottom; otherwise hold
+     their place and offer a jump control. */
+  function nearBottom() {
+    return log.scrollHeight - log.scrollTop - log.clientHeight < 96;
+  }
+  var jumpEl = null;
+  function showJump() {
+    if (!jumpEl) {
+      jumpEl = document.createElement("button");
+      jumpEl.className = "jump";
+      jumpEl.setAttribute("aria-label", "အောက်ဆုံးသို့ သွားမည်");
+      jumpEl.textContent = "⬇ အောက်ဆုံး သို့";
+      jumpEl.addEventListener("click", function () { scrollDown(); hideJump(); });
+      document.body.appendChild(jumpEl);
+    }
+    jumpEl.hidden = false;
+  }
+  function hideJump() { if (jumpEl) jumpEl.hidden = true; }
+  function followScroll() {
+    if (nearBottom()) { scrollDown(); hideJump(); } else { showJump(); }
+  }
+  log.addEventListener("scroll", function () { if (nearBottom()) hideJump(); });
 
   function setChip(text, cls) {
     statusEl.textContent = text;
@@ -2020,7 +2095,7 @@ export function htmlPage() {
                 replyText += data.text || "";
                 replyEl.classList.remove("typing");
                 renderRich(replyEl, replyText);
-                scrollDown();
+                followScroll();
               } else if (event === "search") {
                 // Telling the owner whether the answer was grounded in a live
                 // search is not decoration: a confidently worded answer from
@@ -2071,7 +2146,7 @@ export function htmlPage() {
                   replyEl.remove();
                   note("အမှား · " + (data.code || "?") + " · " + (data.message || ""));
                 }
-                scrollDown();
+                followScroll();
               }
             });
             return pump();
@@ -2090,7 +2165,7 @@ export function htmlPage() {
           stampTime(replyEl);
           speak(replyText);
         } else if (replyEl.isConnected) replyEl.remove();
-        scrollDown();
+        followScroll();
       })
       .catch(function (err) {
         if (err && err.message === "answered") return;

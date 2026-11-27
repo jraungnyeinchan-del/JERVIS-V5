@@ -1,0 +1,75 @@
+{
+  "task_id": "da-2026-11-27-001",
+  "specialist": "design_arena",
+  "task_type": "review_ui",
+  "summary": "The described UI has a useful foundation for daily assistant work: a focused chat surface, structured replies, streaming feedback, and mobile-friendly prompt patterns. The largest opportunities are readable reply hierarchy, accessible interaction states, and reliable mobile layout. This is a review of the description, not of the actual interface.",
+  "findings": [
+    "Strength: Rich-text replies can provide structure that makes long answers easier to scan, provided the content and rendering use that structure appropriately.",
+    "Strength: A full-height chat and streaming indicator support a focused conversational workflow and can communicate that a response is in progress.",
+    "Strength: Bottom sheets are a plausible mobile pattern, and the embeddable widget can make the assistant available in context.",
+    "Potential weakness: Rich-text support alone does not prevent long walls of text; response organization, readable line length, and separation between sections also matter.",
+    "Potential weakness: Streaming, toasts, bottom sheets, and a compact widget introduce accessibility and interaction risks, but the brief does not establish whether those risks are present in the implementation.",
+    "Potential weakness: The description does not specify how the interface handles a long response, interrupted streaming, keyboard obstruction, or a user reading earlier messages."
+  ],
+  "evidence": [
+    "The brief specifies headings, bold, lists, inline code, and fenced code blocks, and asks for clear reply hierarchy without long walls of text.",
+    "The brief specifies a full-height chat page, streaming replies, and a typing indicator.",
+    "The brief specifies modal bottom sheets for text and confirmation prompts, small toasts, and an embeddable mini-chat widget.",
+    "The audience uses both phone and desktop; the brief does not describe viewport, keyboard, scroll, or failure handling.",
+    "WCAG 2.2 specifies a minimum 4.5:1 contrast ratio for normal text, with exceptions including large text [2]: https://www.w3.org/TR/WCAG22/.",
+    "The WAI-ARIA modal dialog pattern describes focus management, keyboard interaction, and returning focus after closing [8]: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/."
+  ],
+  "recommendations": [
+    "1. Highest impact — Make replies comfortably scannable: constrain the message column on wide screens, keep it fluid on phones, and define consistent spacing for paragraphs, headings, lists, and code blocks. Prefer concise sections and meaningful headings where useful, without forcing headings into every reply.",
+    "2. Highest impact — Make the conversation robust on mobile and during streaming: keep the composer reachable above the on-screen keyboard where the browser permits, respect device safe areas, and maintain a clear distinction between the message history and composer. Auto-follow a streaming reply only while the user is near the bottom; otherwise preserve their reading position and offer a jump-to-latest control.",
+    "3. Highest impact — Make core interactions accessible: use semantic message content and labeled controls; provide visible keyboard focus; manage focus within modal sheets and restore it on close; expose meaningful stream and error status without announcing each token; and ensure important errors remain available beyond a fleeting toast.",
+    "Define a small set of semantic tokens for page background, message surfaces, primary and secondary text, borders, focus, and statuses. Retain #0b1220 as the dark-theme anchor; choose and verify actual foreground and surface combinations rather than assuming the anchor guarantees contrast.",
+    "Use a restrained type hierarchy: readable body text with comfortable line spacing, headings differentiated by size and weight, and monospace for code. Avoid making secondary text so dim or small that it becomes difficult to read.",
+    "Give message groups and reply sections more separation than related elements within them. Align message content, headings, lists, and actions consistently; use borders or spacing rather than relying only on color to distinguish regions.",
+    "Allow long code blocks to scroll horizontally within their own container rather than widening the page. Preserve indentation and make any copy control keyboard-accessible with an accessible name and confirmation.",
+    "For bottom sheets, provide a visible title and close or cancel action. Move focus into the sheet, keep keyboard focus within it while modal, support Escape where appropriate, and return focus to the invoking control when it closes.",
+    "Treat typing and streaming as distinct, understandable states. Announce a brief status at meaningful boundaries rather than continuously; expose interruption or failure with a persistent explanation and an appropriate retry option when retry is safe.",
+    "Keep toast text readable and available long enough to perceive; do not make a transient toast the sole record of a consequential failure. Avoid announcing routine visual updates assertively.",
+    "For the embedded widget, use a clearly named launcher and close control, preserve usable content and controls at narrow widths, and avoid obscuring critical host-page content where practical. Test focus and announcement behavior in the actual embedding method.",
+    "Apply these refinements within the existing single-page delivery model; no separate development server is required."
+  ],
+  "alternatives": [
+    "A full-width desktop transcript loses to a constrained reading column because very long lines can make prose harder to follow; allow more width where code or the user's task benefits.",
+    "Automatically scrolling to the newest token at all times loses to conditional auto-follow because it can interrupt someone reading or selecting earlier content.",
+    "Announcing every streamed fragment loses to concise state announcements because repeated speech can overwhelm assistive-technology users.",
+    "Replacing all bottom sheets with dialogs everywhere loses to adapting the presentation by viewport: sheets may work well on phones, while a centered dialog may be clearer on desktop. Both require equivalent accessible behavior.",
+    "Adding a separate component framework or development server is not necessary for these recommendations and would introduce complexity outside the stated delivery constraint."
+  ],
+  "assumptions": [
+    "The owner can change the single page's markup, styling, and client-side behavior served by the existing Worker.",
+    "The owner wants to retain the existing chat-centered interaction and dark theme rather than undertake a product redesign.",
+    "Conditional auto-follow and persistent error presentation are feasible within the existing streaming behavior; this requires implementation verification.",
+    "Suggested sectioning is compatible with the product's response-generation and rendering behavior; it cannot guarantee that every answer will be concise."
+  ],
+  "unknowns": [
+    "No screenshot, live interface, markup, source code, or interaction recording was supplied, so the current visual quality and actual defects cannot be verified.",
+    "Current typography, spacing, colors beyond the anchor, contrast ratios, focus indicators, target sizes, and responsive breakpoints are unknown.",
+    "The existing scroll behavior, stream completion and failure states, and on-screen keyboard behavior are unknown.",
+    "The widget's embedding mechanism, size constraints, host-page interactions, and focus behavior are unknown.",
+    "The current accessibility support, including screen-reader announcements and modal semantics, has not been tested.",
+    "The length and structure of typical responses, and the owner's main recurring tasks, are unknown."
+  ],
+  "risks": [
+    "A narrow reading column or larger spacing could make code and dense technical content less efficient; test representative replies and permit local code scrolling.",
+    "Changing auto-scroll behavior could make new responses appear hidden; make the jump-to-latest control clear and verify when auto-follow resumes.",
+    "Incorrect live-region or focus handling can make accessibility worse, especially during streaming or inside an embedded widget.",
+    "Keyboard and viewport behavior vary across mobile browsers; a layout that works on one device may hide the composer on another.",
+    "Dark-theme refinements can reduce contrast or create inconsistent surfaces if actual color combinations are not measured."
+  ],
+  "verification_needed": [
+    "Review real screenshots and representative short, long, list-heavy, and code-heavy responses on phone and desktop before deciding exact type sizes, widths, and spacing.",
+    "Test mobile keyboard appearance, safe areas, orientation changes, browser zoom, long messages, and scrolling away from and back to a streaming reply.",
+    "Measure actual text and interface contrast against their rendered backgrounds, including focus and status states; check WCAG 2.2 applicability and exceptions.",
+    "Complete keyboard-only tests for the composer, message actions, bottom sheets, and widget, including focus entry, containment, close, and restoration.",
+    "Test with screen readers on the owner's actual phone and desktop platforms: confirm that streaming does not produce excessive announcements and that errors remain discoverable.",
+    "Simulate interrupted streams and failed actions; verify that messages, retry options, and any retained user input are understandable and safe.",
+    "Test the widget on representative host pages, including narrow screens, zoom, keyboard navigation, stacking, and focus return.",
+    "Ask the owner to complete routine tasks and report where reading, navigation, or recovery feels uncomfortable; revise the hierarchy based on observed friction."
+  ],
+  "confidence": 0.7
+}

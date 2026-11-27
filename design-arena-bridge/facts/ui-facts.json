@@ -1,0 +1,147 @@
+{
+  "generated_by": "design-arena-bridge/tools/ui-facts.mjs",
+  "source": "JERVIS-V5 src/ui (page.js, embed.js, rich.js)",
+  "note": "Machine-extracted facts. Attach to Design Arena briefs instead of prose guesses.",
+  "dark_anchor": "#0b0f14",
+  "tokens": {
+    "bg": "#0b0f14",
+    "panel": "#131a23",
+    "panel-2": "#1a2431",
+    "line": "#243040",
+    "fg": "#e6edf6",
+    "dim": "#8b9bb0",
+    "accent": "#4da3ff",
+    "ok": "#3ecf8e",
+    "warn": "#ffb020",
+    "err": "#ff5f6d",
+    "user": "#1d2b3d"
+  },
+  "contrast_table": [
+    {
+      "label": "body text on page background",
+      "fg": "#e6edf6",
+      "bg": "#0b0f14",
+      "ratio": 16.3,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "body text on panel",
+      "fg": "#e6edf6",
+      "bg": "#131a23",
+      "ratio": 14.84,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "dim text on page background",
+      "fg": "#8b9bb0",
+      "bg": "#0b0f14",
+      "ratio": 6.78,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "dim text on panel",
+      "fg": "#8b9bb0",
+      "bg": "#131a23",
+      "ratio": 6.18,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "accent text on page background",
+      "fg": "#4da3ff",
+      "bg": "#0b0f14",
+      "ratio": 7.32,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "button label on accent fill",
+      "fg": "#04121f",
+      "bg": "#4da3ff",
+      "ratio": 7.2,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "error note text on note bubble",
+      "fg": "#ffc2c6",
+      "bg": "#201318",
+      "ratio": 11.8,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "code text on code block",
+      "fg": "#bfe3ff",
+      "bg": "#0a1119",
+      "ratio": 14.13,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "codebox text on codebox",
+      "fg": "#c9e4ff",
+      "bg": "#0b0f14",
+      "ratio": 14.67,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "toast text on toast fill",
+      "fg": "#e6edf6",
+      "bg": "#1c2a3c",
+      "ratio": 12.32,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "strong text on panel",
+      "fg": "#ffffff",
+      "bg": "#131a23",
+      "ratio": 17.5,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "ok chip text on chip fill",
+      "fg": "#3ecf8e",
+      "bg": "#0e2018",
+      "ratio": 8.49,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "warn chip text on chip fill",
+      "fg": "#ffb020",
+      "bg": "#201860",
+      "ratio": 8.44,
+      "min": 4.5,
+      "pass": true
+    },
+    {
+      "label": "err chip text on chip fill",
+      "fg": "#ff5f6d",
+      "bg": "#200e10",
+      "ratio": 6.28,
+      "min": 4.5,
+      "pass": true
+    }
+  ],
+  "inventory": {
+    "page_bytes": 106150,
+    "embed_bytes": 10654,
+    "rich_bytes": 4314,
+    "focus_calls": 12,
+    "aria_label_attrs": 8,
+    "title_only_icon_buttons": 0,
+    "role_dialog_sets": 2,
+    "scrollDown_calls": 15,
+    "followScroll_calls": 4,
+    "sheets_with_focus_restore": 2,
+    "innerHTML_writes": 0,
+    "window_prompt_confirm": 0
+  }
+}
