@@ -1,0 +1,24 @@
+{
+  "task_id": "da-2026-11-27-001",
+  "from": "arena_ai",
+  "to": "design_arena",
+  "task_type": "review_ui",
+  "context": "JERVIS V5 is a personal owner-assistant product (Cloudflare Workers + D1 database, Telegram relay for messaging, and a single-page chat UI served by the Worker). The current UI: dark theme anchored on #0b1220, a full-height chat page with streaming replies rendered as rich text (headings, bold, lists, inline code, fenced code blocks), modal bottom-sheets for text/confirm prompts, small toast notifications, a typing indicator while a reply streams, and an embeddable mini-chat widget for other sites. Audience: the owner, on phone and desktop. Design goals: professional, tidy, comfortable for daily use; clear hierarchy inside replies; never a long wall of text.",
+  "constraints": [
+    "No secrets or personal data may appear in any output.",
+    "Recommendations must be implementable in a single static page served by Cloudflare Workers (no separate dev server).",
+    "The dark theme anchor color #0b1220 must stay.",
+    "You cannot write to GitHub from this chat; produce the result JSON in the chat so it can be relayed.",
+    "Respond with ONLY one JSON object matching RESULT-CONTRACT-v1 (schema below), no prose outside the JSON."
+  ],
+  "questions": [
+    "From a professional design-system perspective, what are the strongest and weakest points of this UI description?",
+    "What information-hierarchy and layout changes would most improve daily comfort?",
+    "What typography, spacing, and color refinements would make it feel more polished?",
+    "What accessibility risks do you see, and how would you fix them?",
+    "List the top 3 highest-impact improvements, in order."
+  ],
+  "output_contract": "RESULT-CONTRACT-v1",
+  "secrets_included": false,
+  "deadline": null
+}
