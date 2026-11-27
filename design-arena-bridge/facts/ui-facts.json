@@ -131,11 +131,11 @@
     }
   ],
   "inventory": {
-    "page_bytes": 106150,
-    "embed_bytes": 10654,
+    "page_bytes": 106460,
+    "embed_bytes": 14633,
     "rich_bytes": 4314,
     "focus_calls": 12,
-    "aria_label_attrs": 8,
+    "aria_label_attrs": 10,
     "title_only_icon_buttons": 0,
     "role_dialog_sets": 2,
     "scrollDown_calls": 15,

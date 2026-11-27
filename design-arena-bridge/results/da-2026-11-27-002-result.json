@@ -1,0 +1,70 @@
+{
+  "task_id": "da-2026-11-27-002",
+  "specialist": "design_arena",
+  "task_type": "analyze_ux",
+  "summary": "Prioritize narrow-frame usability, accessible names and keyboard behavior, preservation of partial replies on failure, and verification of Burmese rendering. The main page's measured typography fix is the best starting point for the embed, but the extracted facts do not prove how the widget currently behaves in browsers or with assistive technology.",
+  "findings": [
+    "In narrow frames, the composer is likely to run out of usable text-entry width first; an 88% bubble cap also leaves little room for long words, links, lists, and code. The actual breaking width is unknown.",
+    "The iframe is embedded directly: there is no launcher or close control to review. The host controls the frame's placement and size, while the widget controls its internal layout and scrolling.",
+    "Replacing a reply with 'cannot connect' and offering no retry is insufficient recovery. The brief also identifies no mid-stream error UI, so users may not know whether a partial reply is complete.",
+    "The embed's line-break:strict and 1.55 line-height differ from the main page's measured Burmese fix. This creates a plausible regression risk, not proof that clipping or poor wrapping currently occurs.",
+    "The extracted inventory reports no aria-labels and no focus management in the embed. That warrants investigation, but does not by itself prove controls lack accessible names or that keyboard focus is broken.",
+    "All 14 tested color pairs reportedly pass 4.5:1; this is positive evidence for those pairs, not proof that every component state, focus indicator, or text combination is accessible."
+  ],
+  "evidence": [
+    "Source-extracted facts: the embed has a scrollable flex-column log, 88% maximum bubble width, 15px body text, an auto-growing textarea capped at 120px, a send button, streamed rich-text replies, and a typing indicator.",
+    "Source-extracted facts: Enter sends and Shift+Enter inserts a newline; connection failure replaces the reply bubble text, with no retry control or mid-stream error UI.",
+    "Source-extracted facts: the main page uses line-break:normal, word-break:normal, and line-height 1.95 for Burmese, while the embed uses line-break:strict and line-height 1.55.",
+    "W3C identifies an iframe title as a way to label the frame for users and distinguishes it from the frame's scripting name. [3]",
+    "W3C guidance requires that keyboard users be able to leave a component without a keyboard trap. [7]",
+    "CSS Text notes that line-breaking units in Myanmar script can encompass an entire syllable and more than one Unicode grapheme cluster. [17]"
+  ],
+  "recommendations": [
+    "Priority 1 — responsive layout: let the composer shrink without overflowing, reserve a usable send target, and switch to a stacked composer when a side-by-side row leaves too little typing space. Test the threshold rather than choosing it arbitrarily.",
+    "Let bubbles use more available width in narrow frames, wrap ordinary text and long links safely, and allow fenced code to scroll horizontally within its own bounded region when preserving code layout is necessary. Avoid page-wide horizontal scrolling.",
+    "Keep the log and composer usable within the frame's available height. Provide the host with recommended minimum dimensions and a clear fallback for frames too small to show both; an iframe cannot guarantee usability at every host-selected size.",
+    "Do not capture host-page scrolling or automatically move focus into the widget. Scroll the message log independently; follow new content only when the reader is already near the bottom, and offer a way to return to the latest message when they are reading earlier content.",
+    "Treat the iframe as an ordinary part of the host's tab order: allow Tab and Shift+Tab to enter and leave naturally, retain visible focus, and never move focus when a message streams or completes. Ask the host to give each iframe a meaningful, distinguishable title. [3][7]",
+    "Scope keyboard handling to the widget's composer. Enter may send and Shift+Enter may add a line, but Enter must not send while an input method is composing text. Do not intercept shortcuts or submissions belonging to host forms or other widgets.",
+    "Give the textarea a programmatic name, retain a clear accessible name for the send button, and expose a concise connection and response status. Announce a completed reply or meaningful failure without announcing every streamed token; verify the chosen announcement strategy with screen readers.",
+    "On failure, preserve the user's sent message and any partial assistant reply, mark the response as incomplete when appropriate, and show a persistent, accessible retry action plus a concise explanation. Preserve unsent composer text.",
+    "Before enabling retry, determine whether the request was accepted or completed. Avoid silently duplicating a request that may have side effects; use request identification or another verified safe retry mechanism, and communicate uncertainty when completion cannot be determined.",
+    "Use the main page's Burmese line-breaking and line-height rules as the initial shared baseline for the embed, then test real Burmese content, mixed scripts, and rich-text elements across the supported browsers and fonts. Do not force emergency breaks through Myanmar syllables merely to fit a narrow frame."
+  ],
+  "alternatives": [
+    "If a full completed reply announcement is too long or disruptive, announce that a reply is ready and let the user navigate the message log; test whether the owner can find the new reply easily.",
+    "If increasing line height globally makes short Latin-script messages unnecessarily tall, evaluate a script-aware or content-aware treatment, provided mixed-script text remains readable and implementation complexity is justified.",
+    "If safe automatic retry cannot be established, present a manual recovery path that preserves the message and explains that the previous request's outcome may be unknown."
+  ],
+  "assumptions": [
+    "The owner or integrator can adjust the host iframe's title and dimensions; the widget cannot make those host-page changes by itself.",
+    "The reported source-extracted facts and tested contrast results are accurate for the inspected source and tested pairs.",
+    "A retry may repeat a request that has already reached the service, so its safety cannot be assumed from the brief."
+  ],
+  "unknowns": [
+    "Actual minimum usable iframe dimensions, host layouts, supported browsers and devices, zoom behavior, and whether host pages permit the iframe enough height when the phone keyboard opens.",
+    "Whether the textarea already has an accessible name through a native label, whether the log has semantic roles or live-region behavior, and how focus currently moves across the iframe boundary.",
+    "Current auto-follow behavior, handling of input-method composition, long unbroken text, code overflow, multiple simultaneous embeds, and host-page scroll interaction.",
+    "Whether a failed stream preserves partial content today, whether requests can trigger side effects, and whether the backend supports request identification or safe deduplication.",
+    "Actual Burmese font availability, clipping, wrapping, and line-height behavior in the embed across browsers and mixed-script content.",
+    "Which exact color pairs and UI states were included in the contrast test, including focus indicators, disabled controls, and error states."
+  ],
+  "risks": [
+    "Wider bubbles and taller line height can reduce visual separation or show fewer messages at once, especially in a short iframe.",
+    "Aggressive wrapping can damage code readability or break Myanmar text inappropriately; horizontal code scrolling also adds interaction cost.",
+    "Live announcements can interrupt reading or repeat streamed content if the selected approach is not tested with assistive technology.",
+    "Retrying an uncertain request can duplicate messages or side effects; suppressing retry without a recovery path can leave the user stuck.",
+    "Changing internal scrolling or sizing may interact poorly with host-page scrolling and mobile keyboards; a widget cannot correct an unusably small host frame on its own.",
+    "Separately tailored typography rules can drift from the main page and create inconsistent behavior for mixed-script content."
+  ],
+  "verification_needed": [
+    "Test representative host pages at narrow and short iframe sizes on phone and desktop, including zoom, long messages, lists, links, fenced code, and the on-screen keyboard. Record where the composer or log becomes unusable.",
+    "Test keyboard navigation into and out of the iframe, visible focus, Enter and Shift+Enter, input-method composition, and multiple embeds alongside host forms; confirm no focus or shortcut interference.",
+    "Test with screen readers on the owner's actual phone and desktop combinations. Check frame identification, composer and send names, message navigation, completion announcements, and failure announcements.",
+    "Simulate failures before a reply, midway through streaming, and after the server may have accepted a request. Verify partial-content preservation, retry behavior, and duplicate or side-effect prevention.",
+    "Compare embed and main-page rendering with real Burmese samples containing stacked characters and tone marks, plus mixed-script content, across supported fonts and browsers; inspect wrapping and clipping.",
+    "Recheck contrast for actual rendered text, controls, focus indicators, and error states; do not infer coverage beyond the 14 reported pairs.",
+    "Observe the owner completing routine chat and recovery tasks in a real host page, especially while reading older messages and scrolling the surrounding page."
+  ],
+  "confidence": 0.78
+}
