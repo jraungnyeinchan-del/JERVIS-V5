@@ -1,0 +1,32 @@
+{
+  "task_id": "da-2026-11-27-000",
+  "specialist": "design_arena",
+  "task_type": "review_ui",
+  "summary": "Example result showing the expected shape and tone. Short, specific, honest about limits.",
+  "findings": [
+    "Example finding: a single clear statement about the described UI.",
+    "Example finding: note anything that could not be verified from the brief."
+  ],
+  "evidence": [
+    "Example evidence: which part of the brief supports this finding (quote or refer to it)."
+  ],
+  "recommendations": [
+    "Example recommendation: one concrete, implementable change."
+  ],
+  "alternatives": [
+    "Example alternative: a different option considered, and why it lost."
+  ],
+  "assumptions": [
+    "Example assumption: anything the brief did not state but the answer depends on."
+  ],
+  "unknowns": [
+    "Example unknown: what could not be assessed from the brief alone."
+  ],
+  "risks": [
+    "Example risk: what could go wrong if the recommendation is applied."
+  ],
+  "verification_needed": [
+    "Example check: how the owner or orchestrator should verify this advice before use."
+  ],
+  "confidence": 0.6
+}
