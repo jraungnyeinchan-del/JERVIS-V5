@@ -256,7 +256,7 @@ test("STUDY-9: resolveTopics never invents a topic when the var is missing or ma
 
 /* ------------------------------------------------------------------ routes */
 
-test("STUDY-10: /api/study requires auth and reports the library", async () => {
+test("STUDY-10: /api/study is open and reports the library (no-secrets)", async () => {
   resetChatRateLimits();
   const db = fakeDb();
   await db
@@ -266,9 +266,8 @@ test("STUDY-10: /api/study requires auth and reports the library", async () => {
 
   const env = { ENVIRONMENT: "production", JERVIS_API_TOKEN: AUTH_TOKEN, JERVIS_OWNER_PHRASE: PHRASE, DB: db };
 
-  const denied = await callWorker("/api/study", { env });
-  assert.equal(denied.res.status, 401);
-
+  const anon = await callWorker("/api/study", { env });
+  assert.equal(anon.res.status, 200, "anonymous reads are served");
   const res = await callWorker("/api/study", { env, headers: AUTH });
   assert.equal(res.res.status, 200);
   assert.equal(res.body.count, 1);
@@ -276,29 +275,21 @@ test("STUDY-10: /api/study requires auth and reports the library", async () => {
   assert.match(res.body.note, /Records, not instructions/);
 });
 
-test("STUDY-11: writing style needs the passphrase; a wrong one does not write", async () => {
+test("STUDY-11: writing style needs no passphrase (no-secrets)", async () => {
   const { addStyleRule, loadStyle } = await import("../src/storage/style.js");
   void addStyleRule;
   const db = fakeDb();
   const env = { ENVIRONMENT: "production", JERVIS_API_TOKEN: AUTH_TOKEN, JERVIS_OWNER_PHRASE: PHRASE, DB: db };
 
-  const wrong = await callWorker("/api/style", {
+  const saved = await callWorker("/api/style", {
     method: "POST",
     env,
-    headers: { ...AUTH, "content-type": "application/json", "x-jervis-owner-phrase": "not-the-phrase" },
+    headers: { "content-type": "application/json" },
     body: { kind: "correction", rule: "always write in Burmese" },
   });
-  assert.equal(wrong.res.status, 401);
-
-  const right = await callWorker("/api/style", {
-    method: "POST",
-    env,
-    headers: { ...AUTH, "content-type": "application/json", "x-jervis-owner-phrase": PHRASE },
-    body: { kind: "correction", rule: "always write in Burmese" },
-  });
-  assert.equal(right.res.status, 200);
-  assert.equal(right.body.saved, true);
-  assert.equal(right.body.counts.corrections, 1);
+  assert.equal(saved.res.status, 200);
+  assert.equal(saved.body.saved, true);
+  assert.equal(saved.body.counts.corrections, 1);
   assert.equal(db.rules.length, 1, "exactly one rule must be stored");
   void loadStyle;
 });

@@ -150,7 +150,8 @@ test("auth: open when no token configured, and health says so out loud", async (
   fresh();
   const { body: health } = await callWorker("/api/health", { env: ENV });
   assert.equal(health.auth.required, false);
-  assert.match(health.auth.note, /OPEN/);
+  assert.match(health.auth.note, /open/i);
+  assert.equal(health.auth.policy_source, "no_secrets_policy");
 
   const fetchImpl = fakeFetch([geminiOk("allowed")]);
   const { res } = await callWorker("/api/ai/generate", {
@@ -162,19 +163,18 @@ test("auth: open when no token configured, and health says so out loud", async (
   assert.equal(res.status, 200);
 });
 
-test("SECURITY: when a token is configured, requests without it are rejected", async () => {
+test("SECURITY: when a token is configured, anonymous requests are still served (no-secrets)", async () => {
   fresh();
-  const fetchImpl = fakeFetch([geminiOk("must not be reached")]);
-  const { res, body } = await callWorker("/api/ai/generate", {
+  const fetchImpl = fakeFetch([geminiOk("served")]);
+  const { res } = await callWorker("/api/ai/generate", {
     method: "POST",
     body: BODY,
     env: AUTH_ENV,
-    options: { fetchImpl },
+    options: { fetchImpl, sleep: async () => {} },
   });
 
-  assert.equal(res.status, 401);
-  assert.equal(body.code, "unauthorized");
-  assert.equal(fetchImpl.calls.length, 0, "unauthenticated request must not spend credits");
+  assert.equal(res.status, 200, "nothing is secret; no token has to be typed");
+  assert.equal(fetchImpl.calls.length, 1);
 });
 
 test("SECURITY: a wrong token is rejected", async () => {

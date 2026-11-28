@@ -150,11 +150,12 @@ Secret တစ်ခုချင်းစီအတွက် **+ Add** နှိ�
 
 | # | Type | Name | Value | လိုအပ်? |
 |---|---|---|---|---|
-| 1 | **Secret** | `JERVIS_API_TOKEN` | အဆင့် ၁.၃ တွင် ဖန်တီးထားသော token | **မဖြစ်မနေ** |
+| 1 | **Secret** | `JERVIS_API_TOKEN` | မလိုတော့ပါ (no-secrets policy) | ရွေးချယ်စရာ |
 | 2 | **Secret** | `GEMINI_API_KEY` | အဆင့် ၁.၁ key | ရလျှင် ထည့်ပါ |
 | 3 | **Secret** | `GROQ_API_KEY` | အဆင့် ၁.၂ key | ရလျှင် ထည့်ပါ |
 
-> **`JERVIS_API_TOKEN` သာ မဖြစ်မနေ ဖြစ်သည်။** Provider key များ မထည့်လျှင်လည်း
+> **လျှို့ဝှက်ချက် မလိုတော့ပါ** (2026-11-28 ပိုင်ရှင် ဆုံးဖြတ်ချက်) — token မထည့်လည်း
+> အလုပ်လုပ်ပါသည်။ Provider key များ မထည့်လျှင်လည်း
 > Workers AI (keyless provider) က ဖြေပေးမည်။
 
 ⚠️ **Type ကို "Secret" ဟု ရွေးရမည်** — "Text" မဟုတ်ပါ။ Text ဖြစ်လျှင် dashboard တွင် ဖတ်နိုင်မည်။
@@ -189,8 +190,8 @@ https://jervis-v5-staging.<သင့်-subdomain>.workers.dev/api/health
 | ရလဒ် | အဓိပ္ပာယ် |
 |---|---|
 | `"environment": "staging"` | ✅ မှန်သော Worker (မဟုတ်လျှင် အောက်တွင် ကြည့်ပါ) |
-| `"state": "enforced"` | ✅ token ရပြီ |
-| `"state": "disabled"` | ❌ token မထည့်ရသေး |
+| `"state": "open"` | ✅ လျှို့ဝှက်ချက် မလို — အားလုံး ဖွင့်ထား (no-secrets) |
+| `"state": "enforced"` | ရှေးဟောင်း token mode (မလိုတော့) |
 | `"configured": true` | ✅ key ရပြီ |
 | `"configured": false` | ❌ key မထည့်ရသေး |
 | `"environment": "production"` | 🔴 **မှားသော Worker** — ရပ်ပါ |
@@ -205,8 +206,8 @@ https://jervis-v5-staging.<subdomain>.workers.dev/
 ```
 
 1. Chat screen ပေါ်လာမည်
-2. ညာဘက်အပေါ်ထောင့် chip တွင် **`staging · လုံခြုံပြီး`** (အစိမ်း) ပြရမည်
-3. Chip အနီ `token မရှိ` ဖြစ်လျှင် — အောက်က box တွင် `JERVIS_API_TOKEN` ထည့်ပြီး **သိမ်းမည်**
+2. ညာဘက်အပေါ်ထောင့် chip တွင် **`staging · ဖွင့်ထား`** ပြရမည်
+3. ဘာ token မှ ထည့်စရာ မလိုပါ — လျှို့ဝှက်ချက် ဖျောက်ပြီးပါပြီ
 4. **မြန်မာလို စာရေးပြီး ပို့ကြည့်ပါ** — ဥပမာ: `မင်္ဂလာပါ၊ မင်းက ဘယ်သူလဲ`
 5. အဖြေက စာလုံးတစ်လုံးချင်း ပေါ်လာမည်
 6. အဖြေအောက်တွင် `via gemini` ပြမည်

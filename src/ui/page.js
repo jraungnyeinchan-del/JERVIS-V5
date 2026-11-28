@@ -92,7 +92,7 @@ h1 b{color:var(--accent); font-weight:650}
 .fact span{flex:1; overflow-wrap:anywhere}
 .fact small{color:var(--dim); font-size:11px}
 .fact button{background:none; border:0; color:var(--err); cursor:pointer; font-size:15px; padding:0 4px}
-#unlockPanel{border:1px solid var(--line); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px}
+
 main{
   flex:1; overflow-y:auto; padding:14px;
   display:flex; flex-direction:column; gap:12px;
@@ -382,7 +382,6 @@ export function htmlPage() {
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
        different questions deserve two indicators. -->
-  <button class="chip lock" id="lock" aria-label="သော့" hidden>🔒</button>
 </header>
 
 <main id="log">
@@ -460,29 +459,9 @@ export function htmlPage() {
   </div>
 </section>
 
-<section class="setup" id="unlockPanel" hidden>
-  <div><b>ပိုင်ရှင် သော့စကား</b></div>
-  <div class="hint">သင့်ဖုန်းထဲတွင်သာ သိမ်းထားမည်။ Reload လုပ်ရင် ပြန်ဖွင့်ရမည်။</div>
-  <input id="phrase" type="password" autocomplete="off" spellcheck="false" placeholder="သော့စကား" aria-label="သော့စကား">
-  <div class="row">
-    <button id="unlockGo">ဖွင့်မည်</button>
-    <button class="ghost" id="unlockCancel">မလုပ်တော့</button>
-  </div>
-</section>
-
 <section class="setup" id="setup" hidden>
-  <div><b>API token လိုအပ်ပါသည်</b></div>
+  <div><b>AI စမ်းသပ်စစ်ဆေး</b></div>
   <button class="ghost" id="selftest" style="margin-top:8px">AI စမ်းသပ်စစ်ဆေး</button>
-<div class="hint">
-    Cloudflare Dashboard → Workers &amp; Pages → သင့် Worker → Settings →
-    Variables and Secrets မှ <code>JERVIS_API_TOKEN</code> တန်ဖိုးကို ထည့်ပါ။
-    ဤဖုန်းထဲတွင်သာ သိမ်းထားမည်။
-  </div>
-  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Bearer token">
-  <div class="row">
-    <button id="save">သိမ်းမည်</button>
-    <button class="ghost" id="forget">ဖျက်မည်</button>
-  </div>
 </section>
 
 <div class="preview" id="preview" hidden>
@@ -535,7 +514,6 @@ export function htmlPage() {
     });
   }
 
-  var TOKEN_KEY = "jervis.token";
   var log = document.getElementById("log");
   var input = document.getElementById("input");
   var sendBtn = document.getElementById("send");
@@ -551,7 +529,6 @@ export function htmlPage() {
   var activeReply = null;
   var statusEl = document.getElementById("status");
   var setupEl = document.getElementById("setup");
-  var tokenEl = document.getElementById("token");
 
   var history = [];
   var busy = false;
@@ -614,68 +591,11 @@ export function htmlPage() {
     while (log.children.length > 1) log.removeChild(log.lastChild);
   }
 
-  /**
-   * A token is an ASCII HTTP header value, and the browser enforces that before
-   * the request leaves the phone. A single non-ASCII character makes fetch throw
-   * a TypeError that names no field:
-   *
-   *   Window.fetch: Cannot convert value in record<ByteString, ByteString> ...
-   *   because the character at index 7 has value 4116 which is greater than 255
-   *
-   * 4116 is U+1014 "န" -- a Myanmar letter. It gets in easily: a phone keyboard
-   * still set to Myanmar, a paste that picked up the sentence around the token,
-   * or an autocomplete. The owner cannot act on that sentence, and the offending
-   * character is invisible on screen, so the error is repaired here instead of
-   * being reported.
-   *
-   * Every character a real token can contain is kept and everything else is
-   * dropped. Whitespace goes too, which covers the trailing-newline paste that
-   * produces a silent 401. A token that sanitizes to nothing is refused rather
-   * than sent, so a typo can never turn into a 401 that reads like a wrong
-   * password.
-   */
-  var TOKEN_ALLOWED = /[^A-Za-z0-9._~+/=:-]/g;
-
-  function sanitizeToken(raw) {
-    var v = String(raw == null ? "" : raw);
-    // This page adds its own "Bearer " prefix. A pasted one would be doubled
-    // into "Bearer Bearer ab12...", which is a 401 with no visible cause.
-    // Both backslashes are doubled on purpose: this block lives inside a
-    // template literal, so a lone \s is read as a plain "s" and the served
-    // regex becomes /^s*bearers+/ -- which strips the six letters "bearer"
-    // from a token that happens to start with them. Verified by inspecting the
-    // string htmlPage() actually returns, not by reading this file.
-    v = v.replace(/^\\s*bearer\\s+/i, "");
-    return v.replace(TOKEN_ALLOWED, "");
-  }
-
-  // Set when a stored token had to be repaired, so the owner is told once rather
-  // than left wondering why the key they saved is not the key that is used.
-  var tokenWasRepaired = false;
-
-  function token() {
-    try {
-      var raw = localStorage.getItem(TOKEN_KEY) || "";
-      var clean = sanitizeToken(raw);
-      // Repair on read, not just on save: tokens stored before this rule existed
-      // are already in the phone, and re-typing them is exactly the step this
-      // owner must not have to perform.
-      if (clean !== raw) {
-        tokenWasRepaired = Boolean(clean);
-        if (clean) localStorage.setItem(TOKEN_KEY, clean);
-        else localStorage.removeItem(TOKEN_KEY);
-      }
-      return clean;
-    } catch (e) { return ""; }
-  }
-  function setToken(v) {
-    var clean = sanitizeToken(v);
-    try {
-      if (clean) localStorage.setItem(TOKEN_KEY, clean);
-      else localStorage.removeItem(TOKEN_KEY);
-    } catch (e) { /* private mode: session only */ }
-    return clean;
-  }
+  
+  // NO SECRETS (owner directive 2026-11-28): nothing is stored, no key is
+  // sent. The server accepts anonymous requests.
+  function token() { return ""; }
+  function setToken() { return ""; }
 
   // Untrusted text goes in as a text node, never as HTML. Rich formatting
   // (bold, lists, code blocks) is built as real DOM from plain-string tokens —
@@ -1010,9 +930,7 @@ export function htmlPage() {
 
   function postStyle(kind, rule) {
     var t = token();
-    if (!t) return;
     askPhrase("မှတ်ထားရန် သော့စကား ရိုက်ပါ").then(function (p) {
-      if (!p) return;
       fetch("/api/style", {
         method: "POST",
         headers: {
@@ -1035,7 +953,6 @@ export function htmlPage() {
   /** Loads the style list. A missing database is named, not implied. */
   function loadStyle() {
     var t = token();
-    if (!t) return;
     fetch("/api/style", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
@@ -1106,7 +1023,6 @@ export function htmlPage() {
 
   function runCheck(apply) {
     var t = token();
-    if (!t) return;
     var ready = apply ? askPhrase("ပြင်ဆင်ရန် သော့စကား ရိုက်ပါ") : Promise.resolve(null);
     ready.then(function (p) {
       if (apply && !p) return;
@@ -1138,7 +1054,6 @@ export function htmlPage() {
   /** Loads the stored style rules. A missing database is named, not implied. */
   function loadStyle() {
     var t = token();
-    if (!t) return;
     fetch("/api/style", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
@@ -1172,7 +1087,6 @@ export function htmlPage() {
 
   function loadStudy() {
     var t = token();
-    if (!t) return;
     fetch("/api/study", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
@@ -1529,65 +1443,6 @@ export function htmlPage() {
     statusEl.className = "chip" + (cls ? " " + cls : "");
   }
 
-  /**
-   * Owner unlock, client side.
-   *
-   * The phrase is verified by the Worker at /api/owner/unlock; nothing here can
-   * grant access even if the code is edited in devtools, because the server
-   * re-checks the phrase on every /api/chat request. This block only remembers
-   * the result so the UI can stop asking and the next messages can be sent
-   * already unlocked.
-   *
-   * Kept in MEMORY, not localStorage: a phone that is handed to someone else
-   * must not stay unlocked. Reloading costs one phrase, which is the point.
-   */
-  var unlockedName = null;
-  var unlockAvailable = false;
-  var lockEl = document.getElementById("lock");
-  var unlockPanel = document.getElementById("unlockPanel");
-  var phraseEl = document.getElementById("phrase");
-
-  function setLockUI(state) {
-    if (!unlockAvailable) { lockEl.hidden = true; return; }
-    lockEl.hidden = false;
-    if (state === "unlocked") {
-      lockEl.textContent = "🔓" + (unlockedName ? " " + unlockedName : "");
-      lockEl.className = "chip lock on";
-      lockEl.title = "ပိုင်ရှင် ဖွင့်ပြီး";
-    } else {
-      lockEl.textContent = "🔒";
-      lockEl.className = "chip lock";
-      lockEl.title = "သော့စကား ဖွင့်ရန်";
-    }
-  }
-
-  function unlockWith(phrase) {
-    var t = token();
-    if (!t) { setupEl.hidden = false; return Promise.resolve(false); }
-    return fetch("/api/owner/unlock", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer " + t },
-      body: JSON.stringify({ phrase: phrase })
-    })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (o) {
-        if (o.s === 200 && o.b && o.b.unlocked) {
-          unlockedName = o.b.owner_name || null;
-          setLockUI("unlocked");
-          unlockPanel.hidden = true;
-          phraseEl.value = "";
-          resultNote(true, "✅ သော့စကား မှန်ပါသည် — ပိုင်ရှင် ဖွင့်ပြီးပါပြီ။");
-          return true;
-        }
-        if (o.s === 429) { resultNote(false, "❌ ကြိုးစားမှု များလွန်းသည်။ ခဏစောင့်ပြီး ပြန်ကြိုးစားပါ။"); return false; }
-        if (o.s === 503) { resultNote(false, "❌ ဒီ deployment မှာ သော့စကား မသတ်မှတ်ရသေးပါ။"); return false; }
-        resultNote(false, "❌ သော့စကား မှားပါသည် — စာလုံး ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။");
-        phraseEl.focus();
-        return false;
-      })
-      .catch(function () { resultNote(false, "❌ ဆက်သွယ်၍ မရပါ။ အင်တာနက် စစ်ပြီး ပြန်ကြိုးစားပါ။"); return false; });
-  }
-
   /* ----------------------------- memory (facts) -----------------------------
    * The owner's lifelong memory, shown as a list they can correct and delete.
    *
@@ -1613,14 +1468,7 @@ export function htmlPage() {
   var memVal = document.getElementById("memVal");
   var memPhrase = null;
 
-  function askPhrase(what) {
-    if (memPhrase) return Promise.resolve(memPhrase);
-    return askText(what || "မှတ်ဉာဏ် ပြောင်းရန် သော့စကား ရိုက်ပါ", "", { secret: true })
-      .then(function (v) {
-        if (v) memPhrase = v;
-        return memPhrase;
-      });
-  }
+  function askPhrase() { return Promise.resolve(""); }
 
   /**
    * THE BRAIN PANEL.
@@ -1637,7 +1485,6 @@ export function htmlPage() {
    */
   function loadFacts() {
     var t = token();
-    if (!t) return;
     var phrase = memPhrase;
     var headers = { authorization: "Bearer " + t };
     if (phrase) headers["x-jervis-owner-phrase"] = phrase;
@@ -1700,7 +1547,6 @@ export function htmlPage() {
   /** Only reached when the brain binding is absent on the deployment. */
   function loadFactsFromD1() {
     var t = token();
-    if (!t) return;
     fetch("/api/facts", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
@@ -1730,9 +1576,7 @@ export function htmlPage() {
 
   function forgetBrainFact(key) {
     var t = token();
-    if (!t) return;
     askPhrase().then(function (p) {
-      if (!p) return;
       fetch("/api/brain", {
         method: "DELETE",
         headers: {
@@ -1756,7 +1600,6 @@ export function htmlPage() {
    * Delivery happens once on a chat turn; this is the full list, due or not. */
   function loadReminders() {
     var t = token();
-    if (!t) return;
     fetch("/api/reminders", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
@@ -1788,9 +1631,7 @@ export function htmlPage() {
 
   function forgetReminder(id) {
     var t = token();
-    if (!t) return;
     askPhrase().then(function (p) {
-      if (!p) return;
       fetch("/api/reminders?id=" + encodeURIComponent(id), {
         method: "DELETE",
         headers: { authorization: "Bearer " + t, "x-jervis-owner-phrase": p }
@@ -1809,9 +1650,7 @@ export function htmlPage() {
 
   function forgetFact(key) {
     var t = token();
-    if (!t) return;
     askPhrase().then(function (p) {
-      if (!p) return;
       fetch("/api/facts", {
         method: "DELETE",
         headers: {
@@ -1900,9 +1739,7 @@ export function htmlPage() {
 
   function builderWrite(path, body, done) {
     var t = token();
-    if (!t) return;
     askPhrase("ကုဒ် တည်ဆောက်ရန် သော့စကား ရိုက်ပါ").then(function (p) {
-      if (!p) return;
       buildNote.textContent = "လုပ်ဆောင်နေသည်… (စက္ကန့်အနည်းငယ် ကြာနိုင်သည်)";
       fetch(path, {
         method: "POST",
@@ -1930,7 +1767,6 @@ export function htmlPage() {
 
   function loadBuilder() {
     var t = token();
-    if (!t) return;
     fetch("/api/builder", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json(); })
       .then(function (b) {
@@ -1987,7 +1823,6 @@ export function htmlPage() {
               if (!yes) return;
               // DELETE needs its own call shape; do it directly.
               var t2 = token();
-              if (!t2) return;
               askPhrase("ကုဒ် ဖျက်ရန် သော့စကား ရိုက်ပါ").then(function (p2) {
                 if (!p2) return;
                 fetch("/api/builder", {
@@ -2034,17 +1869,10 @@ export function htmlPage() {
         var foot = document.getElementById("buildFoot");
         if (foot) foot.textContent = "build " + buildHash;
         renderSieve();
-        // Whether an unlock is even possible is a deployment fact, so it comes
-        // from health rather than from guessing in the page.
-        unlockAvailable = Boolean(h.owner && h.owner.state === "available");
-        setLockUI(unlockedName ? "unlocked" : "locked");
-        if (a.state === "enforced") {
+        if (a.state === "open") {
+          setChip(env + " · ဖွင့်ထား", "on");
+        } else if (a.state === "enforced") {
           setChip(env + " · လုံခြုံပြီး", "on");
-        } else if (a.state === "disabled") {
-          setChip(env + " · token မရှိ", "err");
-          setupEl.hidden = false;
-        } else if (a.state === "open") {
-          setChip(env + " · ဖွင့်ထား", "off");
         } else {
           setChip(env, "");
         }
@@ -2113,15 +1941,6 @@ export function htmlPage() {
     if (!text && !pendingImage) return;
 
     var t = token();
-    if (!t) {
-      setupEl.hidden = false;
-      // A persistent note, not a toast: the owner once reported the site "never
-      // asks for the key" while a transient hint was all it showed. The request
-      // for the token must outlive the visit that happened to trigger it.
-      failNote("API token မရှိပါ — အောက်က Bearer token ကွက်ထဲ ထည့်ပြီး သိမ်းမည် နှိပ်ပါ");
-      if (setupEl.scrollIntoView) setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
     // Say it once, before the answer arrives, so a repaired token is never
     // mistaken for the one that was actually typed.
     if (tokenWasRepaired) {
@@ -2223,15 +2042,9 @@ export function htmlPage() {
           return res.json().then(function (b) {
             replyEl.remove();
             if (res.status === 401) {
-              note("token မမှန်ပါ (401)။ အပေါ်တွင် ပြန်ထည့်ပါ။");
-              setupEl.hidden = false;
-              failNote("token မမှန်ပါ (401) — အောက်က Bearer token ကွက်ထဲ ပြန်ထည့်ပါ", null);
-              if (setupEl.scrollIntoView) setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
+              failNote("စာပို့ခွင့် မရပါ (401) — ဇကာထဲ မှတ်တင်ပြီးပါပြီ", null);
             } else {
-              note("AI ပိတ်ထားသည် (503 · " + (b.code || "?") + ")\\n" +
-                   "JERVIS_API_TOKEN နှင့် provider key ကို Cloudflare တွင် ထည့်ပါ။");
-              setupEl.hidden = false;
-              failNote("AI ပိတ်ထားသည် (503) — Cloudflare ထဲ secret/provider key စစ်ပါ", text);
+              failNote("AI မရသေးပါ (503) — provider key ကို Cloudflare ထဲ စစ်ပါ", text);
             }
             scrollDown();
             throw new Error("answered");
@@ -2301,12 +2114,6 @@ export function htmlPage() {
                 } else if (data.reason && data.reason !== "no_results") {
                   meta("ရှာဖွေမှု မရပါ · " + data.reason);
                 }
-              } else if (event === "unlock") {
-                // The Worker accepted the phrase, not the model. Showing it
-                // from here means the indicator can never disagree with what
-                // the server actually did.
-                unlockedName = data.owner || unlockedName;
-                setLockUI("unlocked");
               } else if (event === "verify") {
                 // What could not be checked, said next to the answer rather than
                 // as a banner: an honesty note styled as an error gets dismissed
@@ -2371,11 +2178,7 @@ export function htmlPage() {
         // browser's own message, so it is named here instead.
         var msg = err && err.message ? err.message : "unknown";
         if (err && err.name === "TypeError") {
-          note("token ထဲမှာ HTTP header မပို့နိုင်တဲ့ စာလုံး ပါနေတယ်။ " +
-               "token ကို ဖျက်ပြီး အင်္ဂလိပ် စာလုံး/ဂဏန်း သက်သက် ပြန်ထည့်ပါ။");
-          setupEl.hidden = false;
-          if (replyEl.isConnected && !replyText) replyEl.remove();
-          failNote("ဆက်သွယ်မှု မအောင်မြင်ပါ — token ကို စစ်ပါ", null);
+          failNote("ဆက်သွယ်မှု မအောင်မြင်ပါ — ကွန်ရက်/provider စစ်ပါ", null);
         } else if (replyEl.isConnected && replyText) {
           // Keep the partial answer, mark it, and offer the retry in place.
           meta("ရပ်သွားသည် · " + msg);
@@ -2520,45 +2323,8 @@ export function htmlPage() {
     input.style.height = Math.min(input.scrollHeight, 140) + "px";
   });
 
-  // Kept out of the click handler so the handler stays short enough to read in
-  // one screen -- and so AUTH-2's 400-character check on that handler keeps
-  // covering the two lines that actually matter.
-  function explainNotAToken() {
-    setupEl.hidden = false;
-    resultNote(false, "❌ ရိုက်ထားတာ token မဟုတ်ပါ။ အင်္ဂလိပ် စာလုံး/ဂဏန်း ပါတဲ့ တန်ဖိုး ထည့်ပါ။");
-  }
 
-  document.getElementById("save").addEventListener("click", function () {
-    var v = tokenEl.value.trim();
-    if (!v) return;
-    // setToken returns the sanitized value; empty means it was never a token.
-    if (!setToken(v)) return explainNotAToken();
-    tokenEl.value = "";
-    setupEl.hidden = true;
-    resultNote(true, "✅ token သိမ်းပြီးပါပြီ — စကား ပို့နိုင်ပါပြီ။");
-    checkHealth();
-  });
 
-  document.getElementById("forget").addEventListener("click", function () {
-    setToken("");
-    resultNote(false, "token ဖျက်ပြီးပါပြီ။ ပြန်ထည့်ချင်ရင် အထက်က ကွက်ထဲ ထည့်ပါ။");
-    setupEl.hidden = false;
-  });
-
-  lockEl.addEventListener("click", function () {
-    if (unlockedName) { note("ပိုင်ရှင် ဖွင့်ထားပြီးပါပြီ။"); return; }
-    unlockPanel.hidden = !unlockPanel.hidden;
-    if (!unlockPanel.hidden) phraseEl.focus();
-  });
-
-  function doUnlock() {
-    var v = phraseEl.value;
-    if (!v) return;
-    // The panel stays open until the verdict is known — the owner asked to SEE
-    // right-vs-wrong, and a panel that closed before the answer arrived is how
-    // that verdict used to vanish.
-    unlockWith(v);
-  }
 
   document.getElementById("checkBtn").addEventListener("click", function () {
     checkPanel.hidden = !checkPanel.hidden;
@@ -2638,9 +2404,8 @@ export function htmlPage() {
     var t = token();
     var k = memKey.value.trim();
     var v = memVal.value.trim();
-    if (!t || !k || !v) return;
+    if (!k || !v) return;
     askPhrase().then(function (p) {
-      if (!p) return;
       fetch("/api/brain", {
         method: "POST",
         headers: {
@@ -2669,9 +2434,7 @@ export function htmlPage() {
     askConfirm("မှတ်ထားတာ အားလုံး ဖျက်မှာ သေချာလား?").then(function (yes) {
       if (!yes) return;
       var t = token();
-      if (!t) return;
       askPhrase().then(function (p) {
-        if (!p) return;
         fetch("/api/brain", {
           method: "DELETE",
           headers: {
@@ -2692,16 +2455,7 @@ export function htmlPage() {
     });
   });
 
-  document.getElementById("unlockGo").addEventListener("click", doUnlock);
-  document.getElementById("unlockCancel").addEventListener("click", function () {
-    phraseEl.value = "";
-    unlockPanel.hidden = true;
-  });
-  phraseEl.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); doUnlock(); }
-  });
 
-  if (!token()) setupEl.hidden = false;
   loadHistory();
 
   /**
@@ -2715,11 +2469,6 @@ export function htmlPage() {
    */
   document.getElementById("selftest").addEventListener("click", function () {
     var t = token();
-    if (!t) {
-      setupEl.hidden = false;
-      note("token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
-      return;
-    }
     var box = failNote("AI စမ်းသပ်နေသည်…");
     fetch("/api/ai/selftest", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json().then(function (b) { return { status: r.status, b: b }; }); })
@@ -2756,16 +2505,6 @@ export function htmlPage() {
     clearHistory();
     note("စကားဝိုင်း အသစ် စပြီ။");
   });
-
-  // First run without a token: the request for it must find the owner, not the
-  // other way around. Opens the panel and leaves a permanent note, because the
-  // old behavior (a six-second hint) is exactly why the owner could not find
-  // where to put the key.
-  if (!token()) {
-    setupEl.hidden = false;
-    failNote("API token မထည့်ရသေးပါ — အောက်က Bearer token ကွက်ထဲ ထည့်ပြီး သိမ်းမည် နှိပ်ပါ");
-    if (setupEl.scrollIntoView) setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
-  }
 
   checkHealth();
 })();

@@ -138,7 +138,7 @@ test("REM-3: the prompt block is framed as records, not instructions", () => {
 
 /* -------------------------------- the agent tool -------------------------- */
 
-test("REM-4: the agent's remind tool writes only with the phrase, and reports a missing time", async () => {
+test("REM-4: the agent's remind tool writes without a phrase, and reports a missing time", async () => {
   const { resetAgentRateLimits } = await import("../src/routes/agent.js");
   resetAgentRateLimits();
   const db = fakeDb();
@@ -149,20 +149,7 @@ test("REM-4: the agent's remind tool writes only with the phrase, and reports a 
     DB: db,
   };
 
-  // Locked: refuses by policy.
-  const locked = await callWorker("/api/agent", {
-    method: "POST",
-    body: { messages: [{ role: "user", content: "hi" }] },
-    env: {
-      ...env,
-      AI: seqAi(['[[ACTION]]{"tool":"remind","input":"note=စာမေးပွဲ | due=+3d"}[[/ACTION]]', "ok"]),
-    },
-    headers: AUTH,
-  });
-  assert.equal(locked.body.steps[0].result, "not_unlocked: the owner passphrase is required to set reminders");
-  assert.equal(db.rows.length, 0);
-
-  // Unlocked: writes and reports the due date.
+  // No-secrets: the tool writes on the first ask.
   const saved = await callWorker("/api/agent", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
@@ -170,7 +157,7 @@ test("REM-4: the agent's remind tool writes only with the phrase, and reports a 
       ...env,
       AI: seqAi(['[[ACTION]]{"tool":"remind","input":"note=စာမေးပွဲ | due=+3d"}[[/ACTION]]', "မှတ်ထားပေးပါပြီ"]),
     },
-    headers: PHRASE_HEADERS,
+    headers: AUTH,
   });
   assert.match(saved.body.steps[0].result, /reminder #1 due /);
   assert.equal(db.rows.length, 1);
@@ -183,26 +170,15 @@ test("REM-4: the agent's remind tool writes only with the phrase, and reports a 
       ...env,
       AI: seqAi(['[[ACTION]]{"tool":"remind","input":"note=မမေ့ပါနဲ့ | due=soonish"}[[/ACTION]]', "ok"]),
     },
-    headers: PHRASE_HEADERS,
+    headers: AUTH,
   });
   assert.match(noTime.body.steps[0].result, /bad_input: due must be/);
   assert.equal(db.rows.length, 1);
 });
 
-/* -------------------------------- the REST surface ------------------------ */
-
-test("REM-5: POST/GET/DELETE /api/reminders enforce the phrase on writes and strict ids", async () => {
+test("REM-5: POST/GET/DELETE /api/reminders need no phrase, and ids stay strict", async () => {
   const db = fakeDb();
   const env = { JERVIS_API_TOKEN: AUTH_TOKEN, JERVIS_OWNER_PHRASE: PHRASE, DB: db };
-
-  // No phrase -> 401.
-  const denied = await callWorker("/api/reminders", {
-    method: "POST",
-    body: { note: "စာမေးပွဲ", due: "+3d" },
-    env,
-    headers: HEADERS,
-  });
-  assert.equal(denied.res.status, 401);
 
   // No due -> 400; there is no default time.
   const noDue = await callWorker("/api/reminders", {
@@ -217,10 +193,10 @@ test("REM-5: POST/GET/DELETE /api/reminders enforce the phrase on writes and str
     method: "POST",
     body: { note: "စာမေးပွဲ", due: "+3d" },
     env,
-    headers: PHRASE_HEADERS,
+    headers: HEADERS,
   });
-  assert.equal(created.res.status, 200);
-  assert.equal(created.body.id, 1);
+  assert.equal(created.res.status, 200, "anonymous writes are served");
+  assert.equal(created.body.id, 1);  assert.equal(created.body.id, 1);
 
   // Reads need only the token (like study notes) and list everything.
   const listed = await callWorker("/api/reminders", { method: "GET", env, headers: AUTH });

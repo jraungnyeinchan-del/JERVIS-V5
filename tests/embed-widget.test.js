@@ -58,6 +58,6 @@ test("EM-5: embed composer adapts to narrow frames and is named", () => {
 test("EM-6: main page inputs carry accessible names", () => {
   const page = htmlPage();
   assert.match(page, /id="input"[^>]*aria-label="/, "chat composer");
-  assert.match(page, /id="phrase"[^>]*aria-label="/, "unlock phrase field");
+  assert.equal(page.includes('id="phrase"'), false, "the secret phrase field is gone (no-secrets)");
   assert.match(script(page), /input\.setAttribute\("aria-label", title\)/, "sheet input");
 });

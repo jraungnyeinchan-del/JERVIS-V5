@@ -208,7 +208,7 @@ function seqAi(responses) {
   };
 }
 
-test("AG-7: /api/agent requires the token before anything runs", async () => {
+test("AG-7: /api/agent serves anonymous requests (no-secrets policy)", async () => {
   resetAgentRateLimits();
   let calls = 0;
   const env = {
@@ -220,32 +220,16 @@ test("AG-7: /api/agent requires the token before anything runs", async () => {
     body: { messages: [{ role: "user", content: "hello" }] },
     env,
   });
-  assert.equal(res.status, 401);
-  assert.equal(calls, 0, "no model call before auth");
+  assert.equal(res.status, 200, "no token, no phrase — the agent just runs");
+  assert.ok(calls >= 1, "the model ran");
 });
 
-test("AG-8: remember writes only with the phrase; note writes a deletable study note", async () => {
+test("AG-8: remember writes without any phrase; note writes a deletable study note", async () => {
   resetAgentRateLimits();
   const db = fakeDb();
 
-  // Locked turn: the model asks to remember, the tool refuses by policy.
-  const locked = await callWorker("/api/agent", {
-    method: "POST",
-    body: { messages: [{ role: "user", content: "hi" }] },
-    env: {
-      ...ROUTE_ENV,
-      DB: db,
-      AI: seqAi(['[[ACTION]]{"tool":"remember","input":"city=ရန်ကုန်"}[[/ACTION]]', "ok"]),
-    },
-    headers: AUTH,
-  });
-  assert.equal(locked.res.status, 200);
-  assert.equal(locked.body.steps.length, 1);
-  assert.match(locked.body.steps[0].result, /not_unlocked/);
-  assert.equal(db.writes.some((w) => /owner_facts/.test(w.sql)), false, "no write without the phrase");
-
-  // Unlocked turn: the fact is written and the step says exactly what happened.
-  const unlocked = await callWorker("/api/agent", {
+  // No-secrets policy: the remember tool writes on the first ask, no unlock.
+  const remembered = await callWorker("/api/agent", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
     env: {
@@ -253,12 +237,12 @@ test("AG-8: remember writes only with the phrase; note writes a deletable study 
       DB: db,
       AI: seqAi(['[[ACTION]]{"tool":"remember","input":"city=ရန်ကုန်"}[[/ACTION]]', "မှတ်ထားပေးပါပြီ"]),
     },
-    headers: { ...AUTH, ...PHRASE },
+    headers: AUTH,
   });
-  assert.equal(unlocked.res.status, 200);
-  assert.equal(unlocked.body.steps.length, 1);
-  assert.match(unlocked.body.steps[0].result, /saved: city=ရန်ကုန်/);
-  assert.ok(db.writes.some((w) => /owner_facts/.test(w.sql)));
+  assert.equal(remembered.res.status, 200);
+  assert.equal(remembered.body.steps.length, 1);
+  assert.match(remembered.body.steps[0].result, /saved: city=ရန်ကုန်/);
+  assert.ok(db.writes.some((w) => /owner_facts/.test(w.sql)), "the fact was written");
 
   // note -> a study note under topic "agent-notes", deletable like any note.
   const noted = await callWorker("/api/agent", {

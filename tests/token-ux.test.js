@@ -13,21 +13,23 @@ function js() {
   return /<script>([\s\S]*?)<\/script>/i.exec(htmlPage())[1];
 }
 
-test("TU-1: first run without a token opens the panel and leaves a permanent note", () => {
+test("TU-1: first run asks for nothing at all (no-secrets)", () => {
   const s = js();
-  assert.match(s, /if \(!token\(\)\) \{\s*setupEl\.hidden = false;\s*failNote\("API token မထည့်ရသေးပါ/);
-  assert.ok((s.match(/scrollIntoView/g) || []).length >= 2, "the panel is scrolled into view where it opens");
+  assert.equal(s.includes("API token"), false, "the page never demands a token");
+  assert.equal(s.includes("if (!token())"), false, "nothing is blocked on a token");
 });
 
-test("TU-2: sending without a token is a persistent request, not a toast", () => {
+test("TU-2: sending without a token just sends (no-secrets)", () => {
   const s = js();
-  assert.match(s, /if \(!t\) \{[\s\S]{0,300}failNote\("API token မရှိပါ/);
+  assert.match(s, /function token\(\) \{ return ""; \}/);
+  assert.equal(s.includes("API token မရှိပါ"), false);
 });
 
-test("TU-3: a rejected (401) token scrolls the owner to the fix", () => {
+test("TU-3: a 401 is reported persistently, with no panel to hunt for", () => {
   const s = js();
-  const seg = /401[\s\S]{0,400}scrollIntoView/.exec(s);
-  assert.ok(seg, "the 401 path must bring the token panel into view");
+  assert.match(s, /res\.status === 401/);
+  assert.match(s, /စာပို့ခွင့် မရပါ \(401\)/);
+  assert.equal(s.includes("setupEl.hidden = false"), false, "no panel opens");
 });
 
 test("TU-4: the probe can test the live site like the phone", () => {

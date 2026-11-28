@@ -302,7 +302,7 @@ test("SELF-16: the integrity instruction is attached to BOTH profiles", () => {
 
 /* -------------------------------------------------------------------- routes */
 
-test("SELF-17: /api/selfcheck reports, and applying requires the passphrase", async () => {
+test("SELF-17: /api/selfcheck reports, and applying needs no passphrase (no-secrets)", async () => {
   const db = fakeDb();
   await db
     .prepare("INSERT OR IGNORE INTO style_rules (kind, rule, created_at) VALUES (?,?,?)")
@@ -319,27 +319,15 @@ test("SELF-17: /api/selfcheck reports, and applying requires the passphrase", as
     DB: db,
   };
 
-  const denied = await callWorker("/api/selfcheck", { env });
-  assert.equal(denied.res.status, 401);
-
-  const report = await callWorker("/api/selfcheck", { env, headers: AUTH });
+  const report = await callWorker("/api/selfcheck", { env });
   assert.equal(report.res.status, 200);
   assert.equal(report.body.state, "fail");
   assert.ok(report.body.checks.some((c) => c.id === "style-no-override" && c.state === "fail"));
 
-  const noPhrase = await callWorker("/api/selfcheck", {
-    method: "POST",
-    env,
-    headers: { ...AUTH, "content-type": "application/json", "x-jervis-owner-phrase": "wrong" },
-    body: {},
-  });
-  assert.equal(noPhrase.res.status, 401);
-  assert.equal(db.rules.length, 1, "a refused call must not delete anything");
-
   const applied = await callWorker("/api/selfcheck", {
     method: "POST",
     env,
-    headers: { ...AUTH, "content-type": "application/json", "x-jervis-owner-phrase": PHRASE },
+    headers: { "content-type": "application/json" },
     body: {},
   });
   assert.equal(applied.res.status, 200);

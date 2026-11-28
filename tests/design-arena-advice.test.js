@@ -50,7 +50,7 @@ test("ADV-3: sheets are modal dialogs with a full focus contract", () => {
 
 test("ADV-4: emoji-only buttons carry accessible names", () => {
   const page = htmlPage();
-  for (const id of ["memBtn", "buildBtn", "studyBtn", "styleBtn", "checkBtn", "showBtn", "lock"]) {
+  for (const id of ["memBtn", "buildBtn", "studyBtn", "styleBtn", "checkBtn", "showBtn"]) {
     const withAria = new RegExp(
       'id="' + id + '"[^>]*aria-label="[^"]+"|aria-label="[^"]+"[^>]*id="' + id + '"'
     );

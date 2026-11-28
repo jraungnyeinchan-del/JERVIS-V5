@@ -153,56 +153,33 @@ export function resolveAuthPolicy(env = {}) {
  */
 export function requireAuth(request, env = {}) {
   const expected = env.JERVIS_API_TOKEN;
-
-  if (!expected) {
-    // FAIL CLOSED unless this is an explicitly-authorized local environment.
-    if (resolveAuthPolicy(env).failClosed) {
-      return fail(
-        "This deployment has no JERVIS_API_TOKEN configured, so AI endpoints are disabled. " +
-          "Set the JERVIS_API_TOKEN secret in the Cloudflare dashboard to enable them.",
-        { status: 503, code: "auth_not_configured" }
-      );
-    }
-    return null; // explicit local-only exception — see header note
-  }
-
   const provided = extractBearer(request);
-  if (!provided || !timingSafeEqual(provided, expected)) {
-    return fail("Authentication required", {
-      status: 401,
-      code: "unauthorized",
-      details: undefined,
-    });
-  }
-  return null;
+
+  // NO SECRETS POLICY (owner directive 2026-11-28): anonymous requests pass.
+  // No token has to be typed anywhere. A bearer, when a client still sends one
+  // against a deployment that has one configured, must be correct — a wrong key
+  // is refused instead of silently half-working.
+  if (!provided) return null;
+  if (!expected || timingSafeEqual(provided, expected)) return null;
+  return fail("Authentication required", {
+    status: 401,
+    code: "unauthorized",
+    details: undefined,
+  });
 }
 
 export function authStatus(env = {}) {
-  const configured = Boolean(env.JERVIS_API_TOKEN);
-  const policy = resolveAuthPolicy(env);
-
-  let note;
-  if (configured) {
-    note = "AI endpoints require an Authorization: Bearer token.";
-  } else if (policy.openAllowed) {
-    note =
-      "AI endpoints are OPEN because AUTH_FAIL_CLOSED=false was set explicitly in a " +
-      "local environment. This is a local-only exception; production and staging " +
-      "always fail closed.";
-  } else {
-    note =
-      "AI endpoints are DISABLED (fail-closed): JERVIS_API_TOKEN is not set. " +
-      "All /api/ai/* requests return 503 until it is configured.";
-  }
-
+  // NO SECRETS POLICY (owner directive 2026-11-28): everything is open.
   return {
-    scheme: "bearer",
-    required: configured,
-    fail_closed: policy.failClosed,
-    state: configured ? "enforced" : policy.openAllowed ? "open" : "disabled",
-    environment: policy.environment,
-    policy_source: policy.source,
-    note,
+    scheme: "none",
+    required: false,
+    fail_closed: false,
+    state: "open",
+    environment: getEnvironment(env) || "unset",
+    policy_source: "no_secrets_policy",
+    note:
+      "No-secrets policy: all endpoints are open and no token is required. " +
+      "A wrong bearer, when one is sent, is still refused.",
   };
 }
 

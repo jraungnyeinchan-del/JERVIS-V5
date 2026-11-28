@@ -19,30 +19,22 @@ test("PF-1: verdicts are persistent notes with visible good/bad styling", () => 
   assert.match(js(), /function resultNote\(good, message\)/);
 });
 
-test("PF-2: the phrase verdict says right or wrong, in words, and stays", () => {
+test("PF-2: there is no phrase verdict left to show (no-secrets)", () => {
   const s = js();
-  assert.match(s, /✅ သော့စကား မှန်ပါသည်/);
-  assert.match(s, /❌ သော့စကား မှားပါသည်/);
-  assert.match(s, /resultNote\(true, "✅ သော့စကား/);
-  assert.match(s, /resultNote\(false, "❌ သော့စကား/);
+  assert.equal(s.includes("သော့စကား မှန်ပါသည်"), false);
+  assert.equal(s.includes("သော့စကား မှားပါသည်"), false);
 });
 
-test("PF-3: the unlock panel stays open until the verdict arrives", () => {
+test("PF-3: there is no unlock panel to keep open (no-secrets)", () => {
   const s = js();
-  const doUnlock = /function doUnlock\(\) \{([\s\S]*?)\n  \}/.exec(s);
-  assert.ok(doUnlock, "doUnlock must exist");
-  assert.ok(!/unlockPanel\.hidden = true/.test(doUnlock[1]),
-    "doUnlock must not close the panel before the answer");
-  assert.match(s, /setLockUI\("unlocked"\);[\s\S]{0,120}unlockPanel\.hidden = true;/,
-    "the success path closes the panel after the verdict");
-  assert.match(s, /မှားပါသည်[\s\S]{0,80}phraseEl\.focus\(\)/,
-    "a wrong phrase keeps the panel open and focuses the input for retry");
+  assert.equal(s.includes("doUnlock"), false);
+  assert.equal(s.includes("unlockPanel"), false);
 });
 
-test("PF-4: saving and forgetting the token confirm themselves persistently", () => {
+test("PF-4: nothing claims to save or forget a token (no-secrets)", () => {
   const s = js();
-  assert.match(s, /resultNote\(true, "✅ token သိမ်းပြီးပါပြီ/);
-  assert.match(s, /resultNote\(false, "❌ ရိုက်ထားတာ token မဟုတ်ပါ/);
+  assert.equal(s.includes("✅ token သိမ်းပြီးပါပြီ"), false);
+  assert.equal(s.includes("token ဖျက်ပြီးပါပြီ"), false);
 });
 
 test("PF-5: the AI self-test result no longer lives in a toast", () => {

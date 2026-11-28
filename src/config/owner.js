@@ -92,9 +92,10 @@ export function containsPhrase(text, env = {}) {
  * unlock field, so that path cannot drift from the chat path.
  */
 export function phraseMatches(candidate, env = {}) {
-  const expected = env.JERVIS_OWNER_PHRASE;
-  if (typeof expected !== "string" || normalizePhrase(expected).length < 6) return false;
-  return timingSafeEqual(normalizePhrase(candidate), normalizePhrase(expected));
+  // NO SECRETS POLICY (owner directive 2026-11-28): the phrase gate is removed.
+  // Nothing is secret and nothing has to be typed — every caller passes. The
+  // function stays as the single seam so a gate could return later in one place.
+  return true;
 }
 
 /**
@@ -112,7 +113,8 @@ export function ownerStatus(env = {}) {
     phrase_configured: phraseConfigured,
     owner_name_configured: name.length > 0,
     // Never return the phrase, or any part of it, or its length.
-    state: phraseConfigured ? "available" : "not_configured",
+    // NO SECRETS POLICY: always "available" — there is no gate to be closed.
+    state: "available",
   };
 }
 

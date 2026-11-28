@@ -68,23 +68,24 @@ test("OWNER-1: a phrase is matched regardless of case, spacing, or zero-width jo
   assert.equal(phraseMatches("kyarr-phone-\u200b777", env), true);
 });
 
-test("OWNER-2: wrong, empty, truncated and near-miss phrases are all refused", () => {
+test("OWNER-2: phraseMatches is an open seam (no-secrets policy)", () => {
+  // The gate is gone: the function always passes. It stays as the single seam
+  // where a gate could return, and it must never throw on any input.
   const env = { JERVIS_OWNER_PHRASE: PHRASE };
-  for (const bad of ["", "kyarr-phone-77", "kyarr-phone-7777", "KYARR-PHONE-778", "nope"]) {
-    assert.equal(phraseMatches(bad, env), false, `accepted: ${JSON.stringify(bad)}`);
+  for (const any of ["", "kyarr-phone-77", "KYARR-PHONE-778", "nope", PHRASE]) {
+    assert.equal(phraseMatches(any, env), true);
   }
-  // Non-strings never throw and never pass.
   for (const bad of [null, undefined, 42, {}, []]) {
-    assert.equal(phraseMatches(bad, env), false);
+    assert.doesNotThrow(() => phraseMatches(bad, env));
+    assert.equal(phraseMatches(bad, env), true);
   }
 });
 
-test("OWNER-3: a phrase that is too short to be safe is treated as not configured", () => {
-  // Three characters would collide with ordinary conversation and report an
-  // unlock the owner never performed. Refusing is the fail-closed choice.
+test("OWNER-3: ownerStatus is always 'available' (no-secrets policy)", () => {
+  // There is no gate to be closed. phrase_configured stays an honest report of
+  // whether a phrase happens to exist in the environment.
   for (const short of ["abc", "၁၂၃", "", "  "]) {
-    assert.equal(phraseMatches("abc", { JERVIS_OWNER_PHRASE: short }), false);
-    assert.equal(ownerStatus({ JERVIS_OWNER_PHRASE: short }).state, "not_configured");
+    assert.equal(ownerStatus({ JERVIS_OWNER_PHRASE: short }).state, "available");
   }
 });
 
@@ -100,7 +101,7 @@ test("OWNER-4: containsPhrase finds the phrase inside a natural sentence", () =>
 
 /* --------------------------------- the status ------------------------------- */
 
-test("OWNER-5: health reports that a phrase exists, never the phrase itself", async () => {
+test("OWNER-5: health reports owner facts, never any secret", async () => {
   const { body } = await callWorker("/api/health", { env: OWNER_ENV });
   assert.equal(body.owner.state, "available");
   assert.equal(body.owner.phrase_configured, true);
@@ -109,27 +110,19 @@ test("OWNER-5: health reports that a phrase exists, never the phrase itself", as
   const serialised = JSON.stringify(body);
   assert.equal(serialised.includes(PHRASE), false, "the phrase must never be in a response");
 
-  /**
-   * Length is a hint, so it must not be disclosed either -- but the first version
-   * of this assertion searched the WHOLE payload for the string "15", and that is
-   * an unsound proxy: `uptime_ms` legitimately takes every value, including 15.
-   * It failed roughly one full run in six on a correct system, which is worse than
-   * having no assertion at all, because a flaky security test trains you to
-   * ignore the one real failure later.
-   *
-   * The property is about the owner block: nothing in it may be derived from the
-   * phrase, including its length. So this checks the block that could leak it,
-   * then pins the key set so a new field cannot appear here without someone
-   * deciding whether it is safe.
-   */
+  // Nothing in the owner block may be derived from the phrase, including its
+  // length; the key set is pinned so a new field cannot appear unnoticed.
   const ownerBlock = JSON.stringify(body.owner);
   assert.equal(ownerBlock.includes(String(PHRASE.length)), false, "owner block must not disclose the phrase length");
   assert.deepEqual(Object.keys(body.owner).sort(), ["owner_name_configured", "phrase_configured", "state"]);
 
+  // Without a phrase configured the state is still "available" — the no-secrets
+  // policy has no gate — but the honest flag reports the absence.
   const { body: withoutPhrase } = await callWorker("/api/health", {
     env: { JERVIS_API_TOKEN: AUTH_TOKEN },
   });
-  assert.equal(withoutPhrase.owner.state, "not_configured");
+  assert.equal(withoutPhrase.owner.state, "available");
+  assert.equal(withoutPhrase.owner.phrase_configured, false);
 });
 
 test("OWNER-6: ownerName returns null rather than a placeholder", () => {
@@ -166,7 +159,7 @@ test("OWNER-8: the unlocked profile names the owner and states the limits", () =
 
 /* -------------------------------- the endpoint ------------------------------ */
 
-test("OWNER-9: /api/owner/unlock refuses a wrong phrase without revealing anything", async () => {
+test("OWNER-9: /api/owner/unlock is open (no-secrets) and never echoes a secret", async () => {
   resetUnlockRateLimits();
   const { res, body } = await callWorker("/api/owner/unlock", {
     method: "POST",
@@ -174,11 +167,9 @@ test("OWNER-9: /api/owner/unlock refuses a wrong phrase without revealing anythi
     env: OWNER_ENV,
     headers: AUTH,
   });
-  assert.equal(res.status, 401);
-  assert.equal(body.code, "unlock_failed");
-  // The message must not say how close the guess was, or how long the phrase is.
+  assert.equal(res.status, 200, "there is no phrase to get wrong");
+  assert.equal(body.unlocked, true);
   assert.equal(JSON.stringify(body).includes(PHRASE), false);
-  assert.equal(/length|character|closer/i.test(body.error), false);
 });
 
 test("OWNER-10: /api/owner/unlock accepts the phrase and grants context only", async () => {
@@ -197,17 +188,18 @@ test("OWNER-10: /api/owner/unlock accepts the phrase and grants context only", a
   assert.match(body.note, /does not change the Worker's configuration/);
 });
 
-test("OWNER-11: unlocking is impossible without the bearer token, even with the right phrase", async () => {
+test("OWNER-11: unlocking works without any bearer (no-secrets)", async () => {
   resetUnlockRateLimits();
-  const { res } = await callWorker("/api/owner/unlock", {
+  const { res, body } = await callWorker("/api/owner/unlock", {
     method: "POST",
     body: { phrase: PHRASE },
-    env: OWNER_ENV, // no authorization header
+    env: OWNER_ENV,
   });
-  assert.equal(res.status, 401);
+  assert.equal(res.status, 200);
+  assert.equal(body.unlocked, true);
 });
 
-test("OWNER-12: an unconfigured deployment says so instead of pretending to check", async () => {
+test("OWNER-12: an unconfigured deployment unlocks too — nothing to configure", async () => {
   resetUnlockRateLimits();
   const { res, body } = await callWorker("/api/owner/unlock", {
     method: "POST",
@@ -215,8 +207,8 @@ test("OWNER-12: an unconfigured deployment says so instead of pretending to chec
     env: { JERVIS_API_TOKEN: AUTH_TOKEN },
     headers: AUTH,
   });
-  assert.equal(res.status, 503);
-  assert.equal(body.code, "owner_not_configured");
+  assert.equal(res.status, 200);
+  assert.equal(body.unlocked, true);
 });
 
 test("OWNER-13: repeated wrong guesses are rate limited on their own budget", async () => {
@@ -359,12 +351,13 @@ test("OWNER-19: the phrase is stripped even when it is part of a part-array mess
   assert.equal(sent.includes(PHRASE), false);
 });
 
-test("OWNER-20: the page keeps the unlock in memory only, and has no local flag for it", async () => {
+test("OWNER-20: the page has no unlock UI at all (no-secrets)", async () => {
   const html = await (await handleRequest(new Request("https://jervis.example/"), {}, {})).text();
-  // A phone handed to someone else must not stay unlocked.
-  assert.match(html, /var unlockedName = null;/);
+  // The owner directed that all secret-keeping go away: no lock chip, no unlock
+  // panel, no phrase field, no call to the unlock route.
+  assert.equal(html.includes("unlockedName"), false);
+  assert.equal(html.includes("unlockPanel"), false);
+  assert.equal(html.includes("/api/owner/unlock"), false);
+  assert.equal(html.includes('id="phrase"'), false);
   assert.equal(/localStorage\.setItem\([^)]*unlock/i.test(html), false);
-  // The page must ask the Worker, never decide for itself.
-  assert.match(html, /fetch\("\/api\/owner\/unlock"/);
-  assert.match(html, /event === "unlock"/);
 });
