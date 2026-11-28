@@ -23,7 +23,9 @@
 | အရာ | ဘယ်မှာလဲ |
 |---|---|
 | ကုဒ် အမှန် | GitHub — `github.com/jraungnyeinchan-del/JERVIS-V5` (main) |
-| အလုပ်လုပ်နေတာ | Cloudflare Worker — နာမည် `jervis-v5` |
+| အလုပ်လုပ်နေတာ | Cloudflare Worker **`jervis-v5new`** — `https://jervis-v5new.jr-aungnyeinchan.workers.dev/` (Cloudflare Git integration က main တိုင်း auto build) |
+| worker အဟောင်း (မသုံးတော့) | `ungnyeinchan` — ရှေးဟောင်း code သာ; ပြဿနာ တွေ့ရင် ဒီအဟောင်းကို မကြည့်နှင့် |
+| (config ထဲ name) | `wrangler.jsonc` က `jervis-v5` ဟု ဆို — သို့သော် deploy အမှန်က `jervis-v5new` |
 | မှတ်ဉာဏ် (D1) | database `jervis-memory` · id `d4f734a9-5c7b-4329-a8f8-eabb098ad529` (id က လျှို့ဝှက် မဟုတ်) |
 | ဦးနှောက် (Brain) | Durable Object — binding `BRAIN` (migration v2) · `SHIELD`, `BUDGET` (v1) |
 | config | repo ထဲက `wrangler.jsonc` (model, cron, limits အကုန် ပါပြီး) |
