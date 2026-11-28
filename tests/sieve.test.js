@@ -26,9 +26,12 @@ test("SV-1: the client sieve catches every persistent failure automatically", ()
 });
 
 test("SV-2: the sieve shows which build is live", () => {
+  const page = htmlPage();
   const s = js();
   assert.match(s, /buildHash = \(h\.build && h\.build\.ui_hash\)/);
   assert.match(s, /"error ဇကာ · build " \+ buildHash/);
+  assert.ok(page.includes("buildFoot"), "a permanent build chip sits on the page");
+  assert.match(s, /buildFoot[\s\S]{0,120}build " \+ buildHash/);
 });
 
 test("SV-3: the server sieve counts and lists what failed", () => {
