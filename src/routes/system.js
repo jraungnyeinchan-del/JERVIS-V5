@@ -4,6 +4,7 @@ import { ownerStatus } from "../config/owner.js";
 import { createShield } from "../security/shield.js";
 import { createBrain } from "../brain/brain.js";
 import { htmlPage, webManifest, appIcon } from "../ui/page.js";
+import { sieveSnapshot } from "../observability/sieve.js";
 
 /**
  * GET /
@@ -90,6 +91,9 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
     uptime_ms: Number.isFinite(startedAt) ? now - startedAt : null,
     timestamp: new Date(now).toISOString(),
     build: { ui_hash: uiHash() },
+    // The server half of the error sieve: what failed inside the Worker since
+    // this isolate started. The probe reads it; the owner sees the client half.
+    sieve: sieveSnapshot(),
     runtime: {
       platform: "cloudflare-workers",
       // present on real Workers, absent in plain Node test runs

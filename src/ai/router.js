@@ -1,5 +1,6 @@
 import { AiError, AiErrorCode, isAiError } from "./errors.js";
 import { hasImages } from "./contract.js";
+import { recordSieveEvent } from "../observability/sieve.js";
 
 /**
  * Capability-aware failover router.
@@ -148,6 +149,7 @@ export function createAiRouter(options = {}) {
         const aiError = isAiError(error)
           ? error
           : new AiError(AiErrorCode.UPSTREAM, "AI provider failed", { cause: error });
+        recordSieveEvent("ai", provider.name + " · " + aiError.code);
 
         attempts.push({
           provider: provider.name,
