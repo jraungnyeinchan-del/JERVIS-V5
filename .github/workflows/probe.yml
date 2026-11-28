@@ -180,6 +180,70 @@ jobs:
           echo "HTTP $code"
           head -c 400 probe/health.json; echo
 
+      # ------------------------------------------------- build stamp equality
+      - name: Verify the live UI matches this commit
+        id: build
+        env:
+          URL: ${{ steps.url.outputs.url }}
+        run: |
+          node -e '
+            import("./src/ui/page.js").then((m) => {
+              const fs = require("fs");
+              const s = m.htmlPage();
+              let h = 0x811c9dc5;
+              for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+              const repoHash = h.toString(16).padStart(8, "0");
+              let live = "";
+              try { live = (JSON.parse(fs.readFileSync("probe/health.json", "utf8")).build || {}).ui_hash || ""; } catch {}
+              fs.writeFileSync("probe/build.json", JSON.stringify({ repo: repoHash, live, match: !!live && repoHash === live }));
+              console.log("repo:", repoHash, "live:", live || "<none>", "match:", !!live && repoHash === live);
+            });
+          '
+
+      # -------------------------------------------------- chat, like the phone
+      - name: Talk to the live site like the phone
+        id: chat
+        env:
+          URL: ${{ steps.url.outputs.url }}
+          JV_TOKEN: ${{ secrets.JERVIS_API_TOKEN }}
+        run: |
+          if [ -z "$URL" ]; then
+            echo '{"skipped":"no_url"}' > probe/chat.json
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Without a token the route must refuse with 401. Anything else is a
+          # security finding, not a success.
+          unauth=$(curl -sS --max-time 30 -o probe/chat-unauth.json -w '%{http_code}' \
+            -X POST "$URL/api/chat" -H "content-type: application/json" \
+            -d '{"messages":[{"role":"user","content":"ping"}]}' 2>/dev/null) || unauth="000"
+          if [ -z "$unauth" ]; then unauth="000"; fi
+          if [ -z "$JV_TOKEN" ]; then
+            node -e 'require("fs").writeFileSync("probe/chat.json", JSON.stringify({unauth:process.argv[1],skipped:"missing_secrets"}))' "$unauth"
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            echo "no-token POST /api/chat -> HTTP $unauth (authed leg skipped: missing_secrets)"
+            exit 0
+          fi
+          code=$(curl -sS --max-time 90 -o probe/chat-reply.txt -w '%{http_code}' \
+            -X POST "$URL/api/chat" -H "content-type: application/json" \
+            -H "authorization: Bearer $JV_TOKEN" \
+            -d '{"messages":[{"role":"user","content":"မင်္ဂလာပါ။ မြန်မာလိုတိုတိုဖြေပါ — JERVIS ဆိုတာ ဘာလဲ။"}]}' 2>/dev/null) || code="000"
+          if [ -z "$code" ]; then code="000"; fi
+          node -e '
+            const fs = require("fs");
+            const body = fs.readFileSync("probe/chat-reply.txt", "utf8");
+            fs.writeFileSync("probe/chat.json", JSON.stringify({
+              unauth: process.argv[1], status: process.argv[2],
+              answer_chars: body.length,
+              burmese_chars: (body.match(/[\u1000-\u109F]/g) || []).length
+            }));
+            console.log("authed chat HTTP", process.argv[2], "| answer chars:", body.length,
+              "| burmese:", (body.match(/[\u1000-\u109F]/g) || []).length);
+          ' "$unauth" "$code"
+          rm -f probe/chat-reply.txt probe/chat-unauth.json
+          echo "status=$code" >> "$GITHUB_OUTPUT"
+          echo "no-token HTTP $unauth | authed HTTP $code"
+
       # ------------------------------------------------------------- workers ai
       - name: Ask Workers AI a real Burmese question
         id: ai

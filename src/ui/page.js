@@ -2029,7 +2029,11 @@ export function htmlPage() {
     var t = token();
     if (!t) {
       setupEl.hidden = false;
-      note("API token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
+      // A persistent note, not a toast: the owner once reported the site "never
+      // asks for the key" while a transient hint was all it showed. The request
+      // for the token must outlive the visit that happened to trigger it.
+      failNote("API token မရှိပါ — အောက်က Bearer token ကွက်ထဲ ထည့်ပြီး သိမ်းမည် နှိပ်ပါ");
+      if (setupEl.scrollIntoView) setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     // Say it once, before the answer arrives, so a repaired token is never
@@ -2116,7 +2120,8 @@ export function htmlPage() {
             if (res.status === 401) {
               note("token မမှန်ပါ (401)။ အပေါ်တွင် ပြန်ထည့်ပါ။");
               setupEl.hidden = false;
-              failNote("token မမှန်ပါ (401) — အပေါ်တွင် ပြန်ထည့်ပါ", null);
+              failNote("token မမှန်ပါ (401) — အောက်က Bearer token ကွက်ထဲ ပြန်ထည့်ပါ", null);
+              if (setupEl.scrollIntoView) setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
             } else {
               note("AI ပိတ်ထားသည် (503 · " + (b.code || "?") + ")\\n" +
                    "JERVIS_API_TOKEN နှင့် provider key ကို Cloudflare တွင် ထည့်ပါ။");
@@ -2636,6 +2641,16 @@ export function htmlPage() {
     clearHistory();
     note("စကားဝိုင်း အသစ် စပြီ။");
   });
+
+  // First run without a token: the request for it must find the owner, not the
+  // other way around. Opens the panel and leaves a permanent note, because the
+  // old behavior (a six-second hint) is exactly why the owner could not find
+  // where to put the key.
+  if (!token()) {
+    setupEl.hidden = false;
+    failNote("API token မထည့်ရသေးပါ — အောက်က Bearer token ကွက်ထဲ ထည့်ပြီး သိမ်းမည် နှိပ်ပါ");
+    if (setupEl.scrollIntoView) setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   checkHealth();
 })();
