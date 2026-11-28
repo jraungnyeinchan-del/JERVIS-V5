@@ -160,91 +160,67 @@ test("PATCH-3b: parseGeminiResponse ignores non-text thought parts", () => {
 });
 
 /* ================================================================== */
-/* PATCH-4 — auth fails CLOSED in production when the token is absent */
+/* PATCH-4 — NO-SECRETS POLICY (owner directive 2026-11-28): nothing is gated */
 /* ================================================================== */
 
-test("PATCH-4: production without JERVIS_API_TOKEN refuses AI requests (fail-closed)", async () => {
+test("PATCH-4: production without JERVIS_API_TOKEN SERVES AI requests (no-secrets)", async () => {
   resetRateLimits();
-  const { res, body } = await callWorker("/api/ai/generate", {
+  const { res } = await callWorker("/api/ai/generate", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
     env: { ENVIRONMENT: "production", GEMINI_API_KEY: "k" },
+    options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
   });
 
-  assert.equal(res.status, 503);
-  assert.equal(body.code, "auth_not_configured");
-  assert.match(body.error, /JERVIS_API_TOKEN/);
+  assert.equal(res.status, 200, "anonymous production requests are served");
 });
 
-test("PATCH-4b: a missing token in production never reaches a provider", async () => {
+test("PATCH-4b: an anonymous production request reaches the provider", async () => {
   resetRateLimits();
   let called = 0;
-  await callWorker("/api/ai/generate", {
+  const { res } = await callWorker("/api/ai/generate", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
     env: { ENVIRONMENT: "production", GEMINI_API_KEY: "k" },
     options: {
       fetchImpl: async () => {
         called += 1;
-        return geminiOk("should not happen");
+        return geminiOk("done");
       },
+      sleep: async () => {},
     },
   });
-  assert.equal(called, 0, "SECURITY: unauthenticated request must not spend credits");
+  assert.equal(called, 1, "the no-secrets policy serves everyone");
+  assert.equal(res.status, 200);
 });
 
-test("PATCH-4c: local dev opens only with an explicit AUTH_FAIL_CLOSED=false", async () => {
+test("PATCH-4c: local dev is open with or without AUTH_FAIL_CLOSED (no-secrets)", async () => {
   resetRateLimits();
-  // SUPERSEDED: this test previously asserted that any non-production
-  // environment is open by default. That was the fail-open default the approved
-  // staging security design removed; an unset variable now means fail-closed.
-  // The documented local-only exception requires the opt-out to be explicit.
-  const open = await callWorker("/api/ai/generate", {
-    method: "POST",
-    body: { messages: [{ role: "user", content: "hi" }] },
-    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "k" },
-    options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
-  });
-  assert.equal(open.res.status, 200, "explicit local opt-out stays usable");
-
-  const implicit = await callWorker("/api/ai/generate", {
-    method: "POST",
-    body: { messages: [{ role: "user", content: "hi" }] },
-    env: { ENVIRONMENT: "development", GEMINI_API_KEY: "k" },
-    options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
-  });
-  assert.equal(implicit.res.status, 503, "no implicit fail-open default");
-  assert.equal(implicit.body.code, "auth_not_configured");
+  for (const flag of ["false", undefined]) {
+    const open = await callWorker("/api/ai/generate", {
+      method: "POST",
+      body: { messages: [{ role: "user", content: "hi" }] },
+      env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: flag, GEMINI_API_KEY: "k" },
+      options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
+    });
+    assert.equal(open.res.status, 200, "the no-secrets policy does not depend on the flag");
+  }
 });
 
-test("PATCH-4d: health states the auth posture in every mode", async () => {
-  // SUPERSEDED: development without the flag previously reported "open".
-  // Under the approved policy it reports "disabled" unless the local opt-out is
-  // explicit, so the three modes below are the complete set.
-  const prod = await callWorker("/api/health", {
-    env: { ENVIRONMENT: "production" },
-  });
-  assert.equal(prod.body.auth.state, "disabled");
-  assert.equal(prod.body.auth.fail_closed, true);
-  assert.match(prod.body.auth.note, /DISABLED/);
-
-  const staging = await callWorker("/api/health", { env: { ENVIRONMENT: "staging" } });
-  assert.equal(staging.body.auth.state, "disabled");
-  assert.equal(staging.body.auth.fail_closed, true);
-
-  const dev = await callWorker("/api/health", { env: { ENVIRONMENT: "development" } });
-  assert.equal(dev.body.auth.state, "disabled", "unset flag must not mean open");
-
-  const devOpen = await callWorker("/api/health", {
-    env: { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" },
-  });
-  assert.equal(devOpen.body.auth.state, "open");
-  assert.match(devOpen.body.auth.note, /local-only exception/);
-
-  const secured = await callWorker("/api/health", {
-    env: { ENVIRONMENT: "production", JERVIS_API_TOKEN: "t" },
-  });
-  assert.equal(secured.body.auth.state, "enforced");
+test("PATCH-4d: health states the open posture in every mode (no-secrets)", async () => {
+  for (const env of [
+    { ENVIRONMENT: "production" },
+    { ENVIRONMENT: "staging" },
+    { ENVIRONMENT: "development" },
+    { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" },
+    {},
+  ]) {
+    const { body } = await callWorker("/api/health", { env });
+    assert.equal(body.auth.state, "open");
+    assert.equal(body.auth.required, false);
+    assert.equal(body.auth.policy_source, "no_secrets_policy");
+    assert.match(body.auth.note, /no-secrets/i);
+  }
 });
 
 test("PATCH-4e: /api/health stays public even in production (no secrets, no credits)", async () => {

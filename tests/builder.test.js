@@ -420,22 +420,22 @@ const ROUTE_ENV = {
 const AUTH = { authorization: `Bearer ${AUTH_TOKEN}` };
 const PHRASE = { "x-jervis-owner-phrase": "kyarr-phone-test-777" };
 
-test("BUILD-17: routes require the token, and writes require the owner phrase", async () => {
+test("BUILD-17: routes are open (no-secrets) — anonymous reads and writes just work", async () => {
   const db = fakeDb();
   const env = { ...ROUTE_ENV, DB: db };
 
   const anon = await callWorker("/api/builder", { env });
-  assert.equal(anon.res.status, 401, "a missing bearer token is refused when one is configured");
+  assert.equal(anon.res.status, 200, "anonymous reads are served");
   assert.equal(db.rows.length, 0);
 
-  const noPhrase = await callWorker("/api/builder", {
+  const anonWrite = await callWorker("/api/builder", {
     method: "POST",
     body: { prompt: "hello code", language: "python" },
     env,
-    headers: AUTH,
+    headers: { "content-type": "application/json" },
   });
-  assert.equal(noPhrase.res.status, 401, "writes need the phrase");
-  assert.equal(db.rows.length, 0, "and nothing is generated or stored without it");
+  assert.equal(anonWrite.res.status, 200, "anonymous writes are served — no phrase, no token");
+  assert.equal(db.rows.length, 1, "and the artifact is generated and stored");
 });
 
 test("BUILD-18: GET lists artifacts; POST builds and stores; DELETE is explicit and safe", async () => {

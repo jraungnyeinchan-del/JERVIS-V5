@@ -4,11 +4,14 @@
  * Scope: authentication policy and staging isolation only. Everything here is
  * deterministic and offline — no test touches the network or a real secret.
  *
- * The rules these tests defend:
- *   1. AUTH_FAIL_CLOSED defaults to TRUE; an unset variable never opens anything.
- *   2. Production and staging ALWAYS fail closed, whatever the flag says.
- *   3. Only an explicit "false" in a local environment may open endpoints.
- *   4. Staging resolves to its own Worker with its own variables.
+ * The rules these tests defend (NO-SECRETS POLICY, owner directive 2026-11-28):
+ *   1. Nothing is secret: anonymous requests are served in every environment.
+ *   2. A WRONG bearer, when a client sends one and the deployment has a token
+ *      configured, is still refused (401) — garbage credentials never pass.
+ *   3. authStatus always reports the open posture with policy_source
+ *      "no_secrets_policy".
+ *   4. resolveAuthPolicy still models the OLD matrix for audit purposes; it no
+ *      longer gates anything.
  */
 
 import { test } from "node:test";
@@ -101,23 +104,24 @@ test("POLICY-7: garbage flag values other than 'false' do not open anything", ()
 /* HEALTH POSTURE — observable from a phone                            */
 /* ================================================================== */
 
-test("HEALTH-1: staging without a token reports disabled + fail_closed", async () => {
+test("HEALTH-1: staging without a token reports open (no-secrets policy)", async () => {
   const { res: response, body } = await callWorker("/api/health", {
     env: { ENVIRONMENT: "staging", AUTH_FAIL_CLOSED: "true" },
   });
   assert.equal(response.status, 200, "/api/health stays public");
   assert.equal(body.environment, "staging");
-  assert.equal(body.auth.state, "disabled");
-  assert.equal(body.auth.fail_closed, true);
+  assert.equal(body.auth.state, "open");
+  assert.equal(body.auth.fail_closed, false);
+  assert.equal(body.auth.required, false);
   assert.equal(body.auth.environment, "staging");
-  assert.match(body.auth.note, /DISABLED/);
+  assert.match(body.auth.note, /no-secrets|No-secrets|open/i);
 });
 
 test("HEALTH-2: a deployment with no ENVIRONMENT reports 'unset', not 'development'", async () => {
   const { body } = await callWorker("/api/health", { env: {} });
   assert.equal(body.environment, "unset");
-  assert.equal(body.auth.state, "disabled", "must fail closed, not silently open");
-  assert.equal(body.auth.fail_closed, true);
+  assert.equal(body.auth.state, "open", "the no-secrets policy is uniform across environments");
+  assert.equal(body.auth.policy_source, "no_secrets_policy");
 });
 
 test("HEALTH-3: health never echoes the token or any key", async () => {
@@ -147,56 +151,61 @@ function postGenerate(env, options = {}) {
   });
 }
 
-test("ENFORCE-1: staging without a token returns 503 auth_not_configured", async () => {
-  const { res: response, body } = await postGenerate({
-    ENVIRONMENT: "staging",
-    GEMINI_API_KEY: "k",
-  });
-  assert.equal(response.status, 503);
-  assert.equal(body.code, "auth_not_configured");
+test("ENFORCE-1: no token is required anywhere (no-secrets policy)", async () => {
+  const { res: response } = await postGenerate(
+    { ENVIRONMENT: "staging", GEMINI_API_KEY: "k" },
+    { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} }
+  );
+  assert.equal(response.status, 200, "an anonymous staging request must work");
 });
 
-test("ENFORCE-2: staging without a token never reaches a provider", async () => {
+test("ENFORCE-2: an anonymous request DOES reach the provider — nothing is gated", async () => {
   let providerCalls = 0;
-  await postGenerate(
+  const { res: response } = await postGenerate(
     { ENVIRONMENT: "staging", GEMINI_API_KEY: "k", GROQ_API_KEY: "k2" },
     {
       fetchImpl: async () => {
         providerCalls += 1;
-        return geminiOk("must not happen");
+        return geminiOk("done");
       },
+      sleep: async () => {},
     }
   );
-  assert.equal(providerCalls, 0, "SECURITY: an unauthenticated staging request must not spend credits");
+  assert.equal(providerCalls, 1, "the no-secrets policy serves anonymous callers");
+  assert.equal(response.status, 200);
 });
 
-test("ENFORCE-3: AUTH_FAIL_CLOSED=false cannot open production or staging", async () => {
+test("ENFORCE-3: the no-secrets policy is uniform in production and staging", async () => {
   for (const environment of ["production", "staging"]) {
-    const { res: response, body } = await postGenerate({
-      ENVIRONMENT: environment,
-      AUTH_FAIL_CLOSED: "false",
-      GEMINI_API_KEY: "k",
-    });
-    assert.equal(response.status, 503, `${environment} must refuse despite AUTH_FAIL_CLOSED=false`);
-    assert.equal(body.code, "auth_not_configured");
+    const { res: response } = await postGenerate(
+      { ENVIRONMENT: environment, AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "k" },
+      { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} }
+    );
+    assert.equal(response.status, 200, `${environment} serves anonymous callers`);
   }
 });
 
-test("ENFORCE-4: missing, wrong and correct tokens are all distinguished correctly", async () => {
+test("ENFORCE-4: anonymous passes; a wrong bearer is still refused", async () => {
   const env = { ENVIRONMENT: "staging", JERVIS_API_TOKEN: AUTH_TOKEN, GEMINI_API_KEY: "k" };
 
-  // 1. No Authorization header at all.
-  const missing = await postGenerate(env);
-  // 2. A header IS supplied, with the wrong value.
+  // 1. No Authorization header at all: welcome.
+  const anonymous = await postGenerate(env, {
+    fetchImpl: async () => geminiOk("ok"),
+    sleep: async () => {},
+  });
+  assert.equal(anonymous.res.status, 200, "anonymous must never be 401");
+
+  // 2. A header IS supplied, with the wrong value: refused. A deployment that
+  //    still has a token configured must not accept garbage credentials.
   const wrong = await callWorker("/api/ai/generate", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
     env,
     headers: { authorization: "Bearer definitely-not-the-token" },
   });
-  // 3. The correct token: authentication passes and the request reaches the
-  //    provider. The stub returns a network error, so the *only* acceptable
-  //    outcome is a provider-stage error code — proving auth let it through.
+  assert.equal(wrong.res.status, 401, "wrong token must be 401");
+
+  // 3. The correct token passes to the provider stage.
   const correct = await callWorker("/api/ai/generate", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hi" }] },
@@ -209,29 +218,7 @@ test("ENFORCE-4: missing, wrong and correct tokens are all distinguished correct
       sleep: async () => {},
     },
   });
-
-  // Missing and wrong are both rejected identically...
-  assert.equal(missing.res.status, 401, "missing token must be 401");
-  assert.equal(wrong.res.status, 401, "wrong token must be 401");
-
-  // ...and the bodies must be byte-identical, so the response cannot be used as
-  // an oracle for whether a supplied token was close/correct.
-  assert.equal(
-    missing.text,
-    wrong.text,
-    "SECURITY: the 401 body must not reveal whether a token was supplied or merely wrong"
-  );
-
-  // The correct token must NOT be rejected for auth reasons.
   assert.notEqual(correct.res.status, 401, "a valid token must not be rejected as unauthorized");
-  assert.notEqual(
-    correct.body?.code,
-    "unauthorized",
-    "a valid token must not produce an auth error"
-  );
-
-  // And it must have reached the provider stage, which means auth is a real
-  // gate rather than something that swallows every request.
   assert.ok(
     ["ai_network_error", "ai_timeout", "ai_upstream_error", "ai_all_providers_failed"].includes(
       correct.body?.code
@@ -251,19 +238,18 @@ test("ENFORCE-5: the correct token in staging is accepted", async () => {
   assert.equal(response.status, 200);
 });
 
-test("ENFORCE-6: development stays open only with an explicit AUTH_FAIL_CLOSED=false", async () => {
+test("ENFORCE-6: development is open with or without the flag (no-secrets policy)", async () => {
   const open = await postGenerate(
     { ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false", GEMINI_API_KEY: "k" },
     { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} }
   );
   assert.equal(open.res.status, 200, "documented local exception");
 
-  const closed = await postGenerate(
+  const alsoOpen = await postGenerate(
     { ENVIRONMENT: "development", GEMINI_API_KEY: "k" },
     { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} }
   );
-  assert.equal(closed.res.status, 503, "an unset flag must not open development");
-  assert.equal(closed.body.code, "auth_not_configured");
+  assert.equal(alsoOpen.res.status, 200, "the no-secrets policy does not depend on the flag");
 });
 
 /* ================================================================== */
@@ -307,13 +293,10 @@ test("ISOLATION-3: a production token does not authenticate a staging deployment
 });
 
 test("ISOLATION-4: authStatus exposes a policy source for auditing", () => {
-  assert.equal(authStatus({ ENVIRONMENT: "production" }).policy_source, "protected_environment");
-  assert.equal(authStatus({ ENVIRONMENT: "staging" }).policy_source, "protected_environment");
-  assert.equal(authStatus({ ENVIRONMENT: "development" }).policy_source, "default_true");
-  assert.equal(
-    authStatus({ ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" }).policy_source,
-    "explicit_local_opt_out"
-  );
+  // The posture is uniform and named, so an auditor sees it in every env.
+  for (const env of [{ ENVIRONMENT: "production" }, { ENVIRONMENT: "staging" }, { ENVIRONMENT: "development" }, {}]) {
+    assert.equal(authStatus(env).policy_source, "no_secrets_policy");
+  }
 });
 
 /* ================================================================== */
@@ -330,7 +313,10 @@ test("CONFIG-1: wrangler config declares an isolated staging Worker with explici
     .join("\n");
   const config = JSON.parse(json);
 
-  assert.equal(config.name, "jervis-v5");
+  // The worker name must match the Cloudflare worker ("jervis-v5new") — the
+  // owner's dashboard warned that a mismatched wrangler.jsonc name confuses
+  // the Git integration's settings.
+  assert.equal(config.name, "jervis-v5new");
   const staging = config.env?.staging;
   assert.ok(staging, "env.staging must exist");
   assert.equal(staging.name, "jervis-v5-staging");
@@ -565,14 +551,15 @@ test("SCOPE-1: AUTH_FAIL_CLOSED has no effect whatsoever in production or stagin
   }
 });
 
-test("SCOPE-2: AUTH_FAIL_CLOSED is the only way to open a local environment", () => {
+test("SCOPE-2: resolveAuthPolicy still models the old matrix, authStatus reports the new posture", () => {
+  // The policy resolver keeps the historical matrix for auditing...
   assert.equal(resolveAuthPolicy({ ENVIRONMENT: "development" }).openAllowed, false);
   assert.equal(
     resolveAuthPolicy({ ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" }).openAllowed,
     true
   );
-  // Present, and documented as local-only in the exported health payload.
+  // ...but authStatus reflects the no-secrets policy that actually runs.
   const status = authStatus({ ENVIRONMENT: "development", AUTH_FAIL_CLOSED: "false" });
-  assert.equal(status.policy_source, "explicit_local_opt_out");
-  assert.match(status.note, /local-only exception/);
+  assert.equal(status.policy_source, "no_secrets_policy");
+  assert.match(status.note, /no-secrets/i);
 });

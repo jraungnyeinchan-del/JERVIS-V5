@@ -79,25 +79,25 @@ test("PAGE-5: escapeHtml neutralises markup", () => {
 
 /* ----------------------------- /api/chat auth ---------------------------- */
 
-test("CHAT-1: unauthenticated request is rejected before any provider call", async () => {
+test("CHAT-1: an anonymous request is served (no-secrets policy)", async () => {
   resetChatRateLimits();
   let providerCalls = 0;
 
-  const { res, body } = await callWorker("/api/chat", {
+  const { res } = await callWorker("/api/chat", {
     method: "POST",
     body: BODY,
     env: { ENVIRONMENT: "staging", GEMINI_API_KEY: FAKE_GEMINI_KEY },
     options: {
       fetchImpl: async () => {
         providerCalls += 1;
-        return geminiOk("should not happen");
+        return geminiOk("served");
       },
+      sleep: async () => {},
     },
   });
 
-  assert.equal(res.status, 503, "staging without a token must fail closed");
-  assert.equal(body.code, "auth_not_configured");
-  assert.equal(providerCalls, 0, "SECURITY: no credits may be spent before auth");
+  assert.equal(res.status, 200, "no token has to be typed anywhere");
+  assert.equal(providerCalls, 1, "the anonymous chat reaches the provider");
 });
 
 test("CHAT-2: a wrong token gets 401 with no provider call", async () => {
@@ -660,8 +660,9 @@ test("GUIDE-1: every /api/health field the phone guide tells the owner to read i
   const body = await res.json();
 
   assert.equal(body.environment, "staging", "guide: 'environment: staging'");
-  assert.equal(body.auth.state, "enforced", "guide: 'state: enforced' means the token is set");
-  assert.equal(body.auth.fail_closed, true);
+  assert.equal(body.auth.state, "open", "the no-secrets policy: state is 'open'");
+  assert.equal(body.auth.fail_closed, false);
+  assert.equal(body.auth.policy_source, "no_secrets_policy");
   assert.equal(body.capabilities.ai_primary.configured, true, "guide: ai_primary.configured");
   assert.equal(body.capabilities.ai_fallback.configured, false, "guide: ai_fallback.configured");
   assert.equal(typeof body.capabilities.ai_primary.model, "string");
@@ -676,9 +677,9 @@ test("GUIDE-2: a deployment with no token reports the state the guide tells the 
     )
   ).json();
 
-  // The guide says a red chip / 'disabled' means JERVIS_API_TOKEN is missing.
-  assert.equal(body.auth.state, "disabled");
-  assert.equal(body.auth.fail_closed, true, "and that it still fails closed");
+  // The no-secrets policy is uniform: nothing to look for, nothing to set up.
+  assert.equal(body.auth.state, "open");
+  assert.equal(body.auth.fail_closed, false, "and it never fails closed");
 });
 
 /* ------------------------------- rate limiting ------------------------------- */
@@ -922,11 +923,13 @@ test("SELFTEST-3: with no key configured it says that, not a provider error", as
   assert.equal(body.attempts.every((a) => a.reason === "not_configured"), true);
 });
 
-test("SELFTEST-4: the self-test is not a public endpoint", async () => {
-  // It spends a provider call, so it must be behind the same auth as everything
-  // else. An unauthenticated caller must not be able to use it as a free probe.
-  const { res } = await callWorker("/api/ai/selftest", { env: CHAT_ENV });
-  assert.equal(res.status, 401);
+test("SELFTEST-4: the self-test is open like everything else (no-secrets)", async () => {
+  // It spends a provider call, and the no-secrets policy serves everyone.
+  const { res } = await callWorker("/api/ai/selftest", {
+    env: CHAT_ENV,
+    options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
+  });
+  assert.equal(res.status, 200, "anonymous self-test runs");
 });
 
 test("SELFTEST-5: the phone page has a one-tap AI check", async () => {
@@ -1058,30 +1061,28 @@ test("MIDSTREAM-2: the Worker never sends a done frame after a failure", async (
   assert.equal(/event: done/.test(text), false, "no done frame after a failure");
 });
 
-test("AUTH-1: a wrong token can be corrected without reloading the page", async () => {
-  // The most common failure on a phone: the token was mistyped, or rotated in
-  // Cloudflare and the old one is still in the browser. Verified in a DOM: a 401
-  // opens the setup panel, saving a good token hides it, and the very next
-  // message works -- no reload, and the earlier failed question is not re-sent.
+test("AUTH-1: the page has no token gate at all (no-secrets)", async () => {
+  // The owner directed that nothing be secret and nothing be typed. So there is
+  // no token input to mistype and no panel to open — and a 401 (only possible
+  // when a stale wrong bearer is still cached somewhere) leaves a persistent
+  // note instead of sending the owner hunting for a field that no longer exists.
   const html = await (await raw("/")).text();
 
-  // The 401 branch must reopen the panel and mention the token.
-  assert.match(html, /res\.status === 401/);
-  assert.match(html, /token မမှန်ပါ \(401\)/);
-  assert.match(html, /setupEl\.hidden = false/);
+  assert.equal(html.includes('placeholder="Bearer token"'), false, "no token field exists");
+  assert.equal(html.includes('getElementById("token")'), false, "no token input is read");
+  assert.equal(html.includes('getElementById("save")'), false, "no save-token button exists");
 
-  // Direction must be right: the setup panel is ABOVE the composer in the
-  // markup, so telling the owner to look "below" sends them hunting.
-  assert.equal(/အောက်တွင် ထည့်ပါ/.test(html), false, "the panel is above the composer");
-  assert.match(html, /အပေါ်တွင် ထည့်ပါ|အပေါ်တွင် ပြန်ထည့်ပါ/);
+  // The 401 path still reports, persistently, without demanding a token.
+  assert.match(html, /res\.status === 401/);
+  assert.match(html, /စာပို့ခွင့် မရပါ \(401\)/);
+  assert.equal(/Bearer token ကွက်/.test(html), false, "it never demands a token");
 });
 
-test("AUTH-2: saving a token clears the field and closes the panel", async () => {
+test("AUTH-2: nothing stores a token to clear or forget (no-secrets)", async () => {
   const html = await (await raw("/")).text();
-  const save = html.slice(html.indexOf('getElementById("save")'), html.indexOf('getElementById("save")') + 400);
-  assert.match(save, /setToken\(v\)/);
-  assert.match(save, /tokenEl\.value = ""/, "a saved token must not stay visible in the field");
-  assert.match(save, /setupEl\.hidden = true/);
+  assert.equal(html.includes("jervis.token"), false, "no token key in localStorage");
+  assert.equal(html.includes('getElementById("forget")'), false, "no forget-token button");
+  assert.match(html, /function token\(\) \{ return ""; \}/);
 });
 
 /* ---------------------------------- memory ---------------------------------- */
@@ -1538,46 +1539,26 @@ test("SEARCH-7: the page shows whether the answer used a live search", async () 
   assert.match(html, /data\.reason !== "no_results"/);
 });
 
-test("TOKEN-1: the page strips characters a header cannot carry, and says so", async () => {
-  // Reproduces the owner's live failure. A Myanmar letter (U+1014 "န") reached
-  // the token, so fetch refused the request before it left the phone:
-  //
-  //   Window.fetch: Cannot convert value in record<ByteString, ByteString> ...
-  //   because the character at index 7 has value 4116 which is greater than 255
-  //
-  // Index 7 is the first character after "Bearer ". The browser's message names
-  // no field and the character is invisible in a password input, so the page has
-  // to fix the value itself rather than explain the error.
+test("TOKEN-1: the page stores and sends no token at all (no-secrets)", async () => {
+  // The old page sanitized a pasted token so a Myanmar letter could not poison
+  // the Authorization header. With the no-secrets policy there is nothing to
+  // sanitize: no input reads a token, nothing is written to localStorage, and
+  // the auth helper always returns the empty string.
   const html = await (await raw("/")).text();
 
-  // The allow-list exists and is applied on both save and read.
-  assert.match(html, /var TOKEN_ALLOWED = \/\[\^A-Za-z0-9\._~\+\/=\:-]\/g;/);
-  assert.match(html, /function sanitizeToken\(raw\)/);
-  assert.match(html, /v\.replace\(TOKEN_ALLOWED, ""\)/);
-
-  // A pasted "Bearer " prefix would otherwise be doubled by the page's own.
-  assert.match(html, /v\.replace\(\/\^\\s\*bearer\\s\+\/i, ""\)/);
-
-  // Repair on read, not only on save: tokens already stored on the phone must
-  // heal without the owner re-typing them.
-  assert.match(html, /if \(clean !== raw\)/);
-  assert.match(html, /if \(clean\) localStorage\.setItem\(TOKEN_KEY, clean\);/);
-
-  // A value that sanitizes to nothing is refused, not saved as an empty token.
-  assert.match(html, /ရိုက်ထားတာ token မဟုတ်ပါ။/);
-
-  // The repaired value is reported once, so a healed token is never mistaken
-  // for the one that was typed.
-  assert.match(html, /token ထဲက မမှန်တဲ့ စာလုံးတွေကို ဖျက်ပြီးပါပြီ။/);
+  assert.match(html, /function token\(\) \{ return ""; \}/);
+  assert.equal(html.includes("jervis.token"), false);
+  assert.equal(html.includes("TOKEN_ALLOWED"), false, "the sanitizer is gone with the token");
+  assert.equal(html.includes('placeholder="Bearer token"'), false);
 });
 
-test("TOKEN-2: a TypeError from fetch is explained as a header problem", async () => {
-  // The browser's own wording for a rejected header is a byte-conversion
-  // sentence. Left as-is it reads like a network outage and sends the owner
-  // looking in the wrong place.
+test("TOKEN-2: a TypeError from fetch is explained as a network problem, not a token one", async () => {
+  // The browser's wording for a rejected header was once explained as a token
+  // problem. There is no token now; the note points at the network/provider.
   const html = await (await raw("/")).text();
   assert.match(html, /if \(err && err\.name === "TypeError"\)/);
-  assert.match(html, /token ထဲမှာ HTTP header မပို့နိုင်တဲ့ စာလုံး ပါနေတယ်။/);
+  assert.match(html, /ဆက်သွယ်မှု မအောင်မြင်ပါ — ကွန်ရက်\/provider စစ်ပါ/);
+  assert.equal(/token ကို စစ်ပါ/.test(html), false, "it never mentions fixing a token");
 });
 
 test("TOKEN-3: sanitizeToken drops exactly the characters the browser rejects", () => {

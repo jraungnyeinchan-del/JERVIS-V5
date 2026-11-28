@@ -263,7 +263,7 @@ test("BRAIN-13: a locked caller does not receive the owner's facts, but does rec
 
 /* ------------------------------------------------------------------- routes */
 
-test("BRAIN-14: /api/brain needs auth, hides facts when locked, and stores with the phrase", async () => {
+test("BRAIN-14: /api/brain is fully open (no-secrets) — reads and writes need nothing", async () => {
   resetChatRateLimits();
   const { brain } = makeBrain();
   const env = {
@@ -273,37 +273,25 @@ test("BRAIN-14: /api/brain needs auth, hides facts when locked, and stores with 
     BRAIN: fakeNamespace(brain),
   };
 
-  const denied = await callWorker("/api/brain", { env });
-  assert.equal(denied.res.status, 401);
+  // Anonymous read: served, and facts are NOT locked behind anything.
+  const open = await callWorker("/api/brain", { env });
+  assert.equal(open.res.status, 200);
+  assert.equal(open.body.scope, "durable");
+  assert.equal(open.body.facts_locked, false);
 
-  const locked = await callWorker("/api/brain", { env, headers: AUTH });
-  assert.equal(locked.res.status, 200);
-  assert.equal(locked.body.scope, "durable");
-  assert.equal(locked.body.facts_locked, true);
-
-  const noPhrase = await callWorker("/api/brain", {
-    method: "POST",
-    env,
-    headers: { ...AUTH, "content-type": "application/json" },
-    body: { key: "city", value: "ရန်ကုန်" },
-  });
-  assert.equal(noPhrase.res.status, 401, "a fact outlives every conversation and needs the phrase");
-
+  // Anonymous write: saved, no phrase, no token.
   const saved = await callWorker("/api/brain", {
     method: "POST",
     env,
-    headers: { ...AUTH, "content-type": "application/json", "x-jervis-owner-phrase": PHRASE },
+    headers: { "content-type": "application/json" },
     body: { key: "city", value: "ရန်ကုန်" },
   });
   assert.equal(saved.res.status, 200);
   assert.equal(saved.body.saved, true);
 
-  const open = await callWorker("/api/brain", {
-    env,
-    headers: { ...AUTH, "x-jervis-owner-phrase": PHRASE },
-  });
-  assert.equal(open.body.facts_locked, false);
-  assert.equal(open.body.facts[0].value, "ရန်ကုန်");
+  const read = await callWorker("/api/brain", { env });
+  assert.equal(read.body.facts_locked, false);
+  assert.equal(read.body.facts[0].value, "ရန်ကုန်");
 });
 
 test("BRAIN-15: DELETE refuses an ambiguous request instead of wiping everything", async () => {

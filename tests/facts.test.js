@@ -199,79 +199,51 @@ test("FACT-9: the owner can read every fact with just the token", async () => {
   assert.equal(JSON.stringify(body).includes(PHRASE), false);
 });
 
-test("FACT-10: writing a fact requires the passphrase, not just the token", async () => {
+test("FACT-10: writing a fact needs nothing at all (no-secrets)", async () => {
   const db = fakeDb();
   await ensureFactsSchema(db);
 
-  // The phone caches the token, so a token alone must not be able to rewrite a
-  // lifelong memory -- that is how "remember everything in English" gets planted.
-  const without = await callWorker("/api/facts", {
+  // No-secrets policy: a lifelong memory can be written anonymously — the owner
+  // directed that nothing be secret and nothing be typed.
+  const saved = await callWorker("/api/facts", {
     method: "POST",
     body: { key: "city", value: "Mandalay" },
     env: { ...ENV, DB: db },
-    headers: AUTH,
+    headers: { "content-type": "application/json" },
   });
-  assert.equal(without.res.status, 401);
-  assert.equal(without.body.code, "unlock_failed");
-  assert.equal((await listFacts(db)).length, 0);
-
-  const wrong = await callWorker("/api/facts", {
-    method: "POST",
-    body: { key: "city", value: "Mandalay" },
-    env: { ...ENV, DB: db },
-    headers: { ...AUTH, "x-jervis-owner-phrase": "nope" },
-  });
-  assert.equal(wrong.res.status, 401);
-  assert.equal((await listFacts(db)).length, 0);
-
-  const right = await callWorker("/api/facts", {
-    method: "POST",
-    body: { key: "city", value: "ရန်ကုန်" },
-    env: { ...ENV, DB: db },
-    headers: { ...AUTH, "x-jervis-owner-phrase": PHRASE },
-  });
-  assert.equal(right.res.status, 200);
-  assert.equal(right.body.saved, true);
+  assert.equal(saved.res.status, 200);
+  assert.equal((await listFacts(db)).length, 1);
 });
 
-test("FACT-11: deleting requires the passphrase too", async () => {
+test("FACT-11: deleting needs nothing at all (no-secrets)", async () => {
   const db = fakeDb();
   await ensureFactsSchema(db);
   await rememberFact(db, { key: "city", value: "ရန်ကုန်" });
 
-  const denied = await callWorker("/api/facts", {
+  const gone = await callWorker("/api/facts", {
     method: "DELETE",
     body: { key: "city" },
     env: { ...ENV, DB: db },
-    headers: AUTH,
+    headers: { "content-type": "application/json" },
   });
-  assert.equal(denied.res.status, 401);
-  assert.equal((await listFacts(db)).length, 1);
-
-  const allowed = await callWorker("/api/facts", {
-    method: "DELETE",
-    body: { key: "city" },
-    env: { ...ENV, DB: db },
-    headers: { ...AUTH, "x-jervis-owner-phrase": PHRASE },
-  });
-  assert.equal(allowed.res.status, 200);
-  assert.equal(allowed.body.removed, 1);
+  assert.equal(gone.res.status, 200);
+  assert.equal((await listFacts(db)).length, 0);
 });
 
-test("FACT-12: memory endpoints fail closed when nothing is configured", async () => {
-  const noDb = await callWorker("/api/facts", { env: ENV, headers: AUTH });
+test("FACT-12: memory endpoints degrade honestly when no database exists", async () => {
+  const noDb = await callWorker("/api/facts", { env: ENV });
   assert.equal(noDb.res.status, 200);
   assert.deepEqual(noDb.body.facts, []);
   assert.equal(noDb.body.database.configured, false);
 
+  // Even with NO phrase configured, the no-secrets policy serves the write.
   const noPhrase = await callWorker("/api/facts", {
     method: "POST",
     body: { key: "a", value: "b" },
-    env: { JERVIS_API_TOKEN: AUTH_TOKEN, DB: fakeDb() },
-    headers: { ...AUTH, "x-jervis-owner-phrase": "anything" },
+    env: { DB: fakeDb() },
+    headers: { "content-type": "application/json" },
   });
-  assert.equal(noPhrase.res.status, 503);
-  assert.equal(noPhrase.body.code, "owner_not_configured");
+  assert.equal(noPhrase.res.status, 200);
 });
 
 /* --------------------------- the lifelong guarantee ------------------------ */
