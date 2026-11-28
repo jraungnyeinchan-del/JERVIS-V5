@@ -38,6 +38,20 @@ const STYLES = `
   --fg:#e6edf6; --dim:#8b9bb0; --accent:#4da3ff; --ok:#3ecf8e;
   --warn:#ffb020; --err:#ff5f6d; --user:#1d2b3d;
 }
+/* Light theme: same tokens, different values. The pairs below were picked to
+   keep 4.5:1 or better (fg/bg, dim/bg, fg/panel, dim/panel, accent/bg), so
+   switching themes never changes which text passes WCAG. The higher-specificity
+   attribute selectors also beat later equal-shorthand rules (header background,
+   .rich strong/em, .msg.user border) that hardcode dark colors. */
+[data-theme="light"]{
+  --bg:#f4f6f9; --panel:#ffffff; --panel-2:#eaeef4; --line:#c9d2de;
+  --fg:#1c2733; --dim:#56667a; --accent:#1f6fd0; --ok:#0e7a4d;
+  --warn:#8a5a00; --err:#c22b3a; --user:#dce8f7;
+}
+[data-theme="light"] header{background:rgba(244,246,249,.95)}
+[data-theme="light"] .rich strong{color:#101820}
+[data-theme="light"] .rich em{color:#3b4a5c}
+[data-theme="light"] .msg.user{border-color:#b9c7d8}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 /* Author styles beat the UA sheet, so any element given a display value stayed
    visible even with the hidden attribute set. .preview is display:flex, so the
@@ -355,6 +369,7 @@ export function htmlPage() {
   <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်" aria-label="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
   <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး" aria-label="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
   <button class="ghost" id="showBtn" title="ဦးနှောက် ပြခန်း" aria-label="ဦးနှောက် ပြခန်း">🏛</button>
+  <button class="ghost" id="themeBtn" title="theme ပြောင်း" aria-label="theme ပြောင်း">🎨</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
   <!-- Lock state is shown as its own control, not folded into the health chip:
        health is about the deployment, this is about who is typing. Two
@@ -483,6 +498,28 @@ export function htmlPage() {
 <script>
 (function () {
   "use strict";
+
+  /* ---- Theme: dark by default, light optional ----------------------------
+     The palette itself lives in CSS custom properties; this only flips the
+     data-theme attribute and remembers the choice per device, like the token.
+     No flash of the wrong theme: applyTheme runs before anything is rendered. */
+  var THEME_KEY = "jervis.theme";
+  function applyTheme(name) {
+    var root = document.documentElement;
+    if (name === "light") root.setAttribute("data-theme", "light");
+    else root.removeAttribute("data-theme");
+  }
+  var savedTheme = "dark";
+  try { savedTheme = localStorage.getItem(THEME_KEY) || "dark"; } catch (e) { /* ignore */ }
+  applyTheme(savedTheme);
+  var themeBtn = document.getElementById("themeBtn");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      applyTheme(next);
+      try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+    });
+  }
 
   var TOKEN_KEY = "jervis.token";
   var log = document.getElementById("log");

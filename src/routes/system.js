@@ -54,6 +54,27 @@ export function pageHandler() {
 }
 
 /**
+ * BUILD STAMP — a short content hash of the served UI page.
+ *
+ * WHY THIS EXISTS
+ * Two deploys can both answer "5.0.0" while serving different code, which made
+ * the old-worker confusion undecidable from the outside. With this hash in
+ * /api/health, anyone holding the repo can hash the same file locally and know
+ * whether the live page is the code they are reading, or a stale build.
+ */
+function uiHash() {
+  if (uiHash.cache) return uiHash.cache;
+  const source = htmlPage();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < source.length; i += 1) {
+    h ^= source.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  uiHash.cache = h.toString(16).padStart(8, "0");
+  return uiHash.cache;
+}
+
+/**
  * GET /api/health
  * Operational health check. Returns valid JSON and the registered routes.
  * Never returns secret values — only whether each secret is present.
@@ -68,6 +89,7 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
     environment: config.environment,
     uptime_ms: Number.isFinite(startedAt) ? now - startedAt : null,
     timestamp: new Date(now).toISOString(),
+    build: { ui_hash: uiHash() },
     runtime: {
       platform: "cloudflare-workers",
       // present on real Workers, absent in plain Node test runs
