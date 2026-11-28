@@ -146,6 +146,10 @@ main{ padding-block-start:18px; }
   color:#ffc2c6; font-size:13.5px; max-width:100%;
 }
 .msg.note code{color:#fff; background:#00000055; padding:1px 5px; border-radius:5px}
+/* Explicit result feedback: the owner asked that a correct phrase SAY correct
+   and a wrong one SAY wrong — visibly, not in a six-second toast. */
+.msg.note.good{border-left:3px solid var(--ok)}
+.msg.note.bad{border-left:3px solid var(--err)}
 .meta{
   align-self:flex-start; font-size:11px; color:var(--dim);
   margin:-6px 0 0 6px; letter-spacing:.2px;
@@ -1378,6 +1382,15 @@ export function htmlPage() {
     return el;
   }
 
+  /* Persistent verdict: right says right, wrong says wrong (owner requirement).
+     Same channel as failNote — the conversation log — because that is the only
+     surface that does not disappear while the owner is still looking at it. */
+  function resultNote(good, message) {
+    var el = bubble(message, good ? "note good" : "note bad", false);
+    scrollDown();
+    return el;
+  }
+
   /**
    * Keeps the conversation history inside the Worker's body limit.
    *
@@ -1503,15 +1516,18 @@ export function htmlPage() {
         if (o.s === 200 && o.b && o.b.unlocked) {
           unlockedName = o.b.owner_name || null;
           setLockUI("unlocked");
-          note("ပိုင်ရှင် ဖွင့်ပြီးပါပြီ။ " + (o.b.note || ""));
+          unlockPanel.hidden = true;
+          phraseEl.value = "";
+          resultNote(true, "✅ သော့စကား မှန်ပါသည် — ပိုင်ရှင် ဖွင့်ပြီးပါပြီ။");
           return true;
         }
-        if (o.s === 429) { note("ကြိုးစားမှု များလွန်းသည်။ ခဏစောင့်ပါ။"); return false; }
-        if (o.s === 503) { note("ဒီ deployment မှာ သော့စကား မသတ်မှတ်ရသေးပါ။"); return false; }
-        note("သော့စကား မမှန်ပါ။ ပြန်ကြိုးစားပါ။");
+        if (o.s === 429) { resultNote(false, "❌ ကြိုးစားမှု များလွန်းသည်။ ခဏစောင့်ပြီး ပြန်ကြိုးစားပါ။"); return false; }
+        if (o.s === 503) { resultNote(false, "❌ ဒီ deployment မှာ သော့စကား မသတ်မှတ်ရသေးပါ။"); return false; }
+        resultNote(false, "❌ သော့စကား မှားပါသည် — စာလုံး ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။");
+        phraseEl.focus();
         return false;
       })
-      .catch(function () { note("ဆက်သွယ်၍ မရပါ။"); return false; });
+      .catch(function () { resultNote(false, "❌ ဆက်သွယ်၍ မရပါ။ အင်တာနက် စစ်ပြီး ပြန်ကြိုးစားပါ။"); return false; });
   }
 
   /* ----------------------------- memory (facts) -----------------------------
@@ -2419,7 +2435,7 @@ export function htmlPage() {
   // covering the two lines that actually matter.
   function explainNotAToken() {
     setupEl.hidden = false;
-    note("ရိုက်ထားတာ token မဟုတ်ပါ။ အင်္ဂလိပ် စာလုံး/ဂဏန်း ပါတဲ့ တန်ဖိုး ထည့်ပါ။");
+    resultNote(false, "❌ ရိုက်ထားတာ token မဟုတ်ပါ။ အင်္ဂလိပ် စာလုံး/ဂဏန်း ပါတဲ့ တန်ဖိုး ထည့်ပါ။");
   }
 
   document.getElementById("save").addEventListener("click", function () {
@@ -2429,13 +2445,13 @@ export function htmlPage() {
     if (!setToken(v)) return explainNotAToken();
     tokenEl.value = "";
     setupEl.hidden = true;
-    note("token သိမ်းပြီးပါပြီ။");
+    resultNote(true, "✅ token သိမ်းပြီးပါပြီ — စကား ပို့နိုင်ပါပြီ။");
     checkHealth();
   });
 
   document.getElementById("forget").addEventListener("click", function () {
     setToken("");
-    note("token ဖျက်ပြီးပါပြီ။");
+    resultNote(false, "token ဖျက်ပြီးပါပြီ။ ပြန်ထည့်ချင်ရင် အထက်က ကွက်ထဲ ထည့်ပါ။");
     setupEl.hidden = false;
   });
 
@@ -2448,8 +2464,9 @@ export function htmlPage() {
   function doUnlock() {
     var v = phraseEl.value;
     if (!v) return;
-    phraseEl.value = "";
-    unlockPanel.hidden = true;
+    // The panel stays open until the verdict is known — the owner asked to SEE
+    // right-vs-wrong, and a panel that closed before the answer arrived is how
+    // that verdict used to vanish.
     unlockWith(v);
   }
 
@@ -2608,7 +2625,7 @@ export function htmlPage() {
       note("token မရှိပါ။ အပေါ်တွင် ထည့်ပါ။");
       return;
     }
-    var box = note("စစ်ဆေးနေသည်…");
+    var box = failNote("AI စမ်းသပ်နေသည်…");
     fetch("/api/ai/selftest", { headers: { authorization: "Bearer " + t } })
       .then(function (r) { return r.json().then(function (b) { return { status: r.status, b: b }; }); })
       .then(function (x) {
@@ -2616,23 +2633,23 @@ export function htmlPage() {
         if (b.verdict === "working") {
           var a = (b.attempts || [])[0] || {};
           setChip("AI အလုပ်လုပ်သည်", "on");
-          box.textContent = "AI အလုပ်လုပ်သည် · " + (a.provider || "?") + " · " +
+          box.textContent = "✅ AI အလုပ်လုပ်သည် · " + (a.provider || "?") + " · " +
             (a.latency_ms || "?") + " ms";
           return;
         }
         if (b.verdict === "no_provider_configured") {
           setChip("AI key မရှိ", "err");
-          box.textContent = "AI key မထည့်ရသေးပါ။ Cloudflare → Settings → Variables and Secrets " +
+          box.textContent = "❌ AI key မထည့်ရသေးပါ။ Cloudflare → Settings → Variables and Secrets " +
             "တွင် GEMINI_API_KEY ထည့်ပါ။";
           return;
         }
         var first = (b.attempts || [])[0] || {};
         setChip("AI မအလုပ်လုပ်", "err");
-        box.textContent = "AI မအလုပ်လုပ်ပါ · " + (first.code || b.verdict || "?") +
+        box.textContent = "❌ AI မအလုပ်လုပ်ပါ · " + (first.code || b.verdict || "?") +
           ". key မှန်/မမှန် Cloudflare တွင် ပြန်စစ်ပါ။";
       })
       .catch(function () {
-        box.textContent = "စစ်ဆေး၍ မရပါ · အင်တာနက် ပြန်စမ်းပါ။";
+        box.textContent = "❌ စစ်ဆေး၍ မရပါ · အင်တာနက် ပြန်စမ်းပါ။";
       });
   });
 
