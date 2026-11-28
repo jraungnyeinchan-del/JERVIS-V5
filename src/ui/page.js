@@ -905,17 +905,20 @@ export function htmlPage() {
     };
     if (memPhrase) headers["x-jervis-owner-phrase"] = memPhrase;
 
+    var agentCtl = new AbortController();
+    var agentTimer = setTimeout(function () { agentCtl.abort(); }, 90000);
     fetch("/api/agent", {
       method: "POST",
       headers: headers,
-      body: JSON.stringify({ messages: history.slice(-12) })
+      body: JSON.stringify({ messages: history.slice(-12) }),
+      signal: agentCtl.signal
     })
       .then(function (res) { return res.json().then(function (b) { return { s: res.status, b: b }; }); })
       .then(function (o) {
         if (myGen !== gen) return;
         wait.remove();
         if (o.s !== 200) {
-          note("Agent · " + o.s + " · " + ((o.b && (o.b.error || o.b.message)) || "မလုပ်နိုင်ပါ"));
+          failNote("Agent · " + o.s + " · " + ((o.b && (o.b.error || o.b.message)) || "မလုပ်နိုင်ပါ"), text);
           scrollDown();
           return;
         }
@@ -936,10 +939,11 @@ export function htmlPage() {
       .catch(function () {
         if (myGen !== gen) return;
         wait.remove();
-        note("ဆက်သွယ်၍ မရပါ။");
+        failNote("ဆက်သွယ်၍ မရပါ — ကွန်ရက်/VPN စစ်ပြီး ထပ်စမ်းပါ", text);
         scrollDown();
       })
       .then(function () {
+        clearTimeout(agentTimer);
         if (myGen !== gen) return;
         busy = false;
         sendBtn.disabled = false;
@@ -1366,7 +1370,10 @@ export function htmlPage() {
     b.setAttribute("aria-label", "ထပ်စမ်းမည်");
     b.textContent = "↻ ထပ်စမ်း";
     b.addEventListener("click", function () {
-      if (busy) return;
+      if (busy) {
+        note("ဖြေဆဲ ဖြစ်နေသည် — ခဏစောင့်ပါ။");
+        return;
+      }
       if (history.length && history[history.length - 1].role === "user") history.pop();
       input.value = retryText;
       send();
@@ -2038,7 +2045,13 @@ export function htmlPage() {
   }
 
   function send() {
-    if (busy) return;
+    if (busy) {
+      // Never silent. A dead-looking composer once hid a stuck request and the
+      // owner could not tell "ignored" from "broken". The stream watchdog below
+      // bounds how long this state can last.
+      note("ဖြေဆဲ ဖြစ်နေသည် — ခဏစောင့်ပြီး ထပ်ပို့ပါ။");
+      return;
+    }
     var text = input.value.trim();
     if (!text && !pendingImage) return;
 
@@ -2116,6 +2129,25 @@ export function htmlPage() {
 
     inflight = new AbortController();
 
+    /* STREAM WATCHDOG — accepted finding: a stalled stream (VPN, mobile
+       handoff) settled neither read() nor fetch, so the chain hung forever,
+       the composer stayed disabled, and every later message vanished silently.
+       Ninety seconds without a byte = the connection is gone: fail loudly with
+       a retry instead of waiting forever. The race rejects into the normal
+       error path, which restores the composer and keeps partial answers. */
+    var watchdogArm = function () {};
+    var watchdogFail = new Promise(function (_, reject) {
+      var timer = null;
+      watchdogArm = function () {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () {
+          reject(new Error("ကွန်ရက် ပြတ်နေသည် — ၉၀ စက္ကန့် အဖြေ မလာပါ"));
+          if (inflight) { try { inflight.abort(); } catch (e) { /* already settled */ } }
+        }, 90000);
+      };
+      watchdogArm();
+    });
+
     fetch("/api/chat", {
       method: "POST",
       headers: {
@@ -2177,6 +2209,7 @@ export function htmlPage() {
           return reader.read().then(function (r) {
             if (r.done) return;
             buffer += decoder.decode(r.value, { stream: true });
+            watchdogArm();
             if (buffer.length > MAX_FRAME_CHARS) {
               // Give up rather than grow without limit; the caller's catch shows
               // the owner a message instead of freezing the tab.
@@ -2246,7 +2279,7 @@ export function htmlPage() {
             return pump();
           });
         }
-        return pump();
+        return Promise.race([pump(), watchdogFail]);
       })
       .then(function () {
         if (replyText) {
@@ -2654,7 +2687,10 @@ export function htmlPage() {
   });
 
   document.getElementById("newchat").addEventListener("click", function () {
-    if (busy) return;
+    if (busy) {
+      note("ဖြေဆဲ ဖြစ်နေသည် — ခဏစောင့်ပါ။");
+      return;
+    }
     clearHistory();
     note("စကားဝိုင်း အသစ် စပြီ။");
   });
