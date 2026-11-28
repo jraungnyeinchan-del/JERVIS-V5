@@ -181,23 +181,50 @@ jobs:
           head -c 400 probe/health.json; echo
 
       # ------------------------------------------------- build stamp equality
+      # Bundle-vs-bundle, deliberately: RICH_TOKENIZER_SRC is produced by
+      # function toString() and esbuild strips its comments, so a node-import
+      # hash never equals the deployed one (measured: same source, two hashes).
+      # Hashing the wrangler dry-run output is the apples-to-apples check.
       - name: Verify the live UI matches this commit
         id: build
         env:
           URL: ${{ steps.url.outputs.url }}
         run: |
+          npm install --no-audit --no-fund >/dev/null 2>&1
+          npx wrangler deploy --dry-run --outdir probe-build >/dev/null 2>&1
           node -e '
-            import("./src/ui/page.js").then((m) => {
+            (async () => {
               const fs = require("fs");
-              const s = m.htmlPage();
-              let h = 0x811c9dc5;
-              for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-              const repoHash = h.toString(16).padStart(8, "0");
-              let live = "";
-              try { live = (JSON.parse(fs.readFileSync("probe/health.json", "utf8")).build || {}).ui_hash || ""; } catch {}
-              fs.writeFileSync("probe/build.json", JSON.stringify({ repo: repoHash, live, match: !!live && repoHash === live }));
-              console.log("repo:", repoHash, "live:", live || "<none>", "match:", !!live && repoHash === live);
-            });
+              let repoHash = "";
+              try {
+                const files = fs.readdirSync("probe-build").filter((f) => /\.m?js$/.test(f));
+                for (const f of files) {
+                  const mod = await import(process.cwd() + "/probe-build/" + f);
+                  const h = mod.default || mod;
+                  if (!h || typeof h.fetch !== "function") continue;
+                  const html = await (await h.fetch(new Request("https://probe/"), {}, {})).text();
+                  let x = 0x811c9dc5;
+                  for (let i = 0; i < html.length; i += 1) { x ^= html.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; }
+                  repoHash = x.toString(16).padStart(8, "0");
+                  break;
+                }
+              } catch (e) { console.log("bundle hash failed:", e.message); }
+              const targets = ["https://jervis-v5new.jr-aungnyeinchan.workers.dev", "https://ungnyeinchan.workers.dev"];
+              if (process.env.URL && targets.indexOf(process.env.URL) < 0) targets.unshift(process.env.URL);
+              const out = { repo: repoHash, targets: {} };
+              for (const t of targets) {
+                try {
+                  const r = await fetch(t + "/api/health", { signal: AbortSignal.timeout(20000) });
+                  const j = await r.json();
+                  const live = (j.build || {}).ui_hash || "";
+                  out.targets[t] = { code: r.status, live, match: !!live && !!repoHash && live === repoHash };
+                } catch (e) {
+                  out.targets[t] = { code: 0, live: "", match: false, error: "unreachable" };
+                }
+              }
+              fs.writeFileSync("probe/build.json", JSON.stringify(out));
+              console.log(JSON.stringify(out));
+            })();
           '
 
       # -------------------------------------------------- chat, like the phone
