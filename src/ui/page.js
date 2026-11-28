@@ -239,7 +239,10 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
    asterisks inside plain bubbles and ask questions through browser dialogs:
    functional, but rough. Everything below is presentation only — the content
    itself still arrives as text nodes built by renderRich. */
-.msg{box-shadow:0 1px 3px rgba(0,0,0,.28)}
+.msg{box-shadow:0 2px 12px rgba(0,0,0,.22)}
+::selection{background:var(--accent); color:#fff}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button:active{transform:scale(.97)}
 .msg.bot{background:var(--panel); border:1px solid var(--line)}
 .msg.user{background:var(--user); border:1px solid #2a3c54}
 .rich{display:flex; flex-direction:column; gap:7px}
@@ -388,6 +391,11 @@ export function htmlPage() {
 <section class="setup" id="checkPanel" hidden>
   <div><b>ကိုယ့်ကိုယ်ကို စစ်ဆေးချက်</b></div>
   <div class="hint" id="checkNote">စက်ပိုင်းဆိုင်ရာ စစ်ဆေးချက်များ။ အဖြေ အရည်အသွေးကို မစစ်ပါ။</div>
+  <div class="hint" id="sieveHead">error ဇကာ</div>
+  <div id="sieveList"></div>
+  <div class="row">
+    <button class="ghost" id="sieveClear">ဇကာ ရှင်းမည်</button>
+  </div>
   <div id="checkList"></div>
   <div class="row">
     <button class="ghost" id="checkRun">စစ်မည်</button>
@@ -1384,6 +1392,7 @@ export function htmlPage() {
 
   function failNote(message, retryText) {
     var el = bubble(message, "note", false);
+    sieve("ယို", message);
     if (retryText) attachRetry(el, retryText);
     scrollDown();
     return el;
@@ -1394,8 +1403,48 @@ export function htmlPage() {
      surface that does not disappear while the owner is still looking at it. */
   function resultNote(good, message) {
     var el = bubble(message, good ? "note good" : "note bad", false);
+    if (!good) sieve("ယို", message);
     scrollDown();
     return el;
+  }
+
+  /* ---- ERROR SIEVE (ဇကာ) ------------------------------------------------
+     One funnel that catches errors by itself, as the owner asked. failNote and
+     resultNote(false) both pour into it, so every failure that reached the
+     owner's eyes is listed below with a time and a kind — and the list is a
+     live diagnostic, not an audit log: it lives as long as the tab does. */
+  var SIEVE_MAX = 40;
+  var sieveLog = [];
+  var buildHash = "?";
+  function sieve(kind, message) {
+    try {
+      sieveLog.push({
+        t: new Date().toTimeString().slice(0, 8),
+        k: kind,
+        m: String(message).slice(0, 140)
+      });
+      if (sieveLog.length > SIEVE_MAX) sieveLog.shift();
+      renderSieve();
+    } catch (e) { /* the sieve must never break the page */ }
+  }
+  function renderSieve() {
+    var list = document.getElementById("sieveList");
+    if (!list) return;
+    list.textContent = "";
+    if (!sieveLog.length) {
+      var none = document.createElement("div");
+      none.className = "hint";
+      none.textContent = "အမှား မရှိပါ — စိမ်းစို";
+      list.appendChild(none);
+    }
+    for (var i = sieveLog.length - 1; i >= 0; i -= 1) {
+      var row = document.createElement("div");
+      row.className = "hint";
+      row.textContent = sieveLog[i].t + " · " + sieveLog[i].k + " · " + sieveLog[i].m;
+      list.appendChild(row);
+    }
+    var head = document.getElementById("sieveHead");
+    if (head) head.textContent = "error ဇကာ · build " + buildHash + " · " + sieveLog.length + " ခု";
   }
 
   /**
@@ -1977,6 +2026,10 @@ export function htmlPage() {
       .then(function (h) {
         var a = h.auth || {};
         var env = h.environment || "?";
+        // Which build is live, said on the page itself. Two URLs serving
+        // different code caused a day of confusion; this number ends it.
+        buildHash = (h.build && h.build.ui_hash) ? String(h.build.ui_hash).slice(0, 7) : "?";
+        renderSieve();
         // Whether an unlock is even possible is a deployment fact, so it comes
         // from health rather than from guessing in the page.
         unlockAvailable = Boolean(h.owner && h.owner.state === "available");
@@ -2512,6 +2565,11 @@ export function htmlPage() {
   document.getElementById("checkClose").addEventListener("click", function () {
     checkPanel.hidden = true;
   });
+  document.getElementById("sieveClear").addEventListener("click", function () {
+    sieveLog = [];
+    renderSieve();
+  });
+  renderSieve();
 
   document.getElementById("styleBtn").addEventListener("click", function () {
     stylePanel.hidden = !stylePanel.hidden;
