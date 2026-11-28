@@ -243,6 +243,7 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
 ::selection{background:var(--accent); color:#fff}
 :focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 button:active{transform:scale(.97)}
+.buildfoot{position:fixed; left:10px; bottom:6px; font-size:10px; opacity:.55; z-index:4; pointer-events:none}
 .msg.bot{background:var(--panel); border:1px solid var(--line)}
 .msg.user{background:var(--user); border:1px solid #2a3c54}
 .rich{display:flex; flex-direction:column; gap:7px}
@@ -506,6 +507,7 @@ export function htmlPage() {
   <button id="send">ပို့</button>
   <button id="stop" class="stop" hidden>ရပ်</button>
 </div>
+<div class="buildfoot" id="buildFoot">build …</div>
 
 <script>
 (function () {
@@ -2029,6 +2031,8 @@ export function htmlPage() {
         // Which build is live, said on the page itself. Two URLs serving
         // different code caused a day of confusion; this number ends it.
         buildHash = (h.build && h.build.ui_hash) ? String(h.build.ui_hash).slice(0, 7) : "?";
+        var foot = document.getElementById("buildFoot");
+        if (foot) foot.textContent = "build " + buildHash;
         renderSieve();
         // Whether an unlock is even possible is a deployment fact, so it comes
         // from health rather than from guessing in the page.
