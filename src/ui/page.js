@@ -137,7 +137,7 @@ main{ padding-block-start:18px; }
   margin:-6px 0 0 6px; letter-spacing:.2px;
 }
 .composer{
-  display:flex; gap:8px; padding:10px 12px 14px; align-items:flex-end;
+  display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px 14px; align-items:flex-end;
   border-top:1px solid var(--line); background:var(--panel);
 }
 .attach{
@@ -166,7 +166,7 @@ button.stop{
   display:block; max-width:100%; border-radius:10px; margin-top:6px;
 }
 textarea{
-  flex:1; resize:none; min-height:46px; max-height:140px;
+  flex:1; min-width:0; resize:none; min-height:46px; max-height:140px;
   background:var(--panel-2); color:var(--fg);
   border:1px solid var(--line); border-radius:13px;
   padding:12px 13px; font:inherit; outline:none;
@@ -175,7 +175,7 @@ textarea:focus{border-color:var(--accent)}
 button{
   font:inherit; font-weight:600; border:0; border-radius:13px;
   padding:0 18px; background:var(--accent); color:#04121f;
-  min-width:76px; cursor:pointer;
+  min-width:76px; min-height:46px; cursor:pointer;
 }
 button:disabled{opacity:.45; cursor:default}
 button.ghost{background:transparent; color:var(--dim); border:1px solid var(--line); min-width:0; padding:0 12px; font-size:13px}
@@ -1311,6 +1311,36 @@ export function htmlPage() {
     return el;
   }
 
+  /* Persistent failure record + manual retry (accepted finding, Design Arena
+     round da-2026-11-27-002): a transient toast must never be the only trace of
+     a failed turn, and a silently vanished bubble is worse than an error.
+     /api/chat is a stateless completion relay (no tools, no stored side
+     effects), so a retry cannot repeat an action -- it only spends tokens
+     again, which is the owner's call. The unanswered user turn is popped so the
+     retry is one clean turn in the history. */
+  function attachRetry(anchor, retryText) {
+    var b = document.createElement("button");
+    b.className = "ghost";
+    b.style.marginTop = "8px";
+    b.setAttribute("aria-label", "ထပ်စမ်းမည်");
+    b.textContent = "↻ ထပ်စမ်း";
+    b.addEventListener("click", function () {
+      if (busy) return;
+      if (history.length && history[history.length - 1].role === "user") history.pop();
+      input.value = retryText;
+      send();
+    });
+    anchor.appendChild(b);
+    return b;
+  }
+
+  function failNote(message, retryText) {
+    var el = bubble(message, "note", false);
+    if (retryText) attachRetry(el, retryText);
+    scrollDown();
+    return el;
+  }
+
   /**
    * Keeps the conversation history inside the Worker's body limit.
    *
@@ -2049,10 +2079,12 @@ export function htmlPage() {
             if (res.status === 401) {
               note("token မမှန်ပါ (401)။ အပေါ်တွင် ပြန်ထည့်ပါ။");
               setupEl.hidden = false;
+              failNote("token မမှန်ပါ (401) — အပေါ်တွင် ပြန်ထည့်ပါ", null);
             } else {
               note("AI ပိတ်ထားသည် (503 · " + (b.code || "?") + ")\\n" +
                    "JERVIS_API_TOKEN နှင့် provider key ကို Cloudflare တွင် ထည့်ပါ။");
               setupEl.hidden = false;
+              failNote("AI ပိတ်ထားသည် (503) — Cloudflare ထဲ secret/provider key စစ်ပါ", text);
             }
             scrollDown();
             throw new Error("answered");
@@ -2066,8 +2098,10 @@ export function htmlPage() {
             if (res.status === 429) {
               var wait = (b && b.details && b.details.retry_after) || 60;
               note("မြန်လွန်းသည် (429) · " + wait + " စက္ကန့် စောင့်ပြီး ပြန်စမ်းပါ။");
+              failNote("မြန်လွန်းသည် (429) — " + wait + " စက္ကန့်စောင့်ပြီး ထပ်စမ်းပါ", text);
             } else {
               note("ပို့လိုက်သည့် အရာ ကြီးလွန်းသည် (413) · စကားဝိုင်း ရှည်လွန်းသည် · page ကို refresh လုပ်ပြီး အသစ် ပြန်စပါ။");
+              failNote("အရာ ကြီးလွန်းသည် (413) — page ကို refresh ပြီး အသစ် ပြန်စပါ", null);
             }
             scrollDown();
             throw new Error("answered");
@@ -2143,9 +2177,10 @@ export function htmlPage() {
                   meta("ရပ်သွားသည် · " + (data.code || "?"));
                   note("အဖြေ အလယ်တွင် ရပ်သွားသည် · " + (data.message || data.code || "") +
                        " · ထပ်မေးပါ။");
+                  attachRetry(replyEl, text);
                 } else {
                   replyEl.remove();
-                  note("အမှား · " + (data.code || "?") + " · " + (data.message || ""));
+                  failNote("အမှား · " + (data.code || "?") + " · " + (data.message || ""), text);
                 }
                 followScroll();
               }
@@ -2165,7 +2200,12 @@ export function htmlPage() {
           attachFeedback(replyEl);
           stampTime(replyEl);
           speak(replyText);
-        } else if (replyEl.isConnected) replyEl.remove();
+        } else if (replyEl.isConnected) {
+          // A 200 with zero tokens used to delete the bubble silently: the owner
+          // saw their question and nothing else, with no way to act on it.
+          replyEl.remove();
+          failNote("အဖြေ မရပါ — ဆာဗာက ဗလာ ပြန်ပါသည်။ ထပ်စမ်းကြည့်ပါ", text);
+        }
         followScroll();
       })
       .catch(function (err) {
@@ -2178,7 +2218,6 @@ export function htmlPage() {
           scrollDown();
           return;
         }
-        if (replyEl.isConnected && !replyText) replyEl.remove();
         // A TypeError from fetch here is almost always a header the browser
         // refused, not a network fault. That distinction is invisible in the
         // browser's own message, so it is named here instead.
@@ -2187,8 +2226,15 @@ export function htmlPage() {
           note("token ထဲမှာ HTTP header မပို့နိုင်တဲ့ စာလုံး ပါနေတယ်။ " +
                "token ကို ဖျက်ပြီး အင်္ဂလိပ် စာလုံး/ဂဏန်း သက်သက် ပြန်ထည့်ပါ။");
           setupEl.hidden = false;
+          if (replyEl.isConnected && !replyText) replyEl.remove();
+          failNote("ဆက်သွယ်မှု မအောင်မြင်ပါ — token ကို စစ်ပါ", null);
+        } else if (replyEl.isConnected && replyText) {
+          // Keep the partial answer, mark it, and offer the retry in place.
+          meta("ရပ်သွားသည် · " + msg);
+          attachRetry(replyEl, text);
         } else {
-          note("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + msg);
+          if (replyEl.isConnected) replyEl.remove();
+          failNote("ဆက်သွယ်မှု မအောင်မြင်ပါ · " + msg, text);
         }
         scrollDown();
       })
