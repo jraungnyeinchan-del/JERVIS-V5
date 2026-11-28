@@ -18,4 +18,4 @@
 # ဖိုင်နာမည်ကို မပြောင်းပါနှင့်။
 # ⬇⬇⬇ ဒီလိုင်း အောက်မှာ ရေးပါ ⬇⬇⬇
 
-https://jervis-v5new.REPLACE-ME.workers.dev
+https://jervis-v5new.jr-aungnyeinchan.workers.dev
