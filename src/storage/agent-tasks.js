@@ -58,6 +58,8 @@ export const TASK_EVENTS = Object.freeze({
   REJECTED: "rejected",
   CANCEL_REQUESTED: "cancel_requested",
   CANCELLED: "cancelled",
+  /** The loop observed a cancellation that /cancel already recorded. */
+  CANCEL_OBSERVED: "cancel_observed",
   FAILED: "failed",
   COMPLETED: "completed",
 });
@@ -67,6 +69,17 @@ const MAX_GOAL_CHARS = 300;
 
 function iso(now) {
   return (now instanceof Date ? now : new Date(now)).toISOString();
+}
+
+/**
+ * Redact one stored string through the project's own chokepoint BEFORE it can
+ * reach a column. Empty stays empty (redactForClient would otherwise fall back
+ * to its error message). Callers apply their size caps AFTER this, so a cut
+ * can never leave a half-redacted secret behind.
+ */
+function redactStored(text, env = {}) {
+  const value = String(text == null ? "" : text);
+  return value ? redactForClient(value, env) : "";
 }
 
 function requireDb(db) {
@@ -134,7 +147,7 @@ export async function ensureAgentTaskSchema(db) {
 
 export async function createTask(
   db,
-  { owner = "", goal = "", requiresApproval = false, now = new Date() } = {}
+  { owner = "", goal = "", requiresApproval = false, now = new Date(), env = {} } = {}
 ) {
   requireDb(db);
   await ensureAgentTaskSchema(db);
@@ -148,7 +161,7 @@ export async function createTask(
     .bind(
       String(owner || "").slice(0, 120),
       TASK_STATUS.QUEUED,
-      String(goal || "").slice(0, MAX_GOAL_CHARS),
+      redactStored(goal, env).slice(0, MAX_GOAL_CHARS),
       requiresApproval ? 1 : 0,
       "not_required",
       stamp,
@@ -233,7 +246,10 @@ export async function recordTaskEvent(
   return { id: rowId(result?.meta), task_id, seq, event: name, detail: safe };
 }
 
-/** queued → running. Guarded: a cancelled task can never start. */
+/** queued → running. Guarded at the SQL level: ONLY a queued task may start.
+ * waiting_approval is deliberately excluded — leaving the approval pause is
+ * exclusively approve/reject/cancel's business, so a racing start can never
+ * silently reopen a task that is waiting for its decision. */
 export async function startTask(db, id, { now = new Date() } = {}) {
   requireDb(db);
   const stamp = iso(now);
@@ -241,15 +257,14 @@ export async function startTask(db, id, { now = new Date() } = {}) {
     .prepare(
       `UPDATE agent_tasks
          SET status = ?, started_at = COALESCE(started_at, ?), updated_at = ?
-       WHERE id = ? AND status IN (?, ?)`
+       WHERE id = ? AND status = ?`
     )
     .bind(
       TASK_STATUS.RUNNING,
       stamp,
       stamp,
       Number(id),
-      TASK_STATUS.QUEUED,
-      TASK_STATUS.WAITING_APPROVAL
+      TASK_STATUS.QUEUED
     )
     .run();
   return result?.meta?.changes > 0;
@@ -268,17 +283,20 @@ export async function setTaskStep(db, id, step, { now = new Date() } = {}) {
  * Enter the approval pause: status → waiting_approval, the paused action is
  * stored so APPROVED can resume it later — on the server, not in a browser.
  */
-export async function savePendingApproval(db, id, pending, { now = new Date() } = {}) {
+export async function savePendingApproval(db, id, pending, { now = new Date(), env = {} } = {}) {
   requireDb(db);
   const stamp = iso(now);
+  // Every stored string is redacted first — a tool result inside `convo` can
+  // carry fetched content that echoes a configured secret, and this column is
+  // persisted D1 state like the event log. Same chokepoint, same rules.
   const json = JSON.stringify({
-    tool: String(pending?.tool || ""),
-    input: String(pending?.input || "").slice(0, 1_500),
-    reply: String(pending?.reply || "").slice(0, 4_000),
+    tool: redactStored(pending?.tool, env),
+    input: redactStored(pending?.input, env).slice(0, 1_500),
+    reply: redactStored(pending?.reply, env).slice(0, 4_000),
     convo: Array.isArray(pending?.convo)
       ? pending.convo.slice(-24).map((m) => ({
           role: String(m?.role || "user"),
-          content: String(m?.content || "").slice(0, 4_000),
+          content: redactStored(m?.content, env).slice(0, 4_000),
         }))
       : [],
     stepIndex: Number(pending?.stepIndex) || 1,

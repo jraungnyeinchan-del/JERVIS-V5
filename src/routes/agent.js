@@ -100,6 +100,17 @@ export function resetAgentRateLimits() {
   limiters.clear();
 }
 
+/** The shared per-client limiter gate used by every task POST route. */
+function rateLimitGate(request, env) {
+  const verdict = getLimiter(env).check(clientKey(request));
+  if (verdict.allowed) return null;
+  return fail("Rate limit exceeded. Try again shortly.", {
+    status: 429,
+    code: "rate_limited",
+    details: { retry_after: verdict.retryAfterSec },
+  });
+}
+
 function phraseOk(request, env) {
   return phraseMatches(request.headers.get("x-jervis-owner-phrase") || "", env);
 }
@@ -300,7 +311,7 @@ async function runTaskTurn({ env, options, task, messages, unlocked, resume = nu
   // VERIFICATION: the terminal state is deterministic and always written.
   if (run.paused) {
     try {
-      await savePendingApproval(db, taskId, run.paused, { now });
+      await savePendingApproval(db, taskId, run.paused, { now, env });
     } catch {
       /* best effort */
     }
@@ -314,10 +325,14 @@ async function runTaskTurn({ env, options, task, messages, unlocked, resume = nu
     }
     try {
       if (status === TASK_STATUS.CANCELLED) {
-        // The cancel may already have landed (guarded update); record the
-        // observation either way so the log shows the loop stopped.
-        await cancelTask(db, taskId, { now }).catch(() => false);
-        await record(TASK_EVENTS.CANCELLED, `steps=${run.steps?.length || 0}`);
+        // One cancellation, one semantic terminal event. If /cancel already
+        // persisted it (guarded update returns false here), the loop records
+        // its OBSERVATION under a distinct name — never a second "cancelled".
+        const changed = await cancelTask(db, taskId, { now }).catch(() => false);
+        await record(
+          changed ? TASK_EVENTS.CANCELLED : TASK_EVENTS.CANCEL_OBSERVED,
+          `steps=${run.steps?.length || 0}`
+        );
       } else {
         const changed = await finishTask(db, taskId, status, { failure, now });
         if (changed) {
@@ -349,7 +364,11 @@ function taskView(row) {
 }
 
 function parseTaskId(value) {
-  const id = Number.parseInt(String(value ?? ""), 10);
+  // Strict decimal only: "1abc", "1.5", "0x2", "-1", "" and every other
+  // non-decimal form are rejected before parseInt can quietly truncate them.
+  const raw = String(value ?? "");
+  if (!/^\d+$/.test(raw)) return null;
+  const id = Number.parseInt(raw, 10);
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
@@ -395,6 +414,7 @@ export async function agentHandler(request, ctx = {}) {
         goal: first?.content || "",
         requiresApproval: false,
         now: options.now != null ? new Date(options.now) : new Date(),
+        env,
       });
       await recordTaskEvent(env.DB, {
         taskId: task?.id,
@@ -481,6 +501,7 @@ export async function agentTaskCreateHandler(request, ctx = {}) {
       goal: first?.content || "",
       requiresApproval: body?.requires_approval === true,
       now,
+      env,
     });
     await recordTaskEvent(env.DB, {
       taskId: task?.id,
@@ -520,6 +541,8 @@ export async function agentTasksHandler(request, ctx = {}) {
   const { env = {} } = ctx;
   const unauthorized = requireAuth(request, env);
   if (unauthorized) return unauthorized;
+  const limited = rateLimitGate(request, env);
+  if (limited) return limited;
   if (!env.DB) return fail("No database is configured.", { status: 503, code: "no_database" });
 
   const url = new URL(request.url);
@@ -542,6 +565,8 @@ export async function agentTaskEventsHandler(request, ctx = {}) {
   const { env = {} } = ctx;
   const unauthorized = requireAuth(request, env);
   if (unauthorized) return unauthorized;
+  const limited = rateLimitGate(request, env);
+  if (limited) return limited;
   if (!env.DB) return fail("No database is configured.", { status: 503, code: "no_database" });
 
   const url = new URL(request.url);
@@ -660,15 +685,17 @@ export async function agentTaskRejectHandler(request, ctx = {}) {
 export async function agentTaskCancelHandler(request, ctx = {}) {
   return taskAction(request, ctx, async ({ env, options, task }) => {
     const now = options.now != null ? new Date(options.now) : new Date();
+    // The guarded update decides first; events are recorded ONLY for a real
+    // state change — a refused cancel (already terminal) writes nothing.
+    const cancelled = await cancelTask(env.DB, task.id, { now }).catch(() => false);
+    if (!cancelled) {
+      return fail("Task is already finished.", { status: 409, code: "bad_state" });
+    }
     await recordTaskEvent(env.DB, {
       taskId: task.id,
       event: TASK_EVENTS.CANCEL_REQUESTED,
       env,
     }).catch(() => null);
-    const cancelled = await cancelTask(env.DB, task.id, { now }).catch(() => false);
-    if (!cancelled) {
-      return fail("Task is already finished.", { status: 409, code: "bad_state" });
-    }
     await recordTaskEvent(env.DB, { taskId: task.id, event: TASK_EVENTS.CANCELLED, env }).catch(() => null);
     const fresh = await getTask(env.DB, task.id).catch(() => null);
     return ok({ task: taskView(fresh), cancelled: true });

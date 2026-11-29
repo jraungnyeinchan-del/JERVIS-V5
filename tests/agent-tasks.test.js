@@ -23,6 +23,12 @@ import {
   TASK_STATUS,
   TERMINAL_STATUSES,
   TASK_EVENTS,
+  createTask,
+  getTask,
+  startTask,
+  savePendingApproval,
+  cancelTask,
+  recordTaskEvent,
 } from "../src/storage/agent-tasks.js";
 import { TOOL_APPROVAL, approvalRequiredFor, MAX_AGENT_STEPS } from "../src/tools/agent.js";
 import { resetAgentRateLimits } from "../src/routes/agent.js";
@@ -273,6 +279,11 @@ test("TASK-1: creation, state transitions, log persistence, terminal immutabilit
   });
   assert.equal(late.res.status, 409);
   assert.equal(late.body.code, "bad_state");
+  assert.equal(
+    eventNames(db.store, 1).includes(TASK_EVENTS.CANCEL_REQUESTED),
+    false,
+    "a refused cancel leaves no trace in the log"
+  );
 });
 
 /* --------------------------------- D ------------------------------------ */
@@ -405,17 +416,16 @@ test("TASK-5: cancellation before execution — nothing runs, ever (H)", async (
 test("TASK-6: cancellation between steps is observed; no further tool runs (I)", async () => {
   resetAgentRateLimits();
   const db = fakeDb();
-  // The race: a concurrent cancel request lands while the turn is running.
-  // The second model call is the moment it lands — the fake flips the stored
-  // status exactly like /tasks/cancel would.
+  // The race: a concurrent /cancel lands while the turn is inside the second
+  // model call. The fake performs the endpoint's EXACT work — the guarded
+  // update plus its two events — so the loop meets real persisted state.
   const ai = seqAi([
     ACTION("note", "first write"),
     async () => {
-      const row = db.store.tasks.find((t) => t.id === 1);
-      if (row) {
-        row.status = TASK_STATUS.CANCELLED;
-        row.cancelled_at = new Date().toISOString();
-      }
+      const changed = await cancelTask(db, 1, {});
+      assert.equal(changed, true, "the simulated cancel endpoint really lands");
+      await recordTaskEvent(db, { taskId: 1, event: TASK_EVENTS.CANCEL_REQUESTED });
+      await recordTaskEvent(db, { taskId: 1, event: TASK_EVENTS.CANCELLED });
       return ACTION("note", "second write that must never run");
     },
   ]);
@@ -433,6 +443,13 @@ test("TASK-6: cancellation between steps is observed; no further tool runs (I)",
     db.store.events.filter((e) => e.task_id === 1 && e.event === TASK_EVENTS.TOOL_RESULT).length,
     1
   );
+  // FIX-4 determinism: ONE semantic terminal event from the cancel endpoint;
+  // the loop's own observation is recorded under a distinct name, never a
+  // second "cancelled".
+  const names = eventNames(db.store, 1);
+  assert.equal(names.filter((n) => n === TASK_EVENTS.CANCELLED).length, 1);
+  assert.equal(names.filter((n) => n === TASK_EVENTS.CANCEL_OBSERVED).length, 1);
+  assert.equal(names.filter((n) => n === TASK_EVENTS.CANCEL_REQUESTED).length, 1);
 });
 
 /* ------------------------------ J + P ----------------------------------- */
@@ -488,16 +505,27 @@ test("TASK-8: task state survives an isolate restart (L)", async () => {
 
 /* --------------------------------- M ------------------------------------ */
 
-test("TASK-9: secrets in tool results are redacted before they reach D1 (M)", async () => {
+test("TASK-9: secrets never reach D1 — events, pending_action or goal (M)", async () => {
   resetAgentRateLimits();
   const db = fakeDb();
   const secretKey = "AIza-super-secret-XYZ-DO-NOT-LEAK";
   const secretTavily = "tvly-secret-123456";
-  const ai = seqAi([ACTION("search", "news about cats"), "done"]);
+  const marker = "MARKER-CATS-CONTENT";
+  // Step 1 = search (free tool) whose fetched content echoes both secrets;
+  // step 2 = note (gated) → PAUSES with that content inside the stored convo.
+  // The user message carries a secret too, so `goal` is exercised.
+  const ai = seqAi([
+    ACTION("search", "news about cats"),
+    ACTION("note", "write it down"),
+    "final answer",
+  ]);
 
-  const { res } = await callWorker("/api/agent/tasks", {
+  const { res, body } = await callWorker("/api/agent/tasks", {
     method: "POST",
-    body: { messages: [{ role: "user", content: "search for me" }] },
+    body: {
+      messages: [{ role: "user", content: `search for me ${secretKey}` }],
+      requires_approval: true,
+    },
     env: envWith(db, ai, {
       GEMINI_API_KEY: secretKey,
       TAVILY_API_KEY: secretTavily,
@@ -507,7 +535,7 @@ test("TASK-9: secrets in tool results are redacted before they reach D1 (M)", as
         jsonResponse({
           results: [
             {
-              title: "cats",
+              title: marker,
               url: "https://cats.example",
               content: `leaky ${secretKey} and ${secretTavily}`,
             },
@@ -516,12 +544,27 @@ test("TASK-9: secrets in tool results are redacted before they reach D1 (M)", as
     },
   });
   assert.equal(res.status, 200);
+  assert.equal(body.task.status, TASK_STATUS.WAITING_APPROVAL);
 
-  const serialized = JSON.stringify(db.store.events);
-  assert.equal(serialized.includes(secretKey), false, "the Gemini key never reaches D1");
-  assert.equal(serialized.includes(secretTavily), false, "the Tavily key never reaches D1");
-  // The step itself is still recorded — redaction removes secrets, not history.
-  assert.equal(eventNames(db.store, 1).includes(TASK_EVENTS.TOOL_RESULT), true);
+  const toolResult = db.store.events.find((e) => e.event === TASK_EVENTS.TOOL_RESULT);
+
+  // POSITIVE CONTROL: the fetched content really flowed through the tool, the
+  // log and the pause — this test cannot pass on an empty/unavailable result.
+  assert.ok(toolResult, "the search step is logged");
+  assert.match(toolResult.detail, /MARKER-CATS-CONTENT/, "fetched content reached the event log");
+  assert.doesNotMatch(toolResult.detail, /search_unavailable|no_results/);
+  const pending = String(body.task.pending_action);
+  assert.match(pending, /MARKER-CATS-CONTENT/, "the pause really stored the tool-result convo");
+
+  // The secrets are absent from every persisted surface.
+  const eventsJson = JSON.stringify(db.store.events);
+  assert.equal(eventsJson.includes(secretKey), false, "event log: Gemini key redacted");
+  assert.equal(eventsJson.includes(secretTavily), false, "event log: Tavily key redacted");
+  assert.equal(pending.includes(secretKey), false, "pending_action: Gemini key redacted");
+  assert.equal(pending.includes(secretTavily), false, "pending_action: Tavily key redacted");
+  const row = db.store.tasks[0];
+  assert.equal(String(row.goal).includes(secretKey), false, "goal: Gemini key redacted");
+  assert.match(String(row.goal), /search for me/, "goal keeps its non-secret content");
 });
 
 /* --------------------------------- N ------------------------------------ */
@@ -613,6 +656,223 @@ test("TASK-12: POST /api/agent stays backward compatible and gains `task`", asyn
   assert.equal(noDb.res.status, 200);
   assert.equal(noDb.body.answer, "plain");
   assert.equal(noDb.body.task, null);
+});
+
+/* ------------------- audit-fix pins (findings 2–6) ---------------------- */
+
+test("TASK-13: duplicate approve is refused and the tool runs exactly once (A)", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  const ai = seqAi([ACTION("note", "only once"), "done"]);
+  await callWorker("/api/agent/tasks", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "note please" }], requires_approval: true },
+    env: envWith(db, ai),
+  });
+  assert.equal(db.writes.filter((w) => /study_notes/.test(w.sql)).length, 0);
+
+  const first = await callWorker("/api/agent/tasks/approve", {
+    method: "POST",
+    body: { id: 1 },
+    env: envWith(db, ai),
+  });
+  assert.equal(first.res.status, 200);
+  assert.equal(
+    db.writes.filter((w) => /study_notes/.test(w.sql)).length,
+    1,
+    "exactly one write after approve #1"
+  );
+
+  const second = await callWorker("/api/agent/tasks/approve", {
+    method: "POST",
+    body: { id: 1 },
+    env: envWith(db, ai),
+  });
+  assert.equal(second.res.status, 409);
+  assert.equal(second.body.code, "bad_state");
+  assert.equal(
+    db.writes.filter((w) => /study_notes/.test(w.sql)).length,
+    1,
+    "still exactly one write — the pending action never runs twice"
+  );
+  assert.equal(
+    eventNames(db.store, 1).filter((n) => n === TASK_EVENTS.APPROVED).length,
+    1,
+    "one approval event"
+  );
+});
+
+test("TASK-14: the step budget holds across pause + resume (B)", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  const ai = seqAi([
+    ACTION("search", "one lookup"), // step 1 — free tool, runs
+    ACTION("note", "pause me"), // step 2 — gated, pauses HERE
+    ACTION("search", "two lookup"), // resume + step 3 — budget spent after this
+    ACTION("search", "four must never run"),
+    "final",
+  ]);
+  const { body } = await callWorker("/api/agent/tasks", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "do several steps" }], requires_approval: true },
+    env: envWith(db, ai),
+  });
+  assert.equal(body.task.status, TASK_STATUS.WAITING_APPROVAL);
+  assert.equal(body.steps.length, 1, "only the free step ran before the pause");
+
+  const approved = await callWorker("/api/agent/tasks/approve", {
+    method: "POST",
+    body: { id: 1 },
+    env: envWith(db, ai),
+  });
+  assert.equal(approved.res.status, 200);
+  // Pause at step 2 → resume runs it → exactly one more step → cap reached.
+  assert.equal(approved.body.steps.length, 2, "resume contributes the paused step + one more");
+  const totalSteps = body.steps.length + approved.body.steps.length;
+  assert.equal(totalSteps, MAX_AGENT_STEPS, "tool steps across pause+resume never exceed the cap");
+  assert.equal(ai.calls.count, MAX_AGENT_STEPS, "model calls never exceed the cap");
+  assert.equal(approved.body.exhausted, true);
+  assert.equal(
+    db.store.events.filter((e) => e.event === TASK_EVENTS.TOOL_RESULT).length,
+    MAX_AGENT_STEPS,
+    "3 logged tool results — the 4th queued action never ran"
+  );
+});
+
+test("TASK-15: start can never reopen a task waiting for approval (D)", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  // Storage level: build the waiting_approval state, then try to start it.
+  const task = await createTask(db, { goal: "g", requiresApproval: true, env: {} });
+  assert.equal(await startTask(db, task.id, {}), true, "queued → running is the only start path");
+  assert.equal(
+    await savePendingApproval(
+      db,
+      task.id,
+      { tool: "note", input: "x", reply: "", convo: [], stepIndex: 2 },
+      { env: {} }
+    ),
+    true
+  );
+  assert.equal(await startTask(db, task.id, {}), false, "start must NOT accept waiting_approval");
+  const row = await getTask(db, task.id);
+  assert.equal(row.status, TASK_STATUS.WAITING_APPROVAL, "the approval pause is untouched");
+
+  // Route level: /tasks/start refuses it too, and no model call happens.
+  const ai = seqAi(["nope"]);
+  const started = await callWorker("/api/agent/tasks/start", {
+    method: "POST",
+    body: { id: task.id },
+    env: envWith(db, ai),
+  });
+  assert.equal(started.res.status, 409);
+  assert.equal(started.body.code, "bad_state");
+  assert.equal(ai.calls.count, 0);
+});
+
+test("TASK-16: malformed task ids are rejected, not truncated (E)", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  const ai = seqAi(["ok"]);
+  const env = envWith(db, ai);
+  await callWorker("/api/agent/tasks", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hello" }] },
+    env,
+  });
+
+  for (const bad of ["1abc", "1.5", "-1", "0", "0x2", "1e3", "", " 1"]) {
+    const out = await callWorker(`/api/agent/tasks?id=${encodeURIComponent(bad)}`, { env });
+    assert.equal(out.res.status, 400, `GET ?id=${JSON.stringify(bad)} must be 400`);
+    assert.equal(out.body.code, "bad_request");
+  }
+  const post = await callWorker("/api/agent/tasks/approve", {
+    method: "POST",
+    body: { id: "1.5" },
+    env,
+  });
+  assert.equal(post.res.status, 400);
+  const neg = await callWorker("/api/agent/tasks/cancel", {
+    method: "POST",
+    body: { id: -1 },
+    env,
+  });
+  assert.equal(neg.res.status, 400);
+
+  // The intended decimal form still works.
+  const good = await callWorker("/api/agent/tasks?id=1", { env });
+  assert.equal(good.res.status, 200);
+});
+
+test("TASK-17: cancellation events are deterministic (F)", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  const ai = seqAi(["quick"]);
+  const env = envWith(db, ai);
+
+  // Normal cancel on a queued task: one cancel_requested + one cancelled.
+  await callWorker("/api/agent/tasks", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "job" }], start: false },
+    env,
+  });
+  const first = await callWorker("/api/agent/tasks/cancel", {
+    method: "POST",
+    body: { id: 1 },
+    env,
+  });
+  assert.equal(first.res.status, 200);
+  const names = eventNames(db.store, 1);
+  assert.equal(names.filter((n) => n === TASK_EVENTS.CANCEL_REQUESTED).length, 1);
+  assert.equal(names.filter((n) => n === TASK_EVENTS.CANCELLED).length, 1, "exactly one cancelled");
+
+  // Duplicate cancel → 409 and NO new events at all.
+  const dup = await callWorker("/api/agent/tasks/cancel", {
+    method: "POST",
+    body: { id: 1 },
+    env,
+  });
+  assert.equal(dup.res.status, 409);
+  assert.equal(dup.body.code, "bad_state");
+  assert.deepEqual(eventNames(db.store, 1), names, "a refused cancel writes no events");
+
+  // Cancel on an already-completed task → 409, no cancel_requested trace.
+  await callWorker("/api/agent/tasks", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "finish me" }] },
+    env,
+  });
+  const comp = await callWorker("/api/agent/tasks/cancel", {
+    method: "POST",
+    body: { id: 2 },
+    env,
+  });
+  assert.equal(comp.res.status, 409);
+  const names2 = eventNames(db.store, 2);
+  assert.equal(names2.includes(TASK_EVENTS.CANCEL_REQUESTED), false, "refused cancels leave no trace");
+  assert.equal(names2.includes(TASK_EVENTS.CANCELLED), false);
+});
+
+test("TASK-18: the GET endpoints share the per-client rate limit", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  const ai = seqAi(["ok"]);
+  const env = envWith(db, ai);
+  let allowed = 0;
+  let limited = 0;
+  for (let i = 0; i < 31; i += 1) {
+    const out = await callWorker("/api/agent/tasks", { env });
+    if (out.res.status === 429) {
+      limited += 1;
+      assert.equal(out.body.code, "rate_limited");
+    } else {
+      allowed += 1;
+    }
+  }
+  assert.equal(allowed, 30, "the first 30 GETs pass");
+  assert.equal(limited, 1, "the 31st GET hits the SAME limiter as the POSTs");
+  const ev = await callWorker("/api/agent/task-events?id=1", { env });
+  assert.equal(ev.res.status, 429, "task-events shares the bucket too");
 });
 
 void TASK_STATUS;
