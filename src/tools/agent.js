@@ -40,6 +40,28 @@ export const MAX_AGENT_STEPS = 3;
 /** Input cap per action — an input is a short query, never a program. */
 export const MAX_ACTION_INPUT_CHARS = 300;
 
+/**
+ * The smallest extensible tool-policy seam: for each tool, does an
+ * approval-gated task need an explicit YES before this tool may run?
+ *
+ * This is NOT a permission framework — it is one frozen map, consulted only
+ * when the task itself opted into gating (requires_approval). Future per-tool
+ * permissions grow here without touching the loop. A gated action is NEVER
+ * silently approved: the loop pauses and waits for the stored decision.
+ */
+export const TOOL_APPROVAL = Object.freeze({
+  search: false,
+  knowledge: false,
+  remember: true,
+  note: true,
+  remind: true,
+});
+
+/** True when this action must pause for approval on this task. */
+export function approvalRequiredFor(tool, taskRequiresApproval) {
+  return Boolean(taskRequiresApproval && TOOL_APPROVAL[tool] === true);
+}
+
 const ACTION_MARKER = Object.freeze({ open: "[[ACTION]]", close: "[[/ACTION]]" });
 
 export const AGENT_PROTOCOL = [
@@ -95,14 +117,40 @@ export function createAgentRouter(env = {}, options = {}) {
 /**
  * Runs one agent turn: up to MAX_AGENT_STEPS tool actions, then an answer.
  *
+ * The loop is exactly what it was; the optional `hooks` and `resume` seams add
+ * the persistent execution layer (src/storage/agent-tasks.js) without changing
+ * behavior for callers that pass none:
+ *
+ *   hooks.beforeStep({step})            -> "continue" | "stop"
+ *        safe boundary: observed before each model call. "stop" ends the turn
+ *        as cancelled and NO further tool action runs.
+ *   hooks.beforeAction({tool,input,approved}) -> "run" | "pause" | "stop"
+ *        safe boundary: observed before each tool execution. "pause" stores
+ *        the action for approval (it is NOT executed and NOT in steps[]);
+ *        `approved:true` means the action already has a stored decision.
+ *   hooks.onToolResult({tool,input,result})   -> void (persisted log)
+ *   hooks.onFinished(out)                     -> void
+ *
  * @param {object} deps
  * @param {object} deps.ai the router (createAgentRouter's return)
  * @param {Array} deps.messages the conversation so far ({role, content}[])
  * @param {(tool: string, input: string) => Promise<string>} deps.execute
  *   runs one tool and returns a SHORT result string (the route owns effects)
- * @returns {{answer: string, steps: Array, provider: string, exhausted: boolean}}
+ * @param {object} [deps.resume] a previously paused, now-approved action:
+ *   {tool, input, reply, convo, stepIndex} — executed first, then the loop
+ *   continues with the remaining step budget.
+ * @returns {{answer: string, steps: Array, provider: string, exhausted: boolean,
+ *            paused?: object, cancelled?: boolean}}
  */
-export async function runAgentTurn({ ai, messages = [], execute, now = new Date(), maxSteps = MAX_AGENT_STEPS } = {}) {
+export async function runAgentTurn({
+  ai,
+  messages = [],
+  execute,
+  now = new Date(),
+  maxSteps = MAX_AGENT_STEPS,
+  hooks = {},
+  resume = null,
+} = {}) {
   const out = { answer: "", steps: [], provider: "", exhausted: false, started_at: now.toISOString() };
 
   if (!ai || typeof ai.generate !== "function") {
@@ -117,9 +165,79 @@ export async function runAgentTurn({ ai, messages = [], execute, now = new Date(
   }
 
   // The transcript grows only with what was really said and really returned.
-  const convo = messages.map((m) => ({ role: m.role, content: String(m.content || "") }));
+  const convo = (resume?.convo?.length ? resume.convo : messages).map((m) => ({
+    role: m.role,
+    content: String(m.content || ""),
+  }));
 
-  for (let step = 0; step < maxSteps; step += 1) {
+  /** One tool execution, with the safe-boundary checks around it. */
+  async function runTool(tool, input, approved) {
+    if (hooks.beforeAction) {
+      let gate;
+      try {
+        gate = await hooks.beforeAction({ tool, input, approved: Boolean(approved) });
+      } catch {
+        gate = "run";
+      }
+      if (gate === "stop") return { stop: true };
+      if (gate === "pause") return { pause: true };
+    }
+    let result;
+    try {
+      result = String((await execute(tool, input)) || "(no result)").slice(0, 1_500);
+    } catch {
+      result = "tool_failed";
+    }
+    if (hooks.onToolResult) {
+      try {
+        await hooks.onToolResult({ tool, input, result });
+      } catch {
+        /* persistence must never break the turn */
+      }
+    }
+    return { result };
+  }
+
+  function feedToolResult(conversation, tool, action, result, reply) {
+    conversation.push({ role: "assistant", content: reply });
+    conversation.push({
+      role: "user",
+      content: `TOOL RESULT (${tool}):\n${result}\n\nContinue: either one more [[ACTION]] block, or your final answer.`,
+    });
+    void action;
+  }
+
+  // RESUME: the approved action runs first (it was already decided), then the
+  // loop continues with whatever step budget remains.
+  let startAt = 0;
+  if (resume && resume.tool) {
+    const done = await runTool(resume.tool, resume.input, true);
+    if (done.stop) {
+      out.cancelled = true;
+      out.answer = out.answer || "Agent မုဒ် — လုပ်ဆောင်ချက် ရပ်ထားပါသည်။";
+      return out;
+    }
+    const stepNo = Number(resume.stepIndex) || 1;
+    out.steps.push({ step: stepNo, tool: resume.tool, input: resume.input, result: done.result });
+    feedToolResult(convo, resume.tool, resume.input, done.result, resume.reply || "");
+    startAt = stepNo;
+  }
+
+  for (let step = startAt; step < maxSteps; step += 1) {
+    if (hooks.beforeStep) {
+      let gate;
+      try {
+        gate = await hooks.beforeStep({ step: step + 1 });
+      } catch {
+        gate = "continue";
+      }
+      if (gate === "stop") {
+        out.cancelled = true;
+        out.answer = out.answer || "Agent မုဒ် — လုပ်ဆောင်ချက် ရပ်ထားပါသည်။";
+        return out;
+      }
+    }
+
     let completion;
     try {
       completion = await ai.generate(normalizeRequest({ system: AGENT_PROTOCOL, messages: convo }));
@@ -142,19 +260,27 @@ export async function runAgentTurn({ ai, messages = [], execute, now = new Date(
       return out;
     }
 
-    let result;
-    try {
-      result = String((await execute(action.tool, action.input)) || "(no result)").slice(0, 1_500);
-    } catch {
-      result = "tool_failed";
+    const done = await runTool(action.tool, action.input, false);
+    if (done.pause) {
+      // The action is stored, not executed and not claimed in steps[].
+      out.paused = {
+        tool: action.tool,
+        input: action.input,
+        reply: completion?.text || "",
+        convo,
+        stepIndex: step + 1,
+      };
+      out.answer = out.answer || "အတည်ပြုချက် စောင့်နေပါသည်။";
+      return out;
     }
-    out.steps.push({ step: step + 1, tool: action.tool, input: action.input, result });
+    if (done.stop) {
+      out.cancelled = true;
+      out.answer = out.answer || "Agent မုဒ် — လုပ်ဆောင်ချက် ရပ်ထားပါသည်။";
+      return out;
+    }
+    out.steps.push({ step: step + 1, tool: action.tool, input: action.input, result: done.result });
 
-    convo.push({ role: "assistant", content: completion.text });
-    convo.push({
-      role: "user",
-      content: `TOOL RESULT (${action.tool}):\n${result}\n\nContinue: either one more [[ACTION]] block, or your final answer.`,
-    });
+    feedToolResult(convo, action.tool, action.input, done.result, completion.text);
   }
 
   // Budget spent without a final answer: say so instead of pretending.

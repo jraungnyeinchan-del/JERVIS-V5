@@ -36,7 +36,16 @@ import {
   deleteBuilderHandler,
 } from "./routes/builder.js";
 import { showroomHandler, embedHandler } from "./routes/showroom.js";
-import { agentHandler } from "./routes/agent.js";
+import {
+  agentHandler,
+  agentTaskCreateHandler,
+  agentTasksHandler,
+  agentTaskEventsHandler,
+  agentTaskStartHandler,
+  agentTaskApproveHandler,
+  agentTaskRejectHandler,
+  agentTaskCancelHandler,
+} from "./routes/agent.js";
 import {
   getRemindersHandler,
   postRemindersHandler,
@@ -109,6 +118,15 @@ function buildRouter() {
   // steps). Non-streaming on purpose: an agent turn is a sequence the owner
   // should read as a record, not watch as tokens. See src/tools/agent.js.
   router.post("/api/agent", agentHandler);
+  // The persistent execution layer (D1-backed tasks + append-only event log,
+  // approval pause/resume, stored cancellation). See src/storage/agent-tasks.js.
+  router.post("/api/agent/tasks", agentTaskCreateHandler);
+  router.get("/api/agent/tasks", agentTasksHandler);
+  router.get("/api/agent/task-events", agentTaskEventsHandler);
+  router.post("/api/agent/tasks/start", agentTaskStartHandler);
+  router.post("/api/agent/tasks/approve", agentTaskApproveHandler);
+  router.post("/api/agent/tasks/reject", agentTaskRejectHandler);
+  router.post("/api/agent/tasks/cancel", agentTaskCancelHandler);
 
   // Stage 6.6 — the owner passphrase. Verified in the Worker, never by the
   // model; see src/config/owner.js for why that distinction is load-bearing.
