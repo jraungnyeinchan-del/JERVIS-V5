@@ -34,9 +34,9 @@ export function escapeHtml(value) {
 
 const STYLES = `
 :root{
-  --bg:#0b0f14; --panel:#131a23; --panel-2:#1a2431; --line:#243040;
-  --fg:#e6edf6; --dim:#8b9bb0; --accent:#4da3ff; --ok:#3ecf8e;
-  --warn:#ffb020; --err:#ff5f6d; --user:#1d2b3d;
+  --bg:#0a0a0a; --panel:#151515; --panel-2:#212121; --line:#343434;
+  --fg:#f2f2f2; --dim:#9c9c9c; --accent:#ffffff; --ok:#d4d4d4;
+  --warn:#a2a2a2; --err:#ffffff; --user:#242424;
 }
 /* Light theme: same tokens, different values. The pairs below were picked to
    keep 4.5:1 or better (fg/bg, dim/bg, fg/panel, dim/panel, accent/bg), so
@@ -44,14 +44,14 @@ const STYLES = `
    attribute selectors also beat later equal-shorthand rules (header background,
    .rich strong/em, .msg.user border) that hardcode dark colors. */
 [data-theme="light"]{
-  --bg:#f4f6f9; --panel:#ffffff; --panel-2:#eaeef4; --line:#c9d2de;
-  --fg:#1c2733; --dim:#56667a; --accent:#1f6fd0; --ok:#0e7a4d;
-  --warn:#8a5a00; --err:#c22b3a; --user:#dce8f7;
+  --bg:#fafafa; --panel:#ffffff; --panel-2:#eeeeee; --line:#c6c6c6;
+  --fg:#111111; --dim:#5c5c5c; --accent:#000000; --ok:#3a3a3a;
+  --warn:#7a7a7a; --err:#000000; --user:#e8e8e8;
 }
-[data-theme="light"] header{background:rgba(244,246,249,.95)}
-[data-theme="light"] .rich strong{color:#101820}
-[data-theme="light"] .rich em{color:#3b4a5c}
-[data-theme="light"] .msg.user{border-color:#b9c7d8}
+[data-theme="light"] header{background:rgba(250,250,250,.95)}
+[data-theme="light"] .rich strong{color:#111111}
+[data-theme="light"] .rich em{color:#444444}
+[data-theme="light"] .msg.user{border-color:#c6c6c6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 /* Author styles beat the UA sheet, so any element given a display value stayed
    visible even with the hidden attribute set. .preview is display:flex, so the
@@ -69,24 +69,25 @@ body{
 header{
   display:flex; align-items:center; gap:10px; justify-content:space-between;
   padding:12px 14px; border-bottom:1px solid var(--line);
-  background:rgba(11,15,20,.95); position:sticky; top:0; z-index:5;
+  background:rgba(10,10,10,.95); position:sticky; top:0; z-index:5;
   backdrop-filter:blur(8px);
 }
-h1{margin:0; font-size:17px; letter-spacing:.5px; font-weight:650}
-h1 b{color:var(--accent); font-weight:650}
+h1{margin:0; font-size:17px; letter-spacing:.5px; font-weight:750}
+h1 b{color:var(--accent); font-weight:800}
 .chip{
   font-size:11.5px; padding:4px 9px; border-radius:999px;
   border:1px solid var(--line); color:var(--dim); white-space:nowrap;
 }
-.chip.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
-.chip.off{color:var(--warn); border-color:#4d3d1f; background:#201860}
-.chip.err{color:var(--err); border-color:#4d1f24; background:#200e10}
+/* Monochrome states: calm = outline, inactive = faded, alarm = SOLID + bold. */
+.chip.on{color:var(--fg); border-color:var(--fg); background:transparent; font-weight:650}
+.chip.off{color:#8a8a8a; border-color:#5f5f5f; background:transparent}
+.chip.err{color:var(--bg); border-color:var(--fg); background:var(--fg); font-weight:800}
 .chip.lock{cursor:pointer; font-family:inherit; background:none; padding:4px 8px}
-.chip.lock.on{color:var(--ok); border-color:#1f4d3a; background:#0e2018}
+.chip.lock.on{color:var(--fg); border-color:var(--fg); background:transparent; font-weight:650}
 .fb{display:flex; gap:6px; align-self:flex-start; margin-top:-6px}
-.fb button{background:none; border:1px solid var(--line); border-radius:8px; color:var(--dim);
-  font-size:13px; padding:2px 8px; cursor:pointer; font-family:inherit}
-.fb button:hover{color:var(--fg); border-color:#3a4b62}
+.fb button{background:var(--fg); border:1px solid var(--fg); border-radius:8px; color:var(--bg);
+  font-size:13px; font-weight:700; padding:3px 10px; cursor:pointer; font-family:inherit}
+.fb button:hover{background:transparent; color:var(--fg); border-color:var(--fg)}
 .fact{display:flex; gap:8px; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px}
 .fact b{color:var(--accent); font-weight:600; flex:0 0 auto}
 .fact span{flex:1; overflow-wrap:anywhere}
@@ -139,17 +140,19 @@ main{ padding-block-start:18px; }
    missing-glyph box. No web font is downloaded -- the CSP forbids it and a
    22-character Myanmar font file is not worth the 400 kB. */
 @keyframes pop{from{opacity:0; transform:translateY(4px)}to{opacity:1;transform:none}}
-.msg.user{align-self:flex-end; background:var(--user); border:1px solid #27384f; border-bottom-right-radius:6px}
+.msg.user{align-self:flex-end; background:var(--user); border:1px solid #3d3d3d; border-bottom-right-radius:6px}
 .msg.bot{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:6px}
 .msg.note{
-  align-self:center; background:#201318; border:1px solid #4d1f24;
-  color:#ffc2c6; font-size:13.5px; max-width:100%;
+  align-self:center; background:var(--panel-2); border:1px solid var(--dim);
+  color:var(--fg); font-size:13.5px; max-width:100%;
 }
 .msg.note code{color:#fff; background:#00000055; padding:1px 5px; border-radius:5px}
 /* Explicit result feedback: the owner asked that a correct phrase SAY correct
-   and a wrong one SAY wrong — visibly, not in a six-second toast. */
-.msg.note.good{border-left:3px solid var(--ok)}
-.msg.note.bad{border-left:3px solid var(--err)}
+   and a wrong one SAY wrong — visibly, not in a six-second toast. In monochrome
+   the distinction is weight and inversion, not hue: good = calm solid edge,
+   wrong = the whole banner INVERTED. */
+.msg.note.good{border-left:4px solid var(--fg)}
+.msg.note.bad{background:var(--fg); color:var(--bg); border-color:var(--fg); font-weight:700}
 .meta{
   align-self:flex-start; font-size:11px; color:var(--dim);
   margin:-6px 0 0 6px; letter-spacing:.2px;
@@ -160,14 +163,14 @@ main{ padding-block-start:18px; }
 }
 .attach{
   min-width:46px; width:46px; height:46px; padding:0; border-radius:13px;
-  background:var(--panel-2); color:var(--dim); border:1px solid var(--line);
-  font-size:19px; line-height:1; display:grid; place-items:center;
+  background:var(--fg); color:var(--bg); border:1px solid var(--fg);
+  font-size:19px; line-height:1; display:grid; place-items:center; font-weight:700;
 }
-.attach.on{color:var(--accent); border-color:var(--accent)}
-.composer button.ghost.on{color:var(--accent); border-color:var(--accent)}
+.attach.on{background:transparent; color:var(--fg); border-color:var(--fg); border-width:2px}
+.composer button.ghost.on{color:var(--fg); border-color:var(--fg); border-width:2px}
 button.stop{
-  background:var(--err); color:#fff; border:0; border-radius:10px;
-  padding:0 12px; font:inherit; font-weight:600;
+  background:var(--fg); color:var(--bg); border:0; border-radius:10px;
+  padding:0 14px; font:inherit; font-weight:800;
 }
 .preview{
   display:flex; gap:8px; padding:0 12px 8px; background:var(--panel);
@@ -191,18 +194,19 @@ textarea{
 }
 textarea:focus{border-color:var(--accent)}
 button{
-  font:inherit; font-weight:600; border:0; border-radius:13px;
-  padding:0 18px; background:var(--accent); color:#04121f;
+  font:inherit; font-weight:800; border:0; border-radius:13px;
+  padding:0 18px; background:var(--accent); color:var(--bg);
   min-width:76px; min-height:46px; cursor:pointer;
 }
+button:active{transform:translateY(1px)}
 button:disabled{opacity:.45; cursor:default}
-button.ghost{background:transparent; color:var(--dim); border:1px solid var(--line); min-width:0; padding:0 12px; font-size:13px}
+button.ghost{background:transparent; color:var(--fg); border:1px solid var(--dim); min-width:0; padding:0 12px; font-size:13px; font-weight:700}
 /* Panel layout. The header row and the text use display:flex with wrap; the
    defect this replaces had NO display rule at all, so every child of each .fact
    row stretched to full width and a paragraph of checker text appeared as one
    word per line -- the whole panel looked vertical on a phone. */
 .setup{
-  padding:12px 14px; border-top:1px solid var(--line); background:#12181f;
+  padding:12px 14px; border-top:1px solid var(--line); background:var(--panel-2);
   font-size:13.5px; color:var(--dim);
   display:block; overflow-y:auto; max-height:42vh;
 }
@@ -227,9 +231,9 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
 }
 .codebox{flex:1 1 100%; margin-top:6px}
 .codebox pre{
-  margin:0; padding:10px; background:#0b0f14; border:1px solid var(--line);
+  margin:0; padding:10px; background:#101010; border:1px solid var(--line);
   border-radius:10px; overflow-x:auto; font-size:12px; line-height:1.5;
-  white-space:pre; color:#c9e4ff; max-height:40vh;
+  white-space:pre; color:#d6d6d6; max-height:40vh;
 }
 .codebox .row{margin-top:6px}
 .hint{font-size:12px; color:var(--dim); line-height:1.5}
@@ -240,26 +244,26 @@ button.ghost{background:transparent; color:var(--dim); border:1px solid var(--li
    functional, but rough. Everything below is presentation only — the content
    itself still arrives as text nodes built by renderRich. */
 .msg{box-shadow:0 2px 12px rgba(0,0,0,.22)}
-::selection{background:var(--accent); color:#fff}
+::selection{background:var(--accent); color:var(--bg)}
 :focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 button:active{transform:scale(.97)}
 .buildfoot{position:fixed; left:10px; bottom:6px; font-size:10px; opacity:.55; z-index:4; pointer-events:none}
 .msg.bot{background:var(--panel); border:1px solid var(--line)}
-.msg.user{background:var(--user); border:1px solid #2a3c54}
+.msg.user{background:var(--user); border:1px solid #444444}
 .rich{display:flex; flex-direction:column; gap:7px}
 .rich p{margin:0; white-space:pre-wrap}
 .rich h3,.rich h4,.rich h5{margin:4px 0 0; line-height:1.6; font-weight:650}
 .rich h3{font-size:16px}
 .rich h4{font-size:15px}
 .rich h5{font-size:14px; color:var(--dim)}
-.rich strong{color:#fff; font-weight:650}
-.rich em{font-style:italic; color:#d7e6f7}
+.rich strong{color:var(--fg); font-weight:750}
+.rich em{font-style:italic; color:#cfcfcf}
 .rich code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px;
-  background:rgba(77,163,255,.12); border:1px solid rgba(77,163,255,.25);
+  background:rgba(128,128,128,.16); border:1px solid rgba(128,128,128,.35);
   border-radius:6px; padding:1px 5px}
-.rich pre{margin:2px 0; padding:10px 12px; background:#0a1119; border:1px solid var(--line);
+.rich pre{margin:2px 0; padding:10px 12px; background:#101010; border:1px solid var(--line);
   border-radius:10px; overflow-x:auto}
-.rich pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.7; color:#bfe3ff}
+.rich pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.7; color:#d0d0d0}
 .rich .uli,.rich .oli{display:flex; gap:8px; align-items:baseline}
 .rich .uli .mark,.rich .oli .mark{color:var(--accent); flex:0 0 auto; font-weight:600}
 .rich blockquote{margin:2px 0; padding:2px 0 2px 12px; border-left:3px solid var(--accent); color:var(--dim)}
@@ -269,7 +273,7 @@ button:active{transform:scale(.97)}
 button{transition:border-color .15s, background .15s, color .15s, transform .05s}
 button:active{transform:translateY(1px)}
 button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
-.sheet-back{position:fixed; inset:0; background:rgba(4,8,14,.55); z-index:50;
+.sheet-back{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:50;
   display:flex; align-items:flex-end; justify-content:center;
   backdrop-filter:blur(3px); animation:fadein .15s ease-out}
 .sheet{width:100%; max-width:520px; background:var(--panel); border:1px solid var(--line);
@@ -284,7 +288,7 @@ button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 @keyframes rise{from{transform:translateY(14px); opacity:.6}to{transform:none; opacity:1}}
 .toast{position:fixed; left:50%; bottom:calc(82px + env(safe-area-inset-bottom));
   transform:translateX(-50%) translateY(10px); opacity:0;
-  background:#1c2a3c; color:var(--fg); border:1px solid var(--line);
+  background:var(--fg); color:var(--bg); border:1px solid var(--fg);
   padding:10px 16px; border-radius:12px; font-size:13.5px; z-index:60;
   max-width:86vw; text-align:center; transition:opacity .22s, transform .22s;
   box-shadow:0 6px 24px rgba(0,0,0,.35)}
@@ -293,7 +297,7 @@ button:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
    Accepted findings from Design Arena round da-2026-11-27-001. The message
    column is capped and centred on wide screens (prose past ~90ch is tiring to
    read), and a jump-to-latest control backs conditional auto-follow. The dark
-   anchor stays #0b0f14. */
+   anchor stays #0a0a0a (monochrome). */
 main{ padding-inline:max(14px, calc((100% - 920px) / 2)); }
 .jump{position:fixed; left:50%; transform:translateX(-50%);
   bottom:calc(84px + env(safe-area-inset-bottom)); z-index:40;
@@ -318,8 +322,8 @@ export function webManifest() {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#0b0f14",
-    theme_color: "#0b0f14",
+    background_color: "#0a0a0a",
+    theme_color: "#0a0a0a",
     lang: "my",
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
@@ -337,10 +341,10 @@ export function webManifest() {
  */
 export function appIcon() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-<rect width="192" height="192" rx="40" fill="#0b0f14"/>
-<rect x="24" y="24" width="144" height="144" rx="28" fill="#131a23" stroke="#243040" stroke-width="2"/>
+<rect width="192" height="192" rx="40" fill="#0a0a0a"/>
+<rect x="24" y="24" width="144" height="144" rx="28" fill="#151515" stroke="#343434" stroke-width="2"/>
 <text x="96" y="132" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif"
- font-size="96" font-weight="700" fill="#4da3ff" text-anchor="middle">J</text>
+ font-size="96" font-weight="700" fill="#ffffff" text-anchor="middle">J</text>
 </svg>`;
 }
 
@@ -359,7 +363,7 @@ export function htmlPage() {
      day one; without a manifest and a theme colour the icon is a generic globe
      and the status bar is white on a dark page. -->
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#0b0f14">
+<meta name="theme-color" content="#0a0a0a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

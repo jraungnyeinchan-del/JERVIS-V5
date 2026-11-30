@@ -64,6 +64,18 @@ export function approvalRequiredFor(tool, taskRequiresApproval) {
 
 const ACTION_MARKER = Object.freeze({ open: "[[ACTION]]", close: "[[/ACTION]]" });
 
+/** Results that mean the action did NOT make progress. Used by the repeat
+ * guard: the same failing (tool, input) is never executed twice in one turn. */
+const NON_PROGRESS_PREFIXES = Object.freeze([
+  "tool_failed",
+  "bad_input",
+  "not_saved",
+  "not_unlocked",
+  "search_unavailable",
+  "knowledge_unavailable",
+  "skipped:",
+]);
+
 export const AGENT_PROTOCOL = [
   "You are JERVIS in AGENT MODE. You may use tools before answering, a few steps at a time.",
   "At each turn, EITHER ask for exactly one tool action by emitting exactly this block:",
@@ -73,8 +85,21 @@ export const AGENT_PROTOCOL = [
   "key=value, only when the user gave a fact), note (store a short study note about what you just",
   "learned), remind (set a reminder; input is exactly note=TEXT | due=+30m or +2h or +3d or +2w",
   "or a date; only when the user asked to be reminded).",
+  "",
+  "WORKFLOW — for a request with several parts, think it through in this order:",
+  "  UNDERSTAND what the user actually wants; if something essential is missing, ask one short",
+  "  question instead of guessing. PLAN the steps briefly (one line each) before the first action.",
+  "  EXECUTE one action per turn, choosing the tool that matches the step. VERIFY each tool result",
+  "  before relying on it: if a result says the tool failed or was unavailable, change approach —",
+  "  never repeat the same failed call. REPORT at the end: say what ran, what was found, and what",
+  "  could not be done.",
+  "For a simple question that needs no tools, skip all of this and answer directly.",
+  "",
   "Use a tool only when it changes your answer. After tool results arrive, either ask",
   "for the next tool or answer. Never claim a tool ran when no action block was emitted.",
+  "Your final answer is complete only when it: answers the actual request, matches the tool",
+  "results you really received, and names any remaining gap in one line. If a tool failed, say",
+  "so plainly instead of inventing what it would have returned.",
   "When you answer, answer the user's language directly and plainly.",
 ].join("\n");
 
@@ -129,7 +154,6 @@ export function createAgentRouter(env = {}, options = {}) {
  *        the action for approval (it is NOT executed and NOT in steps[]);
  *        `approved:true` means the action already has a stored decision.
  *   hooks.onToolResult({tool,input,result})   -> void (persisted log)
- *   hooks.onFinished(out)                     -> void
  *
  * @param {object} deps
  * @param {object} deps.ai the router (createAgentRouter's return)
@@ -170,6 +194,9 @@ export async function runAgentTurn({
     content: String(m.content || ""),
   }));
 
+  // One turn's failure memory (Mission: never repeat a failed action blindly).
+  const failedActions = new Set();
+
   /** One tool execution, with the safe-boundary checks around it. */
   async function runTool(tool, input, approved) {
     if (hooks.beforeAction) {
@@ -177,16 +204,38 @@ export async function runAgentTurn({
       try {
         gate = await hooks.beforeAction({ tool, input, approved: Boolean(approved) });
       } catch {
-        gate = "run";
+        // Fail CLOSED: a boundary check that errored cannot vouch for approval
+        // or cancellation state, so the action does not run.
+        gate = "stop";
       }
       if (gate === "stop") return { stop: true };
       if (gate === "pause") return { pause: true };
     }
+
+    // Repeat guard: the exact same action that already failed this turn is
+    // refused before execution — the budget is 3 steps, and burning two of them
+    // on one identical failure is how a turn produces nothing.
+    const key = `${tool}\u0000${input}`;
+    if (failedActions.has(key)) {
+      const result = "skipped: this exact action already failed earlier in this turn";
+      if (hooks.onToolResult) {
+        try {
+          await hooks.onToolResult({ tool, input, result });
+        } catch {
+          /* persistence must never break the turn */
+        }
+      }
+      return { result };
+    }
+
     let result;
     try {
       result = String((await execute(tool, input)) || "(no result)").slice(0, 1_500);
     } catch {
       result = "tool_failed";
+    }
+    if (NON_PROGRESS_PREFIXES.some((prefix) => result.startsWith(prefix))) {
+      failedActions.add(key);
     }
     if (hooks.onToolResult) {
       try {
@@ -229,7 +278,8 @@ export async function runAgentTurn({
       try {
         gate = await hooks.beforeStep({ step: step + 1 });
       } catch {
-        gate = "continue";
+        // Fail CLOSED, same rule as beforeAction.
+        gate = "stop";
       }
       if (gate === "stop") {
         out.cancelled = true;

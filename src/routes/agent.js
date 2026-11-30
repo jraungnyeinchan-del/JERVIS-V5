@@ -253,15 +253,26 @@ async function runTaskTurn({ env, options, task, messages, unlocked, resume = nu
 
   const execute = buildExecutor({ env, options, unlocked });
 
+  // Set when a boundary check could not CONFIRM the stored state (D1 read
+  // failed or the row vanished). The loop stops and the task ends as
+  // failed "state_unreadable" — never as cancelled, and never by running on.
+  let stateUnreadable = false;
+
   const hooks = {
     // Safe boundary 1: before every model call.
     async beforeStep() {
       if (!db || !taskId) return "continue";
       try {
         const row = await getTask(db, taskId);
-        if (row && row.status === TASK_STATUS.CANCELLED) return "stop";
+        if (!row) {
+          stateUnreadable = true;
+          return "stop";
+        }
+        if (row.status === TASK_STATUS.CANCELLED) return "stop";
       } catch {
-        /* a broken read must not kill the turn */
+        // Fail CLOSED: an unreadable state cannot promise there is no cancel.
+        stateUnreadable = true;
+        return "stop";
       }
       return "continue";
     },
@@ -270,9 +281,14 @@ async function runTaskTurn({ env, options, task, messages, unlocked, resume = nu
       if (db && taskId) {
         try {
           const row = await getTask(db, taskId);
-          if (row && row.status === TASK_STATUS.CANCELLED) return "stop";
+          if (!row) {
+            stateUnreadable = true;
+            return "stop";
+          }
+          if (row.status === TASK_STATUS.CANCELLED) return "stop";
         } catch {
-          /* conservative: if we cannot read state, keep the existing behaviour */
+          stateUnreadable = true;
+          return "stop";
         }
       }
       if (!approved && approvalRequiredFor(tool, requiresApproval)) {
@@ -318,7 +334,14 @@ async function runTaskTurn({ env, options, task, messages, unlocked, resume = nu
   } else {
     let status = TASK_STATUS.COMPLETED;
     let failure = null;
-    if (run.cancelled) status = TASK_STATUS.CANCELLED;
+    if (stateUnreadable) {
+      // The loop stopped because the stored state could not be confirmed.
+      // This is a failure of verification, NOT a cancellation — never label it
+      // "cancelled" and never let it look complete.
+      status = TASK_STATUS.FAILED;
+      failure = "state_unreadable";
+      run.failed = "state_unreadable";
+    } else if (run.cancelled) status = TASK_STATUS.CANCELLED;
     else if (run.failed) {
       status = TASK_STATUS.FAILED;
       failure = run.failed;
@@ -731,9 +754,6 @@ async function taskAction(request, ctx, handler) {
 
   const task = await getTask(env.DB, id).catch(() => null);
   if (!task) return fail("Task not found.", { status: 404, code: "not_found" });
-  if (TERMINAL_STATUSES.includes(task.status) && task.status !== TASK_STATUS.QUEUED) {
-    // Let handlers decide; the ones that need a live state say so themselves.
-  }
   return handler({ env, options, task, body });
 }
 

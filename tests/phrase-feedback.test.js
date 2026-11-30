@@ -14,8 +14,8 @@ function js() {
 
 test("PF-1: verdicts are persistent notes with visible good/bad styling", () => {
   const page = htmlPage();
-  assert.match(page, /\.msg\.note\.good\{border-left:3px solid var\(--ok\)\}/);
-  assert.match(page, /\.msg\.note\.bad\{border-left:3px solid var\(--err\)\}/);
+  assert.match(page, /\.msg\.note\.good\{border-left:4px solid var\(--fg\)\}/);
+  assert.match(page, /\.msg\.note\.bad\{background:var\(--fg\); color:var\(--bg\); border-color:var\(--fg\); font-weight:700\}/);
   assert.match(js(), /function resultNote\(good, message\)/);
 });
 

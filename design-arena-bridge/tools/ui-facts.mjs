@@ -62,15 +62,11 @@ export function analyze() {
     ["dim text on page background", "--dim", "--bg", 4.5],
     ["dim text on panel", "--dim", "--panel", 4.5],
     ["accent text on page background", "--accent", "--bg", 4.5],
-    ["button label on accent fill", "#04121f", "--accent", 4.5],
-    ["error note text on note bubble", "#ffc2c6", "#201318", 4.5],
-    ["code text on code block", "#bfe3ff", "#0a1119", 4.5],
-    ["codebox text on codebox", "#c9e4ff", "#0b0f14", 4.5],
-    ["toast text on toast fill", "--fg", "#1c2a3c", 4.5],
-    ["strong text on panel", "#ffffff", "--panel", 4.5],
-    ["ok chip text on chip fill", "--ok", "#0e2018", 4.5],
-    ["warn chip text on chip fill", "--warn", "#201860", 4.5],
-    ["err chip text on chip fill", "--err", "#200e10", 4.5],
+    ["solid button label on button fill", "--bg", "--fg", 4.5],
+    ["error banner text on banner fill", "--bg", "--fg", 4.5],
+    ["code text on code block", "--fg", "#101010", 4.5],
+    ["codebox text on codebox", "#d6d6d6", "#101010", 4.5],
+    ["toast text on toast fill", "--bg", "--fg", 4.5],
   ];
   const contrast_table = PAIRS.map(([label, fg, bg, min]) => {
     const ratio = contrast(hex(fg), hex(bg));
