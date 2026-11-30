@@ -193,7 +193,10 @@ function fakeDb(store) {
         if (/UPDATE agent_tasks/.test(sql)) return update(sql, stmt.args);
         return { meta: { changes: 0 } };
       };
-      stmt.all = async () => all(sql, stmt.args);
+      stmt.all = async () => {
+        if (s.failReads) throw new Error("D1 read failed (test)");
+        return all(sql, stmt.args);
+      };
       return stmt;
     },
   };
@@ -873,6 +876,58 @@ test("TASK-18: the GET endpoints share the per-client rate limit", async () => {
   assert.equal(limited, 1, "the 31st GET hits the SAME limiter as the POSTs");
   const ev = await callWorker("/api/agent/task-events?id=1", { env });
   assert.equal(ev.res.status, 429, "task-events shares the bucket too");
+});
+
+test("TASK-19: a failed action is never repeated; a successful one may be", async () => {
+  resetAgentRateLimits();
+  // No DB: the note tool reports "not_saved" (a non-progress result), twice.
+  const ai = seqAi([ACTION("note", "same"), ACTION("note", "same"), "final answer"]);
+  const { body } = await callWorker("/api/agent", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "note it" }] },
+    env: { ENVIRONMENT: "production", AI: ai },
+  });
+  assert.equal(body.steps.length, 2);
+  assert.match(body.steps[0].result, /^not_saved/, "first attempt really fails");
+  assert.match(body.steps[1].result, /^skipped:/, "the identical repeat is refused before execution");
+  assert.equal(ai.calls.count, 3, "the loop still ends with a final answer");
+
+  // The guard is about FAILURES: the same action that succeeded may run again.
+  const db = fakeDb();
+  const ai2 = seqAi([ACTION("note", "x"), ACTION("note", "x"), "done"]);
+  const second = await callWorker("/api/agent", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "note it" }] },
+    env: envWith(db, ai2),
+  });
+  assert.equal(second.body.steps.length, 2);
+  assert.equal(second.body.steps[0].result, "saved");
+  assert.equal(second.body.steps[1].result, "saved", "a successful action is not blocked");
+});
+
+test("TASK-20: unreadable task state fails CLOSED — no tool runs, task fails honestly", async () => {
+  resetAgentRateLimits();
+  const db = fakeDb();
+  const ai = seqAi([
+    async () => {
+      // The D1 read path breaks mid-turn (isolate/DB failure).
+      db.store.failReads = true;
+      return ACTION("note", "must never run");
+    },
+  ]);
+  const { body } = await callWorker("/api/agent/tasks", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "work" }] },
+    env: envWith(db, ai),
+  });
+
+  assert.equal(body.failed, "state_unreadable", "verification failure, not a fake success");
+  assert.equal(body.steps.length, 0, "no tool action ran with unconfirmed state");
+  assert.equal(db.writes.filter((w) => /study_notes/.test(w.sql)).length, 0);
+  assert.equal(ai.calls.count, 1, "the loop stopped at the first boundary");
+  const row = db.store.tasks[0];
+  assert.equal(row.status, TASK_STATUS.FAILED);
+  assert.equal(row.failure, "state_unreadable", "never labelled cancelled or completed");
 });
 
 void TASK_STATUS;

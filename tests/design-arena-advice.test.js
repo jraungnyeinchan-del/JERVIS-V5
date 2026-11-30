@@ -60,7 +60,7 @@ test("ADV-4: emoji-only buttons carry accessible names", () => {
 
 test("ADV-5: ui-facts reports real tokens and honest contrast", () => {
   const facts = analyze();
-  assert.strictEqual(facts.dark_anchor, "#0b0f14", "the dark anchor must match the code");
+  assert.strictEqual(facts.dark_anchor, "#0a0a0a", "the dark anchor must match the code");
   assert.ok(facts.tokens.fg && facts.tokens.bg && facts.tokens.accent);
   assert.ok(facts.contrast_table.length >= 10);
   for (const row of facts.contrast_table) {

@@ -103,8 +103,8 @@ dry-run ≈ 478.44 KiB / gzip ≈ 117.43 KiB**.
 4. **Redaction**: `redactForClient` (src/routes/ai.js) is THE chokepoint — used
    for client responses, event-log details, and task `goal`/`pending_action`
    storage. Secrets from env (GEMINI/GROQ/TAVILY/JERVIS keys) never persist.
-5. **Tool allow-list**: agent tools are exactly 5 (search, knowledge, remember,
-   note, remind). `MAX_AGENT_STEPS = 3`, `MAX_ACTION_INPUT_CHARS = 300`.
+5. **Tool allow-list**: agent tools are exactly 6 (search, fetch, remember, note,
+   ask, stop). `MAX_AGENT_STEPS = 3`, `MAX_ACTION_INPUT_CHARS = 300`.
 6. **Rate limiting**: per-client (30/min default) via `getLimiter`/`clientKey`
    on agent + AI routes; Durable Object shield caps 1000/day.
 7. Destructive actions keep a **2× confirm** in the UI.
@@ -128,15 +128,24 @@ dry-run ≈ 478.44 KiB / gzip ≈ 117.43 KiB**.
 - Cancellation is STORED state observed at safe loop boundaries — a client
   disconnect is never a cancel. Error codes: `bad_request` 400, `not_found` 404,
   `bad_state` 409, `rate_limited` 429, `no_database` 503.
-- Tests: `tests/agent-tasks.test.js` (TASK-0..18).
+- **Fail-closed gates (2026-11-30)**: if a state read fails at a gate, the tool
+  action is refused and the task fails as `state_unreadable` — never reported
+  completed or cancelled. A failed (tool, input) is never re-run in the same
+  turn: identical repeats return `skipped: this exact action already failed
+  earlier in this turn`.
+- The system prompt (`src/config/owner.js` `WORKFLOW_INSTRUCTIONS`) states the
+  working order (understand → plan → act → verify → report), the coding-answer
+  shape (requirement → complete code → validation), and the retrieval
+  discipline (cite, separate fact from inference, flag conflicts).
+- Tests: `tests/agent-tasks.test.js` (TASK-0..20).
 
 ## 8. Current work queue (owner's active requests, 2026-11-30)
 
 1. **Design = BLACK & WHITE ONLY.** Strip color from the UI (black / white /
    grays only), modern, clean, mobile-friendly. (`src/ui/page.js`, theme key
-   `jervis.theme`.)
+   `jervis.theme`.) — DONE 2026-11-30: monochrome tokens, solid loud buttons.
 2. **Buttons must be bold and solid** ("ပျက်ပျက်သားသား") — strong black buttons,
-   clear pressed states, impossible to miss.
+   clear pressed states, impossible to miss. — DONE 2026-11-30.
 3. **Make the AI genuinely work** — chat answers, memory, reminders, search,
    agent mode must all work end-to-end; test each one live and fix what is
    broken. Report honestly what works and what does not.
@@ -180,8 +189,8 @@ always run and the rules in §6/§9 are never skipped.
 - `/api/health` last verified: healthy, `auth.state: open`,
   `memory.brain: durable`, `database: bound`, workers-ai configured,
   gemini/groq/tavily NOT configured (keys absent — tools degrade honestly).
-- Test suite: **584/584** (40 files). Check: 51 modules. Dry-run: 478.44 KiB /
-  gzip 117.43 KiB.
+- Test suite: **586/586** (40 files). Check: 51 modules. Dry-run: 478.44 KiB /
+  gzip 117.43 KiB (pre-monochrome; re-measured each deploy).
 - Shipped PRs: #7–#27 (infra, AI chain, memory, builder, no-secrets, etc.),
   #28 (persistent agent execution layer). `main` is deployable at all times.
 - The UI chat composer: ＋ / textarea / 🎤 / 🤖 (agent mode) / ပို့ (send) /
