@@ -34,8 +34,13 @@ test("EM-2: a failed stream keeps the partial reply and offers manual retry", ()
 test("EM-3: Enter never sends mid-IME on either page", () => {
   for (const [label, page] of [["page", htmlPage()], ["embed", htmlEmbed()]]) {
     const js = script(page);
-    assert.match(js, /!e\.isComposing && e\.keyCode !== 229/,
-      label + ": Enter must not send while an input method is composing");
+    // The invariant, not one spelling: an in-flight input method must stop
+    // Enter on both surfaces. Both accepted forms guard isComposing and the
+    // Android IME keyCode 229 before any send.
+    const guarded =
+      /[!]e[.]isComposing && e[.]keyCode !== 229/.test(js) ||
+      /e[.]isComposing [|][|] e[.]keyCode === 229/.test(js);
+    assert.ok(guarded, label + ": Enter must not send while an input method is composing");
   }
 });
 

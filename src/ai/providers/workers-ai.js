@@ -211,25 +211,53 @@ export function createWorkersAiProvider(options = {}) {
       });
     }
 
-    // A model that ignored `stream: true` returns a finished object.
-    if (result && typeof result.getReader !== "function") {
-      const text = extractText(result);
-      if (text) yield { delta: text, provider: "workers-ai", model };
-      return;
+    // SHAPE NORMALIZATION. The binding usually returns a ReadableStream of SSE
+    // frames; some runtimes wrap that stream in a Response, and some hand back
+    // an async iterable of chunks. All three carry the same text, so all three
+    // are accepted instead of silently answering with nothing.
+    let reader = null;
+    if (result && typeof result.getReader === "function") {
+      reader = result.getReader();
+    } else if (result && result.body && typeof result.body.getReader === "function") {
+      reader = result.body.getReader();
     }
 
-    const reader = result.getReader();
+    // Same ceiling as the HTTP providers: a stream that never sends a line
+    // boundary must not grow a string without limit inside a Worker isolate.
+    const MAX_EVENT_BYTES = 1_048_576;
     const decoder = new TextDecoder();
     let buffer = "";
+    let emitted = false;
 
-    // Same ceiling as the HTTP providers, for the same reason: a stream that
-    // never sends a frame boundary must not grow a string without limit inside
-    // a Worker isolate.
-    const MAX_EVENT_BYTES = 1_048_576;
+    // Line-based parsing on purpose: "data: {...}" SSE frames and bare NDJSON
+    // ({...} lines) both survive it, and a chunk boundary mid-line is absorbed
+    // by the buffer instead of losing the frame.
+    const drain = (flush) => {
+      const out = [];
+      for (;;) {
+        const nl = buffer.indexOf("\n");
+        if (nl === -1) break;
+        const delta = parseFrame(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        if (delta) {
+          emitted = true;
+          out.push(delta);
+        }
+      }
+      if (flush && buffer) {
+        const delta = parseFrame(buffer);
+        buffer = "";
+        if (delta) {
+          emitted = true;
+          out.push(delta);
+        }
+      }
+      return out;
+    };
 
     const onAbort = () => {
       try {
-        reader.cancel();
+        if (reader) reader.cancel();
       } catch {
         /* already released */
       }
@@ -237,31 +265,45 @@ export function createWorkersAiProvider(options = {}) {
     ctx.signal?.addEventListener?.("abort", onAbort);
 
     try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        if (buffer.length > MAX_EVENT_BYTES) {
-          throw new AiError(
-            AiErrorCode.UPSTREAM,
-            "Workers AI sent an oversized stream event",
-            { provider: "workers-ai", model }
-          );
+      const pump = async function* (readChunk) {
+        for (;;) {
+          const { value, done } = await readChunk();
+          if (done) break;
+          buffer += typeof value === "string" ? value : decoder.decode(value, { stream: true });
+          if (buffer.length > MAX_EVENT_BYTES) {
+            throw new AiError(AiErrorCode.UPSTREAM, "Workers AI sent an oversized stream event", {
+              provider: "workers-ai",
+              model,
+            });
+          }
+          for (const delta of drain(false)) yield { delta, provider: "workers-ai", model };
         }
+      };
 
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary !== -1) {
-          const raw = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const delta = parseFrame(raw);
-          if (delta) yield { delta, provider: "workers-ai", model };
-          boundary = buffer.indexOf("\n\n");
+      if (reader) {
+        yield* pump(() => reader.read());
+      } else if (result && typeof result[Symbol.asyncIterator] === "function") {
+        const iterator = result[Symbol.asyncIterator]();
+        yield* pump(() => iterator.next());
+      } else {
+        // A model that ignored "stream: true" returns a finished object (or a
+        // plain string) -- the answer is already whole.
+        const text = extractText(result);
+        if (text) {
+          emitted = true;
+          yield { delta: text, provider: "workers-ai", model };
         }
       }
+      for (const delta of drain(true)) yield { delta, provider: "workers-ai", model };
 
-      const trailing = parseFrame(buffer);
-      if (trailing) yield { delta: trailing, provider: "workers-ai", model };
+      // NEVER SPEECHLESS: a stream that carried no parsable text must not end
+      // the turn with an empty answer. One bounded fallback to the non-streaming
+      // call answers the turn or fails with a real message -- both outcomes are
+      // honest; silence is not. Skipped when the caller aborted: no one listens.
+      if (!emitted && !ctx.signal?.aborted) {
+        const full = await generate(request, ctx);
+        yield { delta: full.text, provider: "workers-ai", model };
+      }
     } catch (error) {
       if (error instanceof AiError) throw error;
       throw new AiError(
@@ -272,7 +314,7 @@ export function createWorkersAiProvider(options = {}) {
     } finally {
       ctx.signal?.removeEventListener?.("abort", onAbort);
       try {
-        await reader.cancel();
+        if (reader) await reader.cancel();
       } catch {
         /* released */
       }
@@ -358,7 +400,7 @@ function extractText(result) {
   return "";
 }
 
-/** Parses one `data: {...}` SSE frame emitted by the binding. */
+/** Parses one "data: {...}" SSE frame -- or one bare NDJSON line -- from the binding. */
 function parseFrame(raw) {
   const line = raw.trim();
   if (!line || line.startsWith(":")) return "";
@@ -368,6 +410,7 @@ function parseFrame(raw) {
     const parsed = JSON.parse(payload);
     if (typeof parsed?.response === "string") return parsed.response;
     if (typeof parsed?.delta === "string") return parsed.delta;
+    if (typeof parsed?.text === "string") return parsed.text;
     return "";
   } catch {
     return "";
