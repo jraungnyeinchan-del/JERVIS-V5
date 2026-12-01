@@ -2313,13 +2313,32 @@ export function htmlPage() {
     scrollDown();
   });
 
+  var enterGuard = false;
   input.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") {
+      enterGuard = false;
+      return;
+    }
     // isComposing / keyCode 229: an IME Enter confirms a segment, it must not
     // send the draft (Burmese keyboards on Android).
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+    if (e.isComposing || e.keyCode === 229) return;
+    enterGuard = true;
+    if (!e.shiftKey) {
+      e.preventDefault();
+      send();
+      setTimeout(function () { enterGuard = false; }, 0);
+    }
+  });
+  // Soft keyboards can commit a newline without firing keydown at all
+  // (insertLineBreak through the IME action key). Enter must still send from
+  // the owner's phone. Shift+Enter on a hardware keyboard keeps its newline:
+  // keydown set the guard, so this handler stands down.
+  input.addEventListener("beforeinput", function (e) {
+    if (e.inputType === "insertLineBreak" && !e.isComposing && !enterGuard) {
       e.preventDefault();
       send();
     }
+    enterGuard = false;
   });
 
   input.addEventListener("input", function () {

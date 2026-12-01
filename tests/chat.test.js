@@ -1615,3 +1615,138 @@ test("CSS-1: Myanmar prose gets room to breathe and clusters stay unbroken", asy
   // is not a trade this page should make on a phone.
   assert.equal(/@font-face|fonts\.googleapis|\.woff/.test(html), false);
 });
+
+/* ------- the keyless binding path: shapes, fallback, E2E (WA-7..9) + Enter -------
+   The chat suite above drives Gemini/Groq through fake fetch and the earlier
+   WA tests pinned error strings only. Production answers through the env.AI
+   binding STREAM -- and that seam had zero coverage while every real chat turn
+   used it. These tests close it. */
+
+test("WA-7: the binding stream is parsed in every shape it can arrive in", async () => {
+  const { createWorkersAiProvider } = await import("../src/ai/providers/workers-ai.js");
+  const NL = String.fromCharCode(10);
+  const enc = new TextEncoder();
+  const chunks = (parts) =>
+    new ReadableStream({
+      start(c) {
+        for (const p of parts) c.enqueue(enc.encode(p));
+        c.close();
+      },
+    });
+  const collect = async (run) => {
+    const provider = createWorkersAiProvider({ binding: { run } });
+    const out = [];
+    for await (const chunk of provider.stream({ messages: [{ role: "user", content: "hi" }] })) {
+      out.push(chunk.delta);
+    }
+    return out.join("");
+  };
+
+  // SSE frames: "data: {...}" separated by blank lines (the documented shape).
+  assert.equal(
+    await collect(async () => chunks(['data: {"response":"He"}' + NL + NL, 'data: {"response":"llo"}' + NL + NL])),
+    "Hello"
+  );
+  // NDJSON: one JSON object per line, single newlines.
+  assert.equal(
+    await collect(async () => chunks(['{"response":"He"}' + NL, '{"response":"llo"}' + NL])),
+    "Hello"
+  );
+  // One frame split across two reads must not lose the frame.
+  assert.equal(await collect(async () => chunks(['data: {"respo', 'nse":"Hello"}' + NL])), "Hello");
+  // A Response wrapping the stream body.
+  assert.equal(await collect(async () => new Response(chunks(['data: {"response":"Hello"}' + NL + NL]))), "Hello");
+  // A model that ignored stream:true and answered whole (object or string).
+  assert.equal(await collect(async () => ({ response: "Hello" })), "Hello");
+  assert.equal(await collect(async () => ({ text: "Hello" })), "Hello");
+  // The "delta" field variant.
+  assert.equal(await collect(async () => chunks(['{"delta":"Hello"}' + NL])), "Hello");
+});
+
+test("WA-8: a speechless stream falls back to ONE non-streaming call, never silence", async () => {
+  const { createWorkersAiProvider } = await import("../src/ai/providers/workers-ai.js");
+  const calls = [];
+  const provider = createWorkersAiProvider({
+    binding: {
+      run: async (model, inputs) => {
+        calls.push(Boolean(inputs.stream));
+        if (inputs.stream) return new ReadableStream({ start(c) { c.close(); } });
+        return { response: "fallback answer" };
+      },
+    },
+  });
+  const out = [];
+  for await (const chunk of provider.stream({ messages: [{ role: "user", content: "hi" }] })) out.push(chunk.delta);
+  assert.equal(out.join(""), "fallback answer");
+  assert.deepEqual(calls, [true, false], "stream first, exactly one bounded fallback");
+
+  // After an abort no one is listening: the fallback must not spend.
+  const calls2 = [];
+  const provider2 = createWorkersAiProvider({
+    binding: {
+      run: async (model, inputs) => {
+        calls2.push(Boolean(inputs.stream));
+        return new ReadableStream({ start(c) { c.close(); } });
+      },
+    },
+  });
+  const ac = new AbortController();
+  ac.abort();
+  const got = [];
+  let threw = null;
+  try {
+    for await (const chunk of provider2.stream({ messages: [{ role: "user", content: "hi" }] }, { signal: ac.signal })) {
+      got.push(chunk.delta);
+    }
+  } catch (error) {
+    threw = error;
+  }
+  assert.equal(got.join(""), "");
+  assert.ok(threw === null || threw.code === "aborted", "an aborted stream must not answer");
+  assert.equal(calls2.length, 1, "no fallback spend after an abort");
+});
+
+test("WA-9: /api/chat carries a full turn over the keyless binding (the live path)", async () => {
+  const NL = String.fromCharCode(10);
+  const enc = new TextEncoder();
+  const env = {
+    ENVIRONMENT: "development",
+    AUTH_FAIL_CLOSED: "false",
+    AI: {
+      run: async (model, inputs) => {
+        if (inputs.stream) {
+          return new ReadableStream({
+            start(c) {
+              c.enqueue(enc.encode('data: {"response":"Hello "}' + NL + NL));
+              c.enqueue(enc.encode('data: {"response":"from JERVIS"}' + NL + NL));
+              c.close();
+            },
+          });
+        }
+        return { response: "Hello from JERVIS" };
+      },
+    },
+  };
+  const { text } = await callWorker("/api/chat", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "hi" }] },
+    env,
+  });
+  assert.match(text, /event: meta/);
+  assert.match(text, /event: delta/);
+  assert.match(text, /Hello /);
+  assert.match(text, /from JERVIS/);
+  assert.match(text, /event: done/);
+  assert.equal(/event: error/.test(text), false, "a clean stream must not emit an error frame");
+});
+
+test("ENTER-1: Enter sends from the composer, soft keyboards included", () => {
+  // The owner sends from a phone: a soft keyboard can commit a newline without
+  // ever firing keydown, and an IME Enter must NOT send a half-composed word.
+  const page = htmlPage();
+  assert.match(page, /keydown/);
+  assert.match(page, /beforeinput/);
+  assert.match(page, /insertLineBreak/);
+  assert.match(page, /isComposing/);
+  assert.match(page, /keyCode.{0,4}229/);
+});
