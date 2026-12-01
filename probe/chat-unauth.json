@@ -1,0 +1,222 @@
+event: meta
+data: {"type":"meta","provider":"workers-ai","model":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","failover":false,"attempts":[{"provider":"workers-ai","ok":true}]}
+
+event: delta
+data: {"text":"လ"}
+
+event: delta
+data: {"text":"ု"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"်င"}
+
+event: delta
+data: {"text":"န"}
+
+event: delta
+data: {"text":"်"}
+
+event: delta
+data: {"text":"း"}
+
+event: delta
+data: {"text":"မျ"}
+
+event: delta
+data: {"text":"ာ"}
+
+event: delta
+data: {"text":"း "}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ု"}
+
+event: delta
+data: {"text":"ံ"}
+
+event: delta
+data: {"text":"မ"}
+
+event: delta
+data: {"text":"ရ"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ြ"}
+
+event: delta
+data: {"text":"ီ"}
+
+event: delta
+data: {"text":"။ "}
+
+event: delta
+data: {"text":"က"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ုယ"}
+
+event: delta
+data: {"text":"်"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ု"}
+
+event: delta
+data: {"text":"င"}
+
+event: delta
+data: {"text":"်"}
+
+event: delta
+data: {"text":"အ"}
+
+event: delta
+data: {"text":"ခ"}
+
+event: delta
+data: {"text":"ျ"}
+
+event: delta
+data: {"text":"က"}
+
+event: delta
+data: {"text":"်"}
+
+event: delta
+data: {"text":"အ"}
+
+event: delta
+data: {"text":"လ"}
+
+event: delta
+data: {"text":"က"}
+
+event: delta
+data: {"text":"်"}
+
+event: delta
+data: {"text":"မျ"}
+
+event: delta
+data: {"text":"ာ"}
+
+event: delta
+data: {"text":"း"}
+
+event: delta
+data: {"text":"က"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ု "}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ေ"}
+
+event: delta
+data: {"text":"း"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ု"}
+
+event: delta
+data: {"text":"့"}
+
+event: delta
+data: {"text":"ရ"}
+
+event: delta
+data: {"text":"န"}
+
+event: delta
+data: {"text":"် "}
+
+event: delta
+data: {"text":"လ"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ု"}
+
+event: delta
+data: {"text":"အ"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"်"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ါ"}
+
+event: delta
+data: {"text":"က"}
+
+event: delta
+data: {"text":" "}
+
+event: delta
+data: {"text":"အ"}
+
+event: delta
+data: {"text":"သ"}
+
+event: delta
+data: {"text":"ိ"}
+
+event: delta
+data: {"text":"ပ"}
+
+event: delta
+data: {"text":"ေ"}
+
+event: delta
+data: {"text":"း"}
+
+event: delta
+data: {"text":"ပါ"}
+
+event: delta
+data: {"text":"။"}
+
+event: done
+data: {"type":"done","provider":"workers-ai","model":"@cf/meta/llama-3.3-70b-instruct-fp8-fast"}
+
