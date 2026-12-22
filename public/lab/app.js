@@ -3,6 +3,7 @@ import { runSkill, testSkill } from "../companion/skill-runner.js";
 import { labApi, oneAtATime, session } from "./api.js";
 import { newSalt, stretch } from "./key.js";
 import { addJob, dropJob, insist, jobList, repairAll } from "./repair.js";
+import { setUpStoreroom } from "./storeroom.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -163,15 +164,15 @@ for (const tab of tabs) {
 }
 
 /** Deleting takes two taps on the same button. */
-function deleteButton(remove) {
-  const button = el("button", { type: "button", className: "quiet", textContent: "ဖျက်မယ်" });
+function deleteButton(remove, label = "ဖျက်မယ်") {
+  const button = el("button", { type: "button", className: "quiet", textContent: label });
   button.onclick = async () => {
     if (!button.dataset.sure) {
       button.dataset.sure = "1";
       button.textContent = "သေချာလား၊ ထပ်နှိပ်ပါ";
       setTimeout(() => {
         delete button.dataset.sure;
-        button.textContent = "ဖျက်မယ်";
+        button.textContent = label;
       }, 4_000);
       return;
     }
@@ -185,6 +186,8 @@ function deleteButton(remove) {
   };
   return button;
 }
+
+const storeroom = setUpStoreroom({ $, el, deleteButton });
 
 // --- the lab --------------------------------------------------------------------------
 
@@ -261,6 +264,9 @@ function skillCard(skill) {
 
 async function loadSkills() {
   const { skills } = await api("/skills", { method: "GET" });
+  storeroom.keepWork(skills.filter((s) => s.passed).map((s) => ({
+    origin: `skill:${s.id}`, title: s.title, shelf: "skill", at: s.created_at, text: `${s.title}\n${s.wish}\n\n${s.code}\n\n${JSON.stringify(s.tests)}`,
+  })));
   // A version that was repaired steps aside, but stays reachable: switching it on is the undo.
   const replaced = new Set(skills.map((s) => s.replaces));
   const older = skills.filter((s) => replaced.has(s.id) && !s.active);
@@ -382,6 +388,10 @@ function reportCard(r, open) {
 
 async function loadReports(openId) {
   const { reports } = await api("/reports", { method: "GET" });
+  storeroom.keepWork(reports.map((r) => ({
+    origin: `report:${r.id}`, title: r.question, shelf: "study", at: r.created_at,
+    text: `${r.question}\n\n${r.report}\n\n${r.sources.map((s, i) => `[${i + 1}] ${s.title} ${s.url}`).join("\n")}`,
+  })));
   $("reports").replaceChildren(
     ...(reports.length ? reports.map((r) => reportCard(r, r.id === openId)) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။ အပေါ်မှာ မေးခွန်းတစ်ခု မေးကြည့်ပါ။" })])
   );

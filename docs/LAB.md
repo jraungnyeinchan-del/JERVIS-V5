@@ -8,6 +8,7 @@ is the one place the owner asked to lock (2026-12-22).
 | Password, sessions, try limit | `src/lab/door.js`, `public/lab/key.js` |
 | Skills: rules, parsing, versions | `src/lab/skills.js` |
 | Research: sources, report checks | `src/lab/study.js` |
+| Storeroom | `public/lab/store.js`, `box.js`, `find.js`, `storeroom.js` |
 | Endpoints | `src/routes/lab.js` |
 | Page | `public/lab.html`, `public/lab/` |
 | Where skills run | `public/skill-sandbox.html`, `public/companion/skill-runner.js` |
@@ -59,3 +60,25 @@ Burmese report citing `[n]`. The source list comes from the APIs, never from the
 Code removes citations to sources that do not exist and warns about numbers the sources do
 not contain. It cannot tell whether a sentence represents its source fairly: open the link.
 It reads abstracts, not whole papers.
+
+## The storeroom
+
+The owner does not want rented storage (2026-12-22), so nothing here uses R2 or D1. Things
+live in IndexedDB on the owner's device, up to what the browser allows, and each goes on a
+shelf by its type. Finished skills and research reports are copied in by themselves; one that
+is deleted from the storeroom stays out.
+
+**No storage is infinite. This one grows with the disks the owner has:** things are packed in
+box files (up to about 2 GB each, any number) and moved to an SD card, a computer or an old
+phone. The catalogue, including up to 20,000 characters of each text, stays and is searched.
+An opened box is read directly, without copying it back.
+
+- Things may leave the device only after the owner opens the box file again and every item in
+  it matches by SHA-256. A download that was merely handed over proves nothing.
+- Boxes are not encrypted, and after removal a box is the only copy.
+- Clearing the browser's data erases what is on the device and the catalogue. Opening the
+  boxes on any device restores both.
+- Each browser has its own storeroom. Boxes are how things move between them.
+- The Main password gates the page, not the bytes: it does not encrypt what is on the device.
+- The companion looks here only when told to ("သိုလှောင်ခန်း", "သိမ်းထား") and only with the lab
+  unlocked in that tab. It then sends the AI at most three pieces of 600 characters.

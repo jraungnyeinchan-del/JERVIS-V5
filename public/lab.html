@@ -29,6 +29,7 @@
     <nav aria-label="အခန်းများ">
       <button type="button" data-room="build" aria-current="page">ဓာတ်ခွဲခန်း</button>
       <button type="button" data-room="study">သုတေသနခန်း</button>
+      <button type="button" data-room="store">သိုလှောင်ခန်း</button>
       <button type="button" data-room="lock">စကားဝှက်</button>
     </nav>
 
@@ -60,6 +61,43 @@
       <p id="studyNote" role="status"></p>
       <h2>အစီရင်ခံစာများ</h2>
       <div id="reports"></div>
+    </section>
+
+    <section id="store" hidden>
+      <h1>သိုလှောင်ခန်း</h1>
+      <p>ကိုယ့်ဖုန်းထဲမှာပဲ သိမ်းတယ်။ ငှားစရာ ဝယ်စရာ မလိုဘူး။ ပစ္စည်းတစ်ခုချင်းကို သူ့စင်နဲ့သူ JERVIS က တင်ပေးမယ်။</p>
+      <p class="note">ဘယ်ကိုမှ မပို့ဘူး။ အဖော်ကို “သိုလှောင်ခန်းမှာ ရှာပေး” လို့ ခိုင်းတဲ့အခါပဲ ကိုက်ညီတဲ့ စာပိုင်းတိုလေးတွေကို AI ဆီ ပို့တယ်။</p>
+      <p id="room" class="note"></p>
+      <form id="noteForm">
+        <label for="noteText">သိမ်းချင်တဲ့ စာ</label>
+        <textarea id="noteText" rows="3"></textarea>
+        <div class="row">
+          <button type="submit" class="main">သိမ်းမယ်</button>
+          <label class="pick">ပုံ၊ အသံ၊ ဖိုင် ရွေးမယ် <input type="file" id="files" multiple></label>
+        </div>
+      </form>
+      <p id="storeNote" role="status"></p>
+      <p id="risk" class="note" hidden>သတိ: browser က ဒါတွေကို အမြဲသိမ်းပေးမယ်လို့ ကတိ မပေးသေးဘူး။ ဖုန်းနေရာ ပြည့်ရင် ဖျက်နိုင်တယ်။ အရေးကြီးတာကို အောက်က သေတ္တာထဲ ထုပ်ထားပါ။</p>
+
+      <h2>စင်များ</h2>
+      <input type="search" id="find" placeholder="ရှာမယ်" aria-label="သိုလှောင်ခန်းထဲ ရှာမယ်">
+      <div class="shelves" id="shelves"></div>
+      <div id="stored"></div>
+      <form id="shelfForm" class="try">
+        <input id="shelfName" maxlength="40" placeholder="စင်အသစ် နာမည်" aria-label="စင်အသစ် နာမည်" autocomplete="off">
+        <button type="submit" class="quiet">စင် ထည့်မယ်</button>
+      </form>
+
+      <h2>သေတ္တာ</h2>
+      <p>ဖုန်း ပြည့်လာရင် ပစ္စည်းတွေကို သေတ္တာဖိုင်တစ်ခုထဲ ထုပ်ပြီး ကိုယ့် SD card၊ ကွန်ပျူတာ၊ ဒါမှမဟုတ် ဖုန်းဟောင်းထဲ ထားပါ။ စာရင်းက ဒီမှာ ကျန်နေလို့ ရှာလို့ ရသေးတယ်။ သေတ္တာ အရေအတွက် အကန့်အသတ် မရှိဘူး။</p>
+      <p id="packNote" class="note"></p>
+      <div class="row">
+        <button type="button" class="main" id="packGo">သေတ္တာ ထုပ်မယ်</button>
+        <label class="pick">သေတ္တာ ဖွင့်မယ် <input type="file" id="boxFile"></label>
+      </div>
+      <p id="boxNote" role="status"></p>
+      <div class="row" id="boxActions"></div>
+      <p class="note">သေတ္တာဖိုင်ကို သော့ခတ် မထားဘူး။ ဖိုင်ရတဲ့သူ ဖတ်လို့ ရတယ်။ Browser ရဲ့ data ကို ရှင်းရင် ဖုန်းထဲက ပစ္စည်းတွေ ပျောက်မယ်၊ သေတ္တာတွေ မပျောက်ဘူး။</p>
     </section>
 
     <section id="lock" hidden>
