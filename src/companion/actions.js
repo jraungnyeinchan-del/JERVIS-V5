@@ -10,9 +10,20 @@ const CLOSE = "[[/ACTION]]";
  * is not a cosmetic bug: it is read out loud. Anything that could still turn into
  * a marker is held back until it cannot.
  */
-export function createActionFilter() {
+export function createActionFilter({ skills = [] } = {}) {
   let held = "";
   const actions = [];
+
+  /** A lab skill: {"tool":"skill","input":"NAME: what to give it"}, known names only. */
+  function parseSkill(json) {
+    try {
+      const { tool, input } = JSON.parse(json);
+      const m = tool === "skill" && /^\s*([a-z0-9-]+)\s*:([\s\S]*)$/.exec(input);
+      return m && skills.includes(m[1]) ? { tool, name: m[1], input: m[2].trim().slice(0, 300) } : null;
+    } catch {
+      return null;
+    }
+  }
 
   function push(delta) {
     held += delta;
@@ -30,7 +41,7 @@ export function createActionFilter() {
       held = held.slice(at);
       const end = held.indexOf(CLOSE);
       if (end === -1) return out;
-      const { action } = parseAction(held.slice(0, end + CLOSE.length));
+      const action = parseSkill(held.slice(OPEN.length, end)) || parseAction(held.slice(0, end + CLOSE.length)).action;
       if (action) actions.push(action);
       held = held.slice(end + CLOSE.length);
     }

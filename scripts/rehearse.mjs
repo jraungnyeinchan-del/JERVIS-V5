@@ -10,10 +10,10 @@
  */
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
 import { extname, normalize } from "node:path";
 import { Readable } from "node:stream";
 import { handleRequest } from "../src/index.js";
+import { memoryD1 } from "./memory-d1.mjs";
 import { LISTEN_MODEL } from "../src/companion/listen.js";
 
 const PUBLIC = new URL("../public/", import.meta.url);
@@ -23,23 +23,20 @@ const TYPES = {
   ".webmanifest": "application/manifest+json",
 };
 
-function memoryD1() {
-  const db = new DatabaseSync(":memory:");
-  const statement = (sql, args = []) => ({
-    bind: (...next) => statement(sql, next),
-    run: async () => {
-      const r = db.prepare(sql).run(...args);
-      return { success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
-    },
-    all: async () => ({ results: db.prepare(sql).all(...args) }),
-    first: async () => db.prepare(sql).get(...args) ?? null,
-  });
-  return { prepare: (sql) => statement(sql), batch: (list) => Promise.all(list.map((s) => s.run())) };
-}
-
 function scriptedReply(messages) {
   const system = messages[0]?.content || "";
   const said = messages.at(-1)?.content || "";
+  if (/search keywords/.test(system)) return "sleep loss memory";
+  if (/research room/.test(system)) {
+    return "အဖြေတို: ဒါက စမ်းသပ်ဖို့ ရေးထားတဲ့ အစီရင်ခံစာပါ [1]။\nတွေ့ရှိချက်: AI အစစ် မဟုတ်သေးလို့ အကြောင်းအရာကို အတည်မယူပါနဲ့ [1][2]။\nမသေချာတာ: ရင်းမြစ်တွေ မဖတ်ရသေးဘူး။";
+  }
+  if (/choosing one small new skill/.test(system)) return "ပိဿာကို ကျပ်သား ပြောင်းပေးမယ်၊ ဥပမာ ၂ ပိဿာ။";
+  if (/writing a new skill/.test(system)) {
+    // The first draft forgets Burmese digits, so the repair loop has something to repair.
+    const digits = /failures/.test(said) ? '.replace(/[၀-၉]/g, (c) => c.charCodeAt(0) - 0x1040)' : "";
+    return `NAME: viss-to-tical\nTITLE: ပိဿာကို ကျပ်သား ပြောင်းတာ\nCODE:\nfunction run(input) {\n  const m = input${digits}.match(/[0-9]+/);\n  if (!m) return "ပိဿာ ဘယ်လောက်လဲ ပြောပေးပါ။";\n  return m[0] + " ပိဿာက ကျပ်သား " + Number(m[0]) * 100 + " ရှိတယ်။";\n}\nTESTS:\n[{"input":"2 ပိဿာ","expect":"200"},{"input":"၅ ပိဿာ","expect":"500"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
+  }
+  if (/viss-to-tical/.test(system) && /ပိဿာ/.test(said)) return `[[ACTION]]{"tool":"skill","input":"viss-to-tical: ${said}"}[[/ACTION]]`;
   if (/RESULT: the reminder/.test(system)) return "အေး၊ မှတ်ထားလိုက်ပြီ။ အချိန်ကျရင် ငါ ပြောမယ်နော်။";
   if (/gave no clear time/.test(system)) return "ရတယ်၊ ဘယ်အချိန်လောက် သတိပေးရမလဲ။";
   if (/THEY HAVE BEEN QUIET/.test(system)) return "ဒါနဲ့ ဒီနေ့ ဘာစားပြီးပြီလဲ။";
@@ -67,8 +64,10 @@ const AI = {
 };
 const env = { AI, DB: memoryD1(), ENVIRONMENT: "local", AI_RATE_LIMIT: "300" };
 
-const headerLines = (await readFile(new URL("_headers", PUBLIC), "utf8")).split("\n").slice(1).filter(Boolean);
-const pageHeaders = headerLines.map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]);
+const headerRules = (await readFile(new URL("_headers", PUBLIC), "utf8")).trim().split(/\n\n+/).map((block) => {
+  const [path, ...lines] = block.split("\n");
+  return { prefix: path.replace("*", ""), headers: Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()])) };
+});
 
 async function asset(path) {
   const clean = normalize(decodeURIComponent(path)).replace(/^\/+/, "");
@@ -86,7 +85,7 @@ createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const file = req.method === "GET" && (await asset(url.pathname));
     if (file) {
-      res.writeHead(200, { "content-type": file.type, "cache-control": "no-cache", ...Object.fromEntries(pageHeaders) });
+      res.writeHead(200, { "content-type": file.type, "cache-control": "no-cache", ...headerRules.find((r) => url.pathname.startsWith(r.prefix))?.headers });
       return res.end(file.body);
     }
     const chunks = [];

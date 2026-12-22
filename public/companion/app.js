@@ -2,6 +2,7 @@ import { PERSONA, TONES, dayPart, normalizeProfile } from "./persona.js";
 import { createEars } from "./ears.js";
 import { createMouth } from "./mouth.js";
 import { nextCheckin, readEvents, wantsRest } from "./talk.js";
+import { runSkill } from "./skill-runner.js";
 import { stripForSpeech, takeSentences } from "./speech-text.js";
 
 /**
@@ -131,6 +132,7 @@ async function answer(mode) {
   let full = "";
   let pending = "";
   let trouble = "";
+  let skill = null;
   const speakReady = (final) => {
     const { ready, rest: left } = takeSentences(pending, final);
     pending = left;
@@ -155,7 +157,17 @@ async function answer(mode) {
           pending += data.text;
           show(stripForSpeech(full));
           speakReady(false);
-        } else if (event === "error") trouble = data.code || "other";
+        } else if (event === "skill") skill = data;
+        else if (event === "error") trouble = data.code || "other";
+      }
+      // A skill it built in the lab: the answer comes from the code, not the model.
+      if (skill) {
+        const [result] = await runSkill(skill.code, [skill.input]);
+        if (mine !== turnId) return;
+        const text = ` ${result.output || "ဒါကို တွက်တဲ့ စွမ်းရည် အလုပ်မလုပ်လိုက်ဘူး။"}`;
+        full += text;
+        pending += text;
+        show(stripForSpeech(full).trim());
       }
       speakReady(true);
     }

@@ -60,6 +60,16 @@ async function getJson(url, { fetchImpl, timeoutMs = TIMEOUT_MS, headers = {} } 
 
 /* --------------------------------- sources -------------------------------- */
 
+/** OpenAlex ships abstracts as {word: [positions]}; this puts them back in order. */
+function fromInvertedIndex(index) {
+  if (!index || typeof index !== "object") return "";
+  const words = [];
+  for (const [word, positions] of Object.entries(index)) {
+    for (const at of Array.isArray(positions) ? positions : []) if (at < 400) words[at] = word;
+  }
+  return words.filter(Boolean).join(" ").slice(0, MAX_ABSTRACT);
+}
+
 /** OpenAlex: broadest scholarly index, and the only one that is fully open. */
 export async function searchOpenAlex(query, options = {}) {
   const params = new URLSearchParams({
@@ -87,7 +97,8 @@ export async function searchOpenAlex(query, options = {}) {
       cited_by: typeof work?.cited_by_count === "number" ? work.cited_by_count : null,
       doi: typeof work?.doi === "string" ? work.doi : "",
       url: typeof work?.doi === "string" ? work.doi : String(work?.id || ""),
-      abstract: "",
+      // Opt-in: the lab wants the text, the chat prompt stays as short as it was.
+      abstract: options.abstracts ? fromInvertedIndex(work?.abstract_inverted_index) : "",
     }))
     .filter((r) => r.title);
 }
