@@ -12,7 +12,7 @@ import { listFacts, formatFacts } from "../storage/owner-facts.js";
 import { createReminder, markReminderSeen } from "../storage/reminders.js";
 import { guardMemoryClaims } from "../ai/honesty.js";
 import { PERSONA, normalizeProfile } from "../../public/companion/persona.js";
-import { alternateTurns, buildCompanionPrompt, checkinNote, localClock, tzOffset } from "../companion/prompt.js";
+import { alternateTurns, buildCompanionPrompt, checkinNote, localClock, storeroomNote, tzOffset } from "../companion/prompt.js";
 import { createActionFilter } from "../companion/actions.js";
 import { parseSpokenReminder, wantsReminder } from "../companion/spoken-reminder.js";
 import { activeSkills } from "../lab/skills.js";
@@ -160,6 +160,7 @@ export async function companionHandler(request, ctx = {}) {
           notes.push("They want a reminder but gave no clear time. Ask when, in one short question.");
         }
       }
+      if (body.stored && !checkin.on) notes.push(storeroomNote(body.stored));
       if (checkin.on) {
         const pick = (options.random || Math.random)();
         notes.push(checkinNote(PERSONA.topics[Math.floor(pick * PERSONA.topics.length) % PERSONA.topics.length]));

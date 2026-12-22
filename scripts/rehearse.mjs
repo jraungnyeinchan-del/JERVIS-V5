@@ -42,6 +42,10 @@ function scriptedReply(messages) {
     return `NAME: viss-to-tical\nTITLE: ပိဿာကို ကျပ်သား ပြောင်းတာ\nCODE:\nfunction run(input) {\n  const m = input${digits}.match(/[0-9]+/);${limit}\n  if (!m) return "ပိဿာ ဘယ်လောက်လဲ ပြောပေးပါ။";\n  return m[0] + " ပိဿာက ကျပ်သား " + Number(m[0]) * 100 + " ရှိတယ်။";\n}\nTESTS:\n[{"input":"2 ပိဿာ","expect":"200"},{"input":"၅ ပိဿာ","expect":"500"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
   }
   if (/viss-to-tical/.test(system) && /ပိဿာ/.test(said)) return `[[ACTION]]{"tool":"skill","input":"viss-to-tical: ${said}"}[[/ACTION]]`;
+  const kept = /storeroom was searched[^]*?\n1\. (.*)/.exec(system);
+  if (kept) return `သိုလှောင်ခန်းမှာ တွေ့တယ်။ ${kept[1].slice(0, 160)}`;
+  if (/storeroom was searched/.test(system)) return "သိုလှောင်ခန်းမှာ ရှာပြီးပြီ၊ မတွေ့ဘူး။";
+  if (/storeroom is locked/.test(system)) return "ဓာတ်ခွဲခန်းကို စကားဝှက်နဲ့ အရင် ဖွင့်ပေးပါ။";
   if (/RESULT: the reminder/.test(system)) return "အေး၊ မှတ်ထားလိုက်ပြီ။ အချိန်ကျရင် ငါ ပြောမယ်နော်။";
   if (/gave no clear time/.test(system)) return "ရတယ်၊ ဘယ်အချိန်လောက် သတိပေးရမလဲ။";
   if (/THEY HAVE BEEN QUIET/.test(system)) return "ဒါနဲ့ ဒီနေ့ ဘာစားပြီးပြီလဲ။";

@@ -4,6 +4,7 @@ import { createMouth } from "./mouth.js";
 import { nextCheckin, readEvents, wantsRest } from "./talk.js";
 import { runSkill, testSkill } from "./skill-runner.js";
 import { addJob, repairAll } from "../lab/repair.js";
+import { recall } from "../lab/store.js";
 import { labApi, oneAtATime, session } from "../lab/api.js";
 import { stripForSpeech, takeSentences } from "./speech-text.js";
 
@@ -134,6 +135,17 @@ function repairSoon({ id, input }, { output }) {
   return "ဒါကို တွက်တာ မှားသွားတယ်။ ငါ့ဘာသာ ပြန်ပြင်နေပြီ၊ ခဏနေ ထပ်မေးပါ။";
 }
 
+/**
+ * What the storeroom holds about this, when they ask it to look there. Behind the same
+ * lock as the storeroom itself; at most three short pieces go to the AI, only then.
+ */
+async function fromStoreroom() {
+  const said = me.history.at(-1)?.content || "";
+  if (!/သိုလှောင်|သိမ်းထား|storeroom/i.test(said)) return undefined;
+  if (!session.token) return "locked";
+  return recall(said).catch(() => "locked");
+}
+
 async function answer(mode) {
   const mine = ++turnId;
   ears.stop();
@@ -155,11 +167,13 @@ async function answer(mode) {
     }
   };
   try {
+    const stored = mode === "chat" ? await fromStoreroom() : undefined;
+    if (mine !== turnId) return;
     const res = await fetch("/api/companion", {
       method: "POST",
       headers: { "content-type": "application/json" },
       signal: request.signal,
-      body: JSON.stringify({ mode, messages: me.history.slice(-12), profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
+      body: JSON.stringify({ mode, stored, messages: me.history.slice(-12), profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
     });
     if (!res.ok) trouble = (await res.json().catch(() => ({}))).code || "other";
     else {
