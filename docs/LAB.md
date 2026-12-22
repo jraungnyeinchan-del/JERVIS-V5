@@ -26,10 +26,23 @@ is the one place the owner asked to lock (2026-12-22).
 
 1. The owner says what it should learn, or JERVIS picks something itself.
 2. The AI writes one function, `run(text) -> text`, and its tests.
-3. The phone runs the tests in the sandbox. Failures go back to the AI, up to three repairs.
+3. The phone runs the tests in the sandbox. Failures go back to the AI **until everything
+   passes; there is no limit** (owner's decision, 2026-12-22). After the same failure twice,
+   and every fourth attempt, it starts over a different way.
 4. Passing skills wait. **The owner switches each one on**; from then on the companion uses it.
 
-Every repair is a new version. Switching an older one on is the undo.
+Versions that passed are kept; switching an older one on is the undo. Attempts that never
+worked are replaced.
+
+**When a skill goes wrong later, it repairs that itself too** (`public/lab/repair.js`): if it
+crashes while the companion uses it, or the owner taps "ဒီအဖြေ မှားတယ်". That input becomes
+part of the check. The repaired version replaces the one in use by itself, but only if the
+owner had switched that one on and every test it was approved with is still there.
+
+Jobs are written down on the phone. Repairing runs while the lab or companion page is open and
+the lab is unlocked in that tab; otherwise it waits and carries on next time. Out of AI for the
+day: it tries again every 15 minutes. Repairs share the daily AI allowance with the companion,
+so a wish that cannot be met can use it up: "ရပ်မယ်" stops it.
 
 It adds abilities. It does not edit the JERVIS source, and cannot: `src/self-repair.js`
 explains why. A skill has no internet, storage or page, and is stopped after 3 seconds, so

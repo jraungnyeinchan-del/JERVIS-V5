@@ -8,6 +8,7 @@ import { parseDraft } from "../src/lab/skills.js";
 import { checkReport, cleanKeywords } from "../src/lab/study.js";
 import { resetCompanionRateLimits } from "../src/routes/companion.js";
 import { newSalt, stretch } from "../public/lab/key.js";
+import { addJob, jobList, repairAll } from "../public/lab/repair.js";
 
 const SALT = "0".repeat(32);
 const KEY = "a".repeat(64);
@@ -112,12 +113,12 @@ test("skills: written, refused until its tests pass, repaired as a new version, 
   const failures = [{ input: "2", expect: "200", output: "oops" }];
   const second = (await it.call("POST", "/fix", { id: first.id, failures })).skill;
   assert.match(JSON.stringify(ai.prompts[1]), /oops/);
-  assert.equal(second.replaces, first.id);
+  assert.equal(second.replaces, null, "an attempt that never passed is replaced, not kept");
   assert.equal(second.tests_changed, false);
 
-  for (const { id } of [first, second]) await it.call("POST", "/skills", { id, passed: true, active: true });
+  await it.call("POST", "/skills", { id: second.id, passed: true, active: true });
   const on = (await it.call("GET", "/skills")).skills.filter((s) => s.active);
-  assert.deepEqual(on.map((s) => s.id), [second.id], "one version of a name at a time");
+  assert.deepEqual(on.map((s) => s.id), [second.id]);
 
   const { text } = await callWorker("/api/companion", {
     method: "POST", env: it.env, body: { messages: [{ role: "user", content: "၂ ပိဿာ ဘယ်လောက်လဲ" }], tzOffset: 390 },
@@ -135,6 +136,104 @@ test("skills: an unusable draft is refused with the reason", () => {
   assert.equal(parseDraft(DRAFT.replace("run(", "go(")).problem, "CODE has no run()");
   assert.equal(parseDraft(DRAFT.replace(/\[\{.*/, "[{")).problem, "TESTS is not valid JSON");
   assert.equal(parseDraft("").problem, "bad NAME");
+});
+
+const shelf = () => {
+  const kept = {};
+  return { getItem: (k) => kept[k] ?? null, setItem: (k, v) => (kept[k] = v) };
+};
+/** The page's own API client, over the test Worker. */
+const client = (it) => async (path, { method = "POST", body } = {}) => {
+  resetCompanionRateLimits();
+  const answer = await it.call(method, path, method === "GET" ? undefined : body);
+  if (!answer.ok) throw Object.assign(new Error(answer.error), { code: answer.code });
+  return answer;
+};
+
+test("repair: goes on until it passes, however many attempts, and leaves no pile of failures", async () => {
+  const ai = AI(DRAFT);
+  const it = await lab({ ai });
+  const api = client(it);
+  const storage = shelf();
+  addJob(storage, { id: (await api("/build", { body: { wish: "ပိဿာ ပြောင်းပေး" } })).skill.id });
+  let runs = 0;
+  let waits = 0;
+  const said = [];
+  await repairAll({
+    storage,
+    say: (event, detail) => said.push([event, detail]),
+    wait: async () => void (waits += 1),
+    api: async (path, request) => {
+      if (path === "/fix" && runs === 7 && !waits) throw Object.assign(new Error(), { code: "daily_budget_exhausted" });
+      return api(path, request);
+    },
+    test: async (skill) => {
+      runs += 1;
+      return { results: [1], failures: runs < 25 ? [{ input: "2", expect: "200", output: `bad ${runs}` }] : [] };
+    },
+  });
+  assert.equal(runs, 25);
+  assert.equal(waits, 1, "running out of AI is a pause, not an end");
+  assert.ok(said.some(([, d]) => d.fresh) && said.some(([, d]) => d.fresh === false));
+  assert.match(JSON.stringify(ai.prompts), /different, simpler way/);
+  const { skills } = await it.call("GET", "/skills");
+  assert.equal(skills.length, 1);
+  assert.equal(skills[0].passed, true);
+  assert.equal(skills[0].active, false, "a new skill still waits for the owner");
+  assert.deepEqual(jobList(storage), []);
+});
+
+test("repair: a skill that breaks in use stays on until its replacement passes, then is swapped", async () => {
+  for (const [reply, swaps] of [[DRAFT, true], [DRAFT.replace('"expect":"200"', '"expect":"9"'), false]]) {
+    const it = await lab({ ai: AI(DRAFT, reply) });
+    const api = client(it);
+    const { id } = (await api("/build", { body: { wish: "ပိဿာ ပြောင်းပေး" } })).skill;
+    await api("/skills", { body: { id, passed: true, active: true } });
+    const storage = shelf();
+    addJob(storage, { id, probes: [{ input: "၅", wrong: "0" }] });
+    await repairAll({
+      api, storage, wait: async () => {},
+      test: async (skill, probes) => {
+        assert.equal(probes[0].input, "၅");
+        const on = (await it.call("GET", "/skills")).skills.filter((s) => s.active);
+        assert.deepEqual(on.map((s) => s.id), [id]);
+        return { results: [1], failures: skill.id === id ? [{ input: "၅", output: "0" }] : [] };
+      },
+    });
+    assert.match(JSON.stringify(it.env.AI.prompts[1]), /owner says is WRONG/);
+    const on = (await it.call("GET", "/skills")).skills.find((s) => s.active);
+    // Dropping an approved test is not the repair the owner agreed to: that one waits.
+    assert.equal(on.id !== id, swaps);
+  }
+});
+
+test("repair: a page closed while a repair was being written picks the job up again", async () => {
+  const it = await lab({ ai: AI(DRAFT) });
+  const api = client(it);
+  const storage = shelf();
+  addJob(storage, { id: (await api("/build", { body: { wish: "ပိဿာ ပြောင်းပေး" } })).skill.id });
+  const bad = { results: [1], failures: [{ input: "2", expect: "200", output: "x" }] };
+  const closing = async (path, request) => {
+    const answer = await api(path, request);
+    if (path === "/fix") throw Object.assign(new Error(), { code: "stopped" }); // written, never heard
+    return answer;
+  };
+  await assert.rejects(repairAll({ api: closing, storage, test: async () => bad }));
+  let runs = 0;
+  await repairAll({ api, storage, test: async () => (++runs === 1 ? bad : { results: [1], failures: [] }) });
+  assert.equal(runs, 2);
+  assert.ok((await it.call("GET", "/skills")).skills.some((s) => s.passed));
+});
+
+test("repair: stopping stops, and a pause keeps the job for later", async () => {
+  const control = new AbortController();
+  const storage = shelf();
+  addJob(storage, { id: 1 });
+  control.abort();
+  const tools = { storage, test: async () => ({}), api: async () => { throw Object.assign(new Error(), { code: "signed_out" }); } };
+  await assert.rejects(repairAll({ ...tools, signal: control.signal }), { code: "stopped" });
+  await assert.rejects(repairAll(tools), { code: "signed_out" });
+  assert.equal(jobList(storage).length, 1);
 });
 
 test("filter: a skill that is not switched on is never called", () => {

@@ -99,9 +99,14 @@ export function parseDraft(answer) {
   return { draft: { name, title, code, tests } };
 }
 
-export function fixRequest(skill, failures) {
+/** `fresh` asks for a new approach, once patching the old one has stopped helping. */
+export function fixRequest(skill, failures, fresh = false) {
   const lines = (Array.isArray(failures) ? failures : []).slice(0, 6).map((f) => {
-    const cut = (v) => JSON.stringify(String(v ?? "").slice(0, 200));
+    const cut = (v) => JSON.stringify(String(v ?? "").slice(0, 300));
+    // From real use there is no expected answer, only the knowledge that this one is bad.
+    if (f?.expect === undefined) {
+      return `- input ${cut(f?.input)}, from real use: ${f?.error ? `it failed: ${cut(f.error)}` : `returned ${cut(f?.output)}, which the owner says is WRONG`}. Add a test for it.`;
+    }
     return `- input ${cut(f?.input)}: expected to contain ${cut(f?.expect)}, but ${f?.error ? `it failed: ${cut(f.error)}` : `returned ${cut(f?.output)}`}`;
   });
   return [
@@ -118,8 +123,11 @@ export function fixRequest(skill, failures) {
     "Running it gave these failures:",
     ...lines,
     "",
-    "Find the real cause. Usually the code is wrong: fix the code and keep the tests. Change a test only",
-    "if its expected answer is itself wrong. Return the whole skill again in the same layout, same NAME.",
+    fresh
+      ? "Patching this has not worked. Forget that code and write it again a different, simpler way."
+      : "Find the real cause. Usually the code is wrong: fix the code.",
+    "Keep every test. Change one only if its expected answer is itself wrong. Return the whole skill",
+    "again in the same layout, same NAME.",
   ].join("\n");
 }
 
@@ -137,9 +145,9 @@ export async function saveSkill(db, { name, title, wish, code, tests, replaces =
     )
     .bind(name, title, wish, code, JSON.stringify(tests), replaces, testsChanged ? 1 : 0, now.toISOString())
     .run();
-  // Old experiments fall off the end; anything switched on is never swept away.
+  // Old failures fall off the end; anything that ever worked is the owner's to delete.
   await db
-    .prepare("DELETE FROM lab_skills WHERE active = 0 AND id <= (SELECT MAX(id) FROM lab_skills) - ?")
+    .prepare("DELETE FROM lab_skills WHERE active = 0 AND passed = 0 AND id <= (SELECT MAX(id) FROM lab_skills) - ?")
     .bind(MAX_ROWS)
     .run();
   return getSkill(db, meta.last_row_id);

@@ -1,6 +1,8 @@
 import { dayPart } from "../companion/persona.js";
 import { runSkill, testSkill } from "../companion/skill-runner.js";
+import { labApi, oneAtATime, session } from "./api.js";
 import { newSalt, stretch } from "./key.js";
+import { addJob, dropJob, insist, jobList, repairAll } from "./repair.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -10,7 +12,6 @@ const el = (tag, props = {}, ...children) => {
 };
 
 const MIN_PASSWORD = 8;
-const MAX_ROUNDS = 4; // one draft and up to three repairs
 const TROUBLE = {
   locked: "ခဏခဏ မှားနေလို့ ပိတ်ထားတယ်။ ၁၅ မိနစ်နေမှ ထပ်စမ်းပါ။",
   wrong_password: "စကားဝှက် မမှန်ဘူး။",
@@ -24,40 +25,22 @@ const TROUBLE = {
   not_passed: "စမ်းသပ်မှု မအောင်သေးလို့ ဖွင့်လို့ မရဘူး။",
   ai_rate_limited: "AI သုံးခွင့် ကုန်သွားတာ ဒါမှမဟုတ် အလုပ်များနေတာ ဖြစ်နိုင်တယ်။ နောက်မှ ထပ်နှိပ်ပါ။",
   ai_timeout: "AI အဖြေ ကြာလွန်းလို့ ရပ်လိုက်တယ်။ ထပ်နှိပ်ကြည့်ပါ။",
+  sandbox: "ဖုန်းက စမ်းသပ်တဲ့နေရာကို မဖွင့်နိုင်သေးဘူး။",
   offline: "အင်တာနက် မရဘူး။ လိုင်းကောင်းမှ ထပ်နှိပ်ပါ။",
   other: "မအောင်မြင်လိုက်ဘူး။ ထပ်နှိပ်ကြည့်ပါ။",
 };
 const why = (error) => TROUBLE[error.code] || TROUBLE.other;
 
-// Kept for this tab only, so closing it locks the lab again.
-let session = sessionStorage.getItem("lab") || "";
 let salt = null;
+const keep = session.keep;
 
-function keep(token) {
-  session = token;
-  if (token) sessionStorage.setItem("lab", token);
-  else sessionStorage.removeItem("lab");
-}
-
-async function api(path, { method = "POST", body = {} } = {}) {
-  let res;
-  let data;
+async function api(path, request) {
   try {
-    res = await fetch(`/api/lab${path}`, {
-      method,
-      headers: { "content-type": "application/json", ...(session && { "x-lab-session": session }) },
-      ...(method !== "GET" && { body: JSON.stringify(body) }),
-    });
-    data = await res.json();
-  } catch {
-    throw Object.assign(new Error("offline"), { code: "offline" });
+    return await labApi(path, request);
+  } catch (error) {
+    if (error.code === "signed_out") openDoor();
+    throw error;
   }
-  if (res.ok) return data;
-  if (data.code === "signed_out") {
-    keep("");
-    openDoor();
-  }
-  throw Object.assign(new Error(data.error), { code: data.code, details: data.details });
 }
 
 /** Disables a button and says what is happening until the work ends. */
@@ -166,6 +149,7 @@ function goInside() {
   $("rooms").hidden = false;
   loadSkills().catch(() => {});
   loadReports().catch(() => {});
+  work(); // whatever was left broken, here or while talking to the companion
 }
 const tabs = [...document.querySelectorAll("nav button")];
 for (const tab of tabs) {
@@ -204,7 +188,10 @@ function deleteButton(remove) {
 
 // --- the lab --------------------------------------------------------------------------
 
-const step = (text) => $("steps").append(el("li", { textContent: text }));
+function step(text) {
+  $("steps").append(el("li", { textContent: text }));
+  while ($("steps").children.length > 30) $("steps").firstChild.remove();
+}
 
 function skillCard(skill) {
   const state = el("p", {
@@ -220,7 +207,16 @@ function skillCard(skill) {
     event.preventDefault();
     const [result] = await runSkill(skill.code, [input.value]);
     out.textContent = result.output ?? `အမှား: ${result.error}`;
+    probe = { input: input.value, wrong: result.output ?? null };
+    wrong.hidden = Boolean(result.phone);
   };
+  let probe = null;
+  const wrong = el("button", { type: "button", className: "quiet", hidden: true, textContent: "ဒီအဖြေ မှားတယ်၊ ပြင်ခိုင်းမယ်" });
+  wrong.onclick = () => {
+    wrong.hidden = true;
+    repair({ id: skill.id, probes: [probe] });
+  };
+  tryIt.append(wrong);
 
   const note = el("p", { className: "state" });
   const toggle = el("button", { type: "button", className: skill.active ? "quiet" : "main", textContent: skill.active ? "ပိတ်မယ်" : "ဖွင့်ပေးမယ်" });
@@ -238,9 +234,9 @@ function skillCard(skill) {
     await loadSkills();
   }));
   if (!skill.passed) {
-    const repair = el("button", { type: "button", className: "quiet", textContent: "ထပ်ပြင်ခိုင်းမယ်" });
-    repair.onclick = () => construct(async () => skill);
-    buttons.prepend(repair);
+    const again = el("button", { type: "button", className: "quiet", textContent: "ဆက်ပြင်ခိုင်းမယ်" });
+    again.onclick = () => repair({ id: skill.id });
+    buttons.prepend(again);
   }
 
   return el(
@@ -275,71 +271,83 @@ async function loadSkills() {
   );
 }
 
+const minutes = (seconds) => (seconds < 60 ? `${seconds} စက္ကန့်` : `${Math.round(seconds / 60)} မိနစ်`);
+const EVENTS = {
+  testing: ({ skill }) => `စမ်းနေတယ်: ${skill.title}`,
+  failed: ({ failures: [f], count, round, fresh, failures }) => {
+    const what = f.error ? `“${f.error}” ဆိုပြီး ရပ်သွားတယ်` : `“${f.output}” လို့ ဖြေတယ်`;
+    return `${count} ခုမှာ ${failures.length} ခု မမှန်ဘူး။ “${f.input}” ကို ${what}။ ${fresh ? "နည်းလမ်းပြောင်းပြီး အစကနေ ပြန်ရေးနေတယ်" : "ကိုယ်တိုင် ပြင်နေတယ်"} (${round} ခါမြောက်)`;
+  },
+  wait: ({ error, seconds }) => `${error.code === "bad_draft" ? "ရေးတာ မပြည့်စုံဘူး။" : why(error)} ${minutes(seconds)}နေရင် ကိုယ်တိုင် ထပ်လုပ်မယ်။`,
+  passed: ({ count, swapped }) =>
+    swapped
+      ? `${count} ခုလုံး မှန်သွားပြီ။ အဖော်က ပြင်ပြီးသားကို စသုံးနေပြီ။`
+      : `${count} ခုလုံး အောင်တယ်။ အောက်မှာ ကိုယ်တိုင် စမ်းကြည့်ပြီး စိတ်ကြိုက်ဆိုရင် ဖွင့်ပေးပါ။`,
+};
+const say = (event, detail) => {
+  step(EVENTS[event](detail));
+  if (event === "passed") loadSkills().catch(() => {});
+};
+
+let working = null;
+
 /**
- * The self-building loop. The Worker writes, this phone runs the tests, and every
- * failure goes back as the reason for the next repair.
+ * Builds something new if asked, then repairs until everything passes. Only the owner's
+ * stop button gives up on a job; any other ending leaves it to be picked up again.
  */
-async function construct(begin) {
-  const buttons = [$("buildGo"), $("ideaGo")];
-  if (buttons[0].disabled) return;
-  for (const b of buttons) b.disabled = true;
+async function work(begin) {
+  if (working || (!begin && !jobList(localStorage).length)) return;
+  const control = (working = new AbortController());
+  for (const id of ["buildGo", "ideaGo"]) $(id).disabled = true;
+  $("stop").hidden = false;
   $("steps").replaceChildren();
-  $("steps").scrollIntoView({ block: "center", behavior: "smooth" });
+  if (begin) $("steps").scrollIntoView({ block: "center", behavior: "smooth" });
+  const { signal } = control;
   try {
-    let skill = await begin();
-    for (let round = 1; ; round += 1) {
-      step(`စမ်းနေတယ်: ${skill.title}`);
-      const results = await testSkill(skill);
-      const failures = results.filter((r) => !r.ok);
-      await api("/skills", { body: { id: skill.id, passed: !failures.length } });
-      if (!failures.length) {
-        step(`စမ်းသပ်ချက် ${results.length} ခုလုံး အောင်တယ်။ အောက်မှာ ကိုယ်တိုင် စမ်းကြည့်ပြီး စိတ်ကြိုက်ဆိုရင် ဖွင့်ပေးပါ။`);
-        break;
-      }
-      const f = failures[0];
-      step(`${results.length} ခုမှာ ${failures.length} ခု မအောင်ဘူး။ “${f.input}” ကို ${f.error ? `“${f.error}” ဆိုပြီး ရပ်သွားတယ်` : `“${f.output}” လို့ ဖြေတယ်`}။`);
-      if (round === MAX_ROUNDS) {
-        step("သုံးခါ ပြင်ပြီး မအောင်သေးဘူး။ ခိုင်းတာကို ပိုရှင်းအောင် ရေးပြီး ပြန်ဆောက်ခိုင်းကြည့်ပါ။");
-        break;
-      }
-      step(`အမှားကို ပြင်နေတယ် (${round}/${MAX_ROUNDS - 1})`);
-      skill = (await draft("/fix", { id: skill.id, failures })).skill;
-    }
+    const ran = await oneAtATime(async () => {
+      if (begin) addJob(localStorage, { id: (await begin((call) => insist(call, { signal, onWait: (error, seconds) => say("wait", { error, seconds }) }))).id });
+      else step("မှားနေတာကို ပြင်နေတယ်");
+      await repairAll({ api, test: testSkill, storage: localStorage, say, signal });
+    });
+    if (!ran) step("တခြား စာမျက်နှာတစ်ခုမှာ ပြင်နေတုန်းပဲ။ အဲဒါ ပြီးမှ ထပ်နှိပ်ပါ။");
   } catch (error) {
-    step(why(error));
+    if (error.code === "stopped") {
+      for (const job of jobList(localStorage)) dropJob(localStorage, job.id);
+      step("ရပ်လိုက်ပြီ။");
+    } else step(why(error));
   } finally {
-    for (const b of buttons) b.disabled = false;
+    working = null;
+    for (const id of ["buildGo", "ideaGo"]) $(id).disabled = false;
+    $("stop").hidden = true;
     await loadSkills().catch(() => {});
   }
 }
+$("stop").onclick = () => working?.abort();
 
-/** Models sometimes ignore the layout; one more try is cheaper than giving up. */
-async function draft(path, body) {
-  try {
-    return await api(path, { body });
-  } catch (error) {
-    if (error.code !== "bad_draft") throw error;
-    step("အဖြေ မပြည့်စုံလို့ ထပ်ရေးခိုင်းနေတယ်");
-    return api(path, { body });
-  }
+function repair(job) {
+  addJob(localStorage, job);
+  $("steps").scrollIntoView({ block: "center", behavior: "smooth" });
+  if (working) step("ဒါကိုလည်း အခုဟာပြီးရင် ပြင်မယ်။");
+  else work();
 }
 
+const build = async (keepAsking, wish) => {
+  step("ကုဒ်နဲ့ စမ်းသပ်ချက် ရေးနေတယ်");
+  return (await keepAsking(() => api("/build", { body: { wish } }))).skill;
+};
 $("buildForm").onsubmit = (event) => {
   event.preventDefault();
   const wish = $("wish").value.trim();
   if (wish.length < 4) return $("wish").focus();
-  construct(async () => {
-    step("ကုဒ်နဲ့ စမ်းသပ်ချက် ရေးနေတယ်");
-    return (await draft("/build", { wish })).skill;
-  });
+  work((keepAsking) => build(keepAsking, wish));
 };
 $("ideaGo").onclick = () =>
-  construct(async () => {
+  work(async (keepAsking) => {
     step("ဘာဆောက်ရင် ကောင်းမလဲ စဉ်းစားနေတယ်");
-    const { wish } = await api("/idea");
+    const { wish } = await keepAsking(() => api("/idea"));
     $("wish").value = wish;
     step(`ရွေးလိုက်တာ: ${wish}`);
-    return (await draft("/build", { wish })).skill;
+    return build(keepAsking, wish);
   });
 
 // --- the research room ------------------------------------------------------------------

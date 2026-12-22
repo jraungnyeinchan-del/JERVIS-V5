@@ -17,6 +17,7 @@ nav button { color: var(--soft); border-radius: 0; white-space: nowrap; }
 nav button[aria-current] { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px var(--flame); }
 
 .steps { margin: 20px 0 0; padding: 0; list-style: none; }
+#stop { margin-left: 6px; }
 .steps li { padding: 8px 0 8px 22px; position: relative; overflow-wrap: anywhere; }
 .steps li::before { content: ""; position: absolute; left: 2px; top: 1.15em; width: 9px; height: 9px; border-radius: 50%; background: var(--soft); }
 .steps li:last-child::before { background: var(--flame); }
@@ -27,6 +28,7 @@ nav button[aria-current] { color: var(--ink); font-weight: 700; box-shadow: inse
 .item .state.on { color: var(--ink); font-weight: 700; }
 .item .try { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 10px 0 0; }
 .item .try .out { grid-column: 1 / -1; }
+.item .try .out + button { grid-column: 1 / -1; justify-self: start; margin-left: -16px; }
 .item .try .out:empty { display: none; }
 .item .main { margin: 0; }
 .item .row { margin-top: 10px; }

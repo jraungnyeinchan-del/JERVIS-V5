@@ -109,16 +109,21 @@ export async function labLeaveHandler(request, { env = {} } = {}) {
 
 export const labSkillsHandler = inside(async (_, { db }) => ok({ skills: await listSkills(db) }));
 
-async function writeSkill(ctx, { prompt, wish, previous = null }) {
-  const answer = await ask(ctx, { system: SKILL_RULES, prompt, maxTokens: 2_000, temperature: previous ? 0.2 : 0.3 });
+async function writeSkill(ctx, { prompt, wish, previous = null, temperature = 0.3 }) {
+  const answer = await ask(ctx, { system: SKILL_RULES, prompt, maxTokens: 2_000, temperature });
   const { draft, problem } = parseDraft(answer);
   if (problem) return fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
+  // An attempt that never worked is no version to go back to, so the chain skips it. The
+  // page deletes it once it has written down the new id (public/lab/repair.js): done here,
+  // a page closed mid-request would be left holding an id that no longer exists.
+  const dead = Boolean(previous && !previous.passed && !previous.active);
+  const kept = (t) => draft.tests.some((d) => d.input === t.input && d.expect === t.expect);
   const skill = await saveSkill(ctx.db, {
     ...draft,
     name: previous?.name || draft.name,
     wish,
-    replaces: previous?.id ?? null,
-    testsChanged: Boolean(previous && (previous.tests_changed || JSON.stringify(previous.tests) !== JSON.stringify(draft.tests))),
+    replaces: (dead ? previous.replaces : previous?.id) ?? null,
+    testsChanged: Boolean(previous && (previous.tests_changed || !previous.tests.every(kept))),
   });
   return ok({ skill });
 }
@@ -136,7 +141,12 @@ export const labFixHandler = inside(
   async (body, ctx) => {
     const previous = rowId(body.id) && (await getSkill(ctx.db, body.id));
     if (!previous) return fail("No such skill.", { status: 404, code: "not_found" });
-    return writeSkill(ctx, { prompt: fixRequest(previous, body.failures), wish: previous.wish, previous });
+    return writeSkill(ctx, { 
+      prompt: fixRequest(previous, body.failures, body.fresh === true),
+      wish: previous.wish,
+      previous,
+      temperature: body.fresh === true ? 0.8 : 0.2,
+    });
   },
   { ai: true }
 );

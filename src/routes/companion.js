@@ -209,8 +209,8 @@ export async function companionHandler(request, ctx = {}) {
       let factSaved = false;
       const skillAsked = actions.find((a) => a.tool === "skill");
       if (skillAsked) {
-        const { name, code } = skills.find((s) => s.name === skillAsked.name);
-        send("skill", { name, code, input: skillAsked.input });
+        const { id, name, code } = skills.find((s) => s.name === skillAsked.name);
+        send("skill", { id, name, code, input: skillAsked.input });
       } else if (actions.length) {
         const execute = buildExecutor({ env, options, unlocked });
         const results = [];

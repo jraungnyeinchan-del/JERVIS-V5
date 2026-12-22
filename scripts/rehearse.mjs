@@ -23,6 +23,7 @@ const TYPES = {
   ".webmanifest": "application/manifest+json",
 };
 
+let repairs = 0;
 function scriptedReply(messages) {
   const system = messages[0]?.content || "";
   const said = messages.at(-1)?.content || "";
@@ -32,9 +33,13 @@ function scriptedReply(messages) {
   }
   if (/choosing one small new skill/.test(system)) return "ပိဿာကို ကျပ်သား ပြောင်းပေးမယ်၊ ဥပမာ ၂ ပိဿာ။";
   if (/writing a new skill/.test(system)) {
-    // The first draft forgets Burmese digits, so the repair loop has something to repair.
-    const digits = /failures/.test(said) ? '.replace(/[၀-၉]/g, (c) => c.charCodeAt(0) - 0x1040)' : "";
-    return `NAME: viss-to-tical\nTITLE: ပိဿာကို ကျပ်သား ပြောင်းတာ\nCODE:\nfunction run(input) {\n  const m = input${digits}.match(/[0-9]+/);\n  if (!m) return "ပိဿာ ဘယ်လောက်လဲ ပြောပေးပါ။";\n  return m[0] + " ပိဿာက ကျပ်သား " + Number(m[0]) * 100 + " ရှိတယ်။";\n}\nTESTS:\n[{"input":"2 ပိဿာ","expect":"200"},{"input":"၅ ပိဿာ","expect":"500"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
+    // Forgets Burmese digits until the fifth repair, and breaks above 99 until that
+    // happens in real use, so both kinds of self-repair have something to do.
+    repairs = /failures/.test(said) ? repairs + 1 : 0;
+    const used = /from real use/.test(said);
+    const digits = repairs >= 5 || used ? '.replace(/[၀-၉]/g, (c) => c.charCodeAt(0) - 0x1040)' : "";
+    const limit = used ? "" : '\n  if (m && m[0].length > 2) throw new Error("too big");';
+    return `NAME: viss-to-tical\nTITLE: ပိဿာကို ကျပ်သား ပြောင်းတာ\nCODE:\nfunction run(input) {\n  const m = input${digits}.match(/[0-9]+/);${limit}\n  if (!m) return "ပိဿာ ဘယ်လောက်လဲ ပြောပေးပါ။";\n  return m[0] + " ပိဿာက ကျပ်သား " + Number(m[0]) * 100 + " ရှိတယ်။";\n}\nTESTS:\n[{"input":"2 ပိဿာ","expect":"200"},{"input":"၅ ပိဿာ","expect":"500"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
   }
   if (/viss-to-tical/.test(system) && /ပိဿာ/.test(said)) return `[[ACTION]]{"tool":"skill","input":"viss-to-tical: ${said}"}[[/ACTION]]`;
   if (/RESULT: the reminder/.test(system)) return "အေး၊ မှတ်ထားလိုက်ပြီ။ အချိန်ကျရင် ငါ ပြောမယ်နော်။";
