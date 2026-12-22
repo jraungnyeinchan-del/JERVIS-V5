@@ -57,6 +57,7 @@ import {
   voiceModelHandler,
   reminderSeenHandler,
 } from "./routes/companion.js";
+import * as lab from "./routes/lab.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -184,6 +185,23 @@ function buildRouter() {
   router.post("/api/companion/listen", listenHandler);
   router.get("/api/companion/voice-model", voiceModelHandler);
   router.post("/api/companion/reminder-seen", reminderSeenHandler);
+
+  // THE LAB — JERVIS builds, tests and repairs its own skills, and researches
+  // questions, behind the owner's Main password. See docs/LAB.md.
+  router.get("/api/lab", lab.labStatusHandler);
+  router.post("/api/lab/main", lab.labSetMainHandler);
+  router.post("/api/lab/main/change", lab.labChangeMainHandler);
+  router.post("/api/lab/enter", lab.labEnterHandler);
+  router.post("/api/lab/leave", lab.labLeaveHandler);
+  router.get("/api/lab/skills", lab.labSkillsHandler);
+  router.post("/api/lab/skills", lab.labSkillStateHandler);
+  router.delete("/api/lab/skills", lab.labSkillDeleteHandler);
+  router.post("/api/lab/build", lab.labBuildHandler);
+  router.post("/api/lab/fix", lab.labFixHandler);
+  router.post("/api/lab/idea", lab.labIdeaHandler);
+  router.get("/api/lab/reports", lab.labReportsHandler);
+  router.delete("/api/lab/reports", lab.labReportDeleteHandler);
+  router.post("/api/lab/research", lab.labResearchHandler);
 
   return router;
 }

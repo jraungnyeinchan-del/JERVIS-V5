@@ -67,7 +67,7 @@ body{
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 header{
-  display:flex; align-items:center; gap:10px; justify-content:space-between;
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px;
   padding:12px 14px; border-bottom:1px solid var(--line);
   background:rgba(10,10,10,.95); position:sticky; top:0; z-index:5;
   backdrop-filter:blur(8px);
@@ -381,6 +381,7 @@ export function htmlPage() {
   <button class="ghost" id="styleBtn" title="ကိုယ်ပိုင်စကားပြောဟန်" aria-label="ကိုယ်ပိုင်စကားပြောဟန်">🗣</button>
   <button class="ghost" id="checkBtn" title="ကိုယ့်ကိုယ်ကို စစ်ဆေး" aria-label="ကိုယ့်ကိုယ်ကို စစ်ဆေး">🩺</button>
   <button class="ghost" id="talkBtn" title="အဖော်နဲ့ စကားပြောမယ်" aria-label="အဖော်နဲ့ စကားပြောမယ်">🗣</button>
+  <button class="ghost" id="labBtn" title="ဓာတ်ခွဲခန်း" aria-label="ဓာတ်ခွဲခန်း">🧪</button>
   <button class="ghost" id="showBtn" title="ဦးနှောက် ပြခန်း" aria-label="ဦးနှောက် ပြခန်း">🏛</button>
   <button class="ghost" id="themeBtn" title="theme ပြောင်း" aria-label="theme ပြောင်း">🎨</button>
   <div class="chip" id="status">စစ်ဆေးနေသည်…</div>
@@ -2393,6 +2394,9 @@ export function htmlPage() {
   });
   document.getElementById("talkBtn").addEventListener("click", function () {
     window.location.href = "/companion";
+  });
+  document.getElementById("labBtn").addEventListener("click", function () {
+    window.location.href = "/lab";
   });
   document.getElementById("showBtn").addEventListener("click", function () {
     window.location.href = "/showroom";

@@ -15,6 +15,7 @@ import { PERSONA, normalizeProfile } from "../../public/companion/persona.js";
 import { alternateTurns, buildCompanionPrompt, checkinNote, localClock, tzOffset } from "../companion/prompt.js";
 import { createActionFilter } from "../companion/actions.js";
 import { parseSpokenReminder, wantsReminder } from "../companion/spoken-reminder.js";
+import { activeSkills } from "../lab/skills.js";
 import { transcribe, MAX_AUDIO_BYTES } from "../companion/listen.js";
 
 /**
@@ -52,7 +53,7 @@ export function resetCompanionRateLimits() {
 }
 
 /** Same two-stage limiter and daily budget as /api/chat. Null = go ahead. */
-async function spendGate(request, env) {
+export async function spendGate(request, env) {
   const unauthorized = requireAuth(request, env);
   if (unauthorized) return unauthorized;
 
@@ -131,6 +132,10 @@ export async function companionHandler(request, ctx = {}) {
   let facts = "";
   if (unlocked && env.DB) facts = await listFacts(env.DB).then(formatFacts).catch(() => "");
 
+  // Abilities JERVIS built in the lab and the owner switched on. They run on the
+  // phone, never here: this only tells the model they exist and hands over the code.
+  const skills = env.DB ? await activeSkills(env.DB).catch(() => []) : [];
+
   return createSseResponse({
     request,
     externalSignal: options.signal,
@@ -172,6 +177,7 @@ export async function companionHandler(request, ctx = {}) {
               offsetMinutes,
               facts,
               canSearch: Boolean(env.TAVILY_API_KEY),
+              skills,
               notes: [...notes, ...extra],
             }),
             temperature: 0.7,
@@ -189,7 +195,7 @@ export async function companionHandler(request, ctx = {}) {
 
       /** Streams one model pass, speaking its words and returning its tool requests. */
       const pass = async (stream) => {
-        const filter = createActionFilter();
+        const filter = createActionFilter({ skills: skills.map((s) => s.name) });
         for await (const chunk of stream) {
           if (chunk.type === "delta") say(filter.push(chunk.delta));
           else if (chunk.type === "meta") send("meta", { provider: chunk.provider, model: chunk.model });
@@ -201,7 +207,11 @@ export async function companionHandler(request, ctx = {}) {
 
       const actions = (await pass(ask(turns))).slice(0, MAX_ACTIONS);
       let factSaved = false;
-      if (actions.length) {
+      const skillAsked = actions.find((a) => a.tool === "skill");
+      if (skillAsked) {
+        const { id, name, code } = skills.find((s) => s.name === skillAsked.name);
+        send("skill", { id, name, code, input: skillAsked.input });
+      } else if (actions.length) {
         const execute = buildExecutor({ env, options, unlocked });
         const results = [];
         for (const { tool, input } of actions) {
@@ -232,7 +242,7 @@ export async function companionHandler(request, ctx = {}) {
         if (guarded.corrected) say(" အမှန်တော့ မမှတ်ထားရသေးဘူးနော်။");
       }
 
-      if (!answer.trim()) throw new AiError(AiErrorCode.EMPTY_RESPONSE, "The model returned no words");
+      if (!answer.trim() && !skillAsked) throw new AiError(AiErrorCode.EMPTY_RESPONSE, "The model returned no words");
       send("done", {});
     },
     onError: (send, error) => {

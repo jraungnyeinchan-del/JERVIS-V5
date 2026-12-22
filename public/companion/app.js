@@ -2,6 +2,9 @@ import { PERSONA, TONES, dayPart, normalizeProfile } from "./persona.js";
 import { createEars } from "./ears.js";
 import { createMouth } from "./mouth.js";
 import { nextCheckin, readEvents, wantsRest } from "./talk.js";
+import { runSkill, testSkill } from "./skill-runner.js";
+import { addJob, repairAll } from "../lab/repair.js";
+import { labApi, oneAtATime, session } from "../lab/api.js";
 import { stripForSpeech, takeSentences } from "./speech-text.js";
 
 /**
@@ -120,6 +123,17 @@ function hear(text) {
   return answer("chat");
 }
 
+/**
+ * A skill of its own broke. It repairs that by itself: right now if the lab is unlocked
+ * in this tab, otherwise as soon as it next is. Returns what to say about it.
+ */
+function repairSoon({ id, input }, { output }) {
+  addJob(localStorage, { id, probes: [{ input, wrong: output ?? null }] });
+  if (!session.token) return "ဒါကို တွက်တာ မှားသွားတယ်။ ဓာတ်ခွဲခန်း ဖွင့်ပေးရင် ငါ့ဘာသာ ပြန်ပြင်လိုက်မယ်။";
+  oneAtATime(() => repairAll({ api: labApi, test: testSkill, storage: localStorage })).catch(() => {}); // the job stays written down
+  return "ဒါကို တွက်တာ မှားသွားတယ်။ ငါ့ဘာသာ ပြန်ပြင်နေပြီ၊ ခဏနေ ထပ်မေးပါ။";
+}
+
 async function answer(mode) {
   const mine = ++turnId;
   ears.stop();
@@ -131,6 +145,7 @@ async function answer(mode) {
   let full = "";
   let pending = "";
   let trouble = "";
+  let skill = null;
   const speakReady = (final) => {
     const { ready, rest: left } = takeSentences(pending, final);
     pending = left;
@@ -155,7 +170,17 @@ async function answer(mode) {
           pending += data.text;
           show(stripForSpeech(full));
           speakReady(false);
-        } else if (event === "error") trouble = data.code || "other";
+        } else if (event === "skill") skill = data;
+        else if (event === "error") trouble = data.code || "other";
+      }
+      // A skill it built in the lab: the answer comes from the code, not the model.
+      if (skill) {
+        const [result] = await runSkill(skill.code, [skill.input]);
+        if (mine !== turnId) return;
+        const text = ` ${result.output || (result.phone ? "ဖုန်းက ဒါကို အခု မတွက်နိုင်သေးဘူး။ ခဏနေ ထပ်မေးပါ။" : repairSoon(skill, result))}`;
+        full += text;
+        pending += text;
+        show(stripForSpeech(full).trim());
       }
       speakReady(true);
     }

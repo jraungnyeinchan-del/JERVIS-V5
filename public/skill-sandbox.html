@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sandbox</title>
+<script>
+// Runs one skill for the page that embeds this frame. The frame has no origin
+// (sandbox="allow-scripts") and its CSP allows no network, so the code inside can
+// compute and answer, nothing more. A worker per run, so an endless loop can be killed.
+addEventListener("message", ({ data, source }) => {
+  if (source !== parent || typeof data?.code !== "string") return;
+  const { id, code, inputs } = data;
+  const reply = (body) => { clearTimeout(timer); worker?.terminate(); URL.revokeObjectURL(url); parent.postMessage({ id, ...body }, "*"); };
+  const harness = `"use strict";\n${code}\n;self.onmessage = async ({ data }) => {
+    const results = [];
+    for (const input of data) {
+      try { const out = await run(input); results.push(typeof out === "string" ? { output: out.slice(0, 1000) } : { error: "run() did not return a string" }); }
+      catch (e) { results.push({ error: String(e && e.message || e).slice(0, 300) }); }
+    }
+    self.postMessage(results);
+  };`;
+  const url = URL.createObjectURL(new Blob([harness], { type: "text/javascript" }));
+  let worker = null;
+  const timer = setTimeout(() => reply({ problem: "it did not finish within 3 seconds" }), 3000);
+  try {
+    worker = new Worker(url);
+    worker.onmessage = (e) => reply({ results: e.data });
+    worker.onerror = (e) => { e.preventDefault(); reply({ problem: String(e.message || "the code does not load").slice(0, 300) }); };
+    worker.postMessage(inputs);
+  } catch (e) { reply({ problem: String(e.message || e) }); }
+});
+parent.postMessage({ ready: true }, "*");
+</script>

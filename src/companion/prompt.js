@@ -29,6 +29,7 @@ export function buildCompanionPrompt({
   offsetMinutes = DEFAULT_TZ_OFFSET,
   facts = "",
   canSearch = false,
+  skills = [],
   notes = [],
 } = {}) {
   const tone = TONES[profile.tone];
@@ -36,6 +37,7 @@ export function buildCompanionPrompt({
     'remember — input "key=value", when they tell you a lasting fact about themselves',
     'remind — input "note=TEXT | due=+30m" (m, h, d or w), when they ask to be reminded',
     'knowledge — input "a short topic", to look up a person, place or concept',
+    skills.length ? 'skill — input "NAME: their words", for the skills you built yourself, listed below' : "",
     canSearch ? 'search — input "a short query", for news, prices or anything current' : "",
   ].filter(Boolean);
 
@@ -71,6 +73,8 @@ export function buildCompanionPrompt({
     "TOOLS. Use one only when it is needed, by writing exactly one block and nothing after it:",
     '[[ACTION]]{"tool":"NAME","input":"TEXT"}[[/ACTION]]',
     ...tools.map((line) => `- ${line}`),
+    skills.length ? "YOUR OWN SKILLS. Use one whenever it fits; its answer is spoken for you, so add nothing yourself." : "",
+    ...skills.map((s) => `- ${s.name}: ${s.title} (for example "${s.name}: ${s.tests[0]?.input.replace(/["\n[\]]/g, " ") || ""}")`),
     "Never say you saved, set or looked something up unless you wrote the block or a RESULT below says so.",
     canSearch ? "" : "You cannot see today's news, weather or prices here. Say so if asked.",
     "",

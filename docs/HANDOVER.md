@@ -53,6 +53,7 @@ src/
                       study, teach, builder, agent (tool loop)
   storage/            d1-memory, memory-context, owner-facts, style, reminders,
                       artifacts, agent-tasks (persistent execution layer)
+  lab/                /lab: Main password, self-written skills, research (docs/LAB.md)
   brain/              brain.js (durable scope)
   security/           shield.js (Durable Object rate limit: 30/min, 1000/day)
   self-check.js       error sieve (per-isolate)

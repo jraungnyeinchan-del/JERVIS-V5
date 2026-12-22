@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JERVIS ဓာတ်ခွဲခန်း</title>
+<link rel="icon" href="/companion/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/companion/style.css">
+<link rel="stylesheet" href="/lab/lab.css">
+</head>
+<body class="check lab" data-part="night">
+<main>
+  <p class="links"><a href="/companion">အဖော်</a> <a href="/">JERVIS စာမျက်နှာ</a></p>
+
+  <section id="door" hidden>
+    <h1 id="doorTitle"></h1>
+    <p id="doorText"></p>
+    <form id="doorForm">
+      <input type="text" name="username" value="main" autocomplete="username" hidden>
+      <label>Main စကားဝှက် <input type="password" id="pass" required></label>
+      <label id="againRow">နောက်တစ်ခါ ထပ်ရိုက်ပါ <input type="password" id="again" autocomplete="new-password"></label>
+      <label class="tick"><input type="checkbox" id="showPass"> စကားဝှက်ကို ပြပါ</label>
+      <button type="submit" class="main" id="doorGo"></button>
+    </form>
+    <p id="doorNote" role="alert"></p>
+  </section>
+
+  <div id="rooms" hidden>
+    <nav aria-label="အခန်းများ">
+      <button type="button" data-room="build" aria-current="page">ဓာတ်ခွဲခန်း</button>
+      <button type="button" data-room="study">သုတေသနခန်း</button>
+      <button type="button" data-room="lock">စကားဝှက်</button>
+    </nav>
+
+    <section id="build">
+      <h1>ဓာတ်ခွဲခန်း</h1>
+      <p>JERVIS က စွမ်းရည်အသစ်ကို ကိုယ်တိုင်ရေး၊ ကိုယ်တိုင်စမ်း၊ မှားရင် မှန်တဲ့အထိ ကိုယ်တိုင်ပြင်တယ်။ မင်း ဖွင့်ပေးတဲ့ စွမ်းရည်ကို အဖော်က စကားပြောရင်း သုံးမယ်။</p>
+      <form id="buildForm">
+        <label for="wish">ဘာလုပ်တတ်စေချင်လဲ</label>
+        <textarea id="wish" maxlength="600" rows="3" placeholder="ဥပမာ - ကျပ်သားကို ကီလိုဂရမ် ပြောင်းပေးတတ်စေချင်တယ်"></textarea>
+        <div class="row">
+          <button type="submit" class="main" id="buildGo">ဆောက်ခိုင်းမယ်</button>
+          <button type="button" class="quiet" id="ideaGo">JERVIS ကိုယ်တိုင် ရွေးပြီး ဆောက်မယ်</button>
+        </div>
+      </form>
+      <ol class="steps" id="steps" aria-live="polite"></ol>
+      <button type="button" class="quiet" id="stop" hidden>ရပ်မယ်</button>
+      <h2>စွမ်းရည်များ</h2>
+      <div id="skills"></div>
+    </section>
+
+    <section id="study" hidden>
+      <h1>သုတေသနခန်း</h1>
+      <p>မေးခွန်းတစ်ခု ပေးပါ။ JERVIS က Wikipedia၊ OpenAlex၊ arXiv၊ Crossref၊ GitHub မှာ ရှာပြီး ရင်းမြစ်ပါတဲ့ အစီရင်ခံစာ ရေးပေးမယ်။</p>
+      <form id="studyForm">
+        <label for="question">ဘာကို သိချင်လဲ</label>
+        <textarea id="question" maxlength="500" rows="3" placeholder="ဥပမာ - အိပ်ရေးပျက်ရင် မှတ်ဉာဏ်ကို ဘယ်လို ထိခိုက်သလဲ"></textarea>
+        <button type="submit" class="main" id="studyGo">ရှာပြီး ရေးခိုင်းမယ်</button>
+      </form>
+      <p id="studyNote" role="status"></p>
+      <h2>အစီရင်ခံစာများ</h2>
+      <div id="reports"></div>
+    </section>
+
+    <section id="lock" hidden>
+      <h1>Main စကားဝှက်</h1>
+      <p>ပြောင်းလိုက်ရင် တခြားဖုန်းတွေမှာ ဝင်ထားတာ အကုန် ထွက်သွားမယ်။</p>
+      <form id="lockForm">
+        <input type="text" name="username" value="main" autocomplete="username" hidden>
+        <label>အခု စကားဝှက် <input type="password" id="oldPass" autocomplete="current-password" required></label>
+        <label>စကားဝှက် အသစ် <input type="password" id="newPass" autocomplete="new-password" required></label>
+        <label>အသစ်ကို ထပ်ရိုက်ပါ <input type="password" id="newAgain" autocomplete="new-password" required></label>
+        <button type="submit" class="main" id="lockGo">ပြောင်းမယ်</button>
+      </form>
+      <p id="lockNote" role="status"></p>
+      <button type="button" class="quiet" id="leave">ဓာတ်ခွဲခန်းက ထွက်မယ်</button>
+    </section>
+  </div>
+</main>
+<script type="module" src="/lab/app.js"></script>
+</body>
+</html>
