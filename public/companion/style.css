@@ -1,0 +1,83 @@
+@font-face { font-family: Padauk; font-weight: 400; src: url(fonts/padauk-myanmar-400-normal.woff2) format("woff2"); unicode-range: U+1000-109F, U+AA60-AA7F, U+A9E0-A9FE, U+200B-200D, U+25CC; }
+@font-face { font-family: Padauk; font-weight: 700; src: url(fonts/padauk-myanmar-700-normal.woff2) format("woff2"); unicode-range: U+1000-109F, U+AA60-AA7F, U+A9E0-A9FE, U+200B-200D, U+25CC; }
+@font-face { font-family: Padauk; font-weight: 400; src: url(fonts/padauk-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+2000-200A, U+2010-206F; }
+@font-face { font-family: Padauk; font-weight: 700; src: url(fonts/padauk-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+2000-200A, U+2010-206F; }
+
+/* The room follows the listener's own clock; the flame is the only warm thing in it. */
+:root { color-scheme: dark; --room: #171a2e; --raise: #252a46; --ink: #eceaf6; --soft: #aeb0cd; --flame: #ffab3d; --core: #ffe9b8; --lamp: #5b5f86; --on: #2a1600; }
+[data-part="evening"] { --room: #33233f; --raise: #483357; --ink: #f6ecf4; --soft: #cbb3cb; --lamp: #7c6488; }
+[data-part="morning"], [data-part="day"] { color-scheme: light; --room: #dfeaf0; --raise: #f7fbfd; --ink: #16283a; --soft: #48607a; --flame: #ef8213; --core: #ffe3a3; --lamp: #6f879d; }
+[data-part="day"] { --room: #e6eee0; --raise: #f9fcf6; --ink: #1b2b20; --soft: #4d6455; --lamp: #728a78; }
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; max-width: 34rem; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom)); background: var(--room); color: var(--ink); font: 400 1.0625rem/1.85 Padauk, "Noto Sans Myanmar", "Myanmar Text", system-ui, sans-serif; transition: background 1s; }
+html { background: #171a2e; }
+html:has([data-part="evening"]) { background: #33233f; }
+html:has([data-part="morning"]) { background: #dfeaf0; }
+html:has([data-part="day"]) { background: #e6eee0; }
+
+button, input, select { font: inherit; color: inherit; }
+button { min-height: 44px; border: 0; cursor: pointer; border-radius: 12px; padding: 4px 16px; background: none; }
+:focus-visible { outline: 3px solid var(--flame); outline-offset: 2px; }
+.main { background: var(--flame); color: var(--on); font-weight: 700; }
+.quiet { color: var(--soft); }
+.quiet:hover { color: var(--ink); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+header { display: flex; align-items: center; margin-right: -16px; }
+header h1 { font-size: 1.25rem; margin-right: auto; }
+
+main { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; padding: 8px 0 16px; min-width: 0; }
+#flame { width: min(46vw, 34dvh, 230px); height: auto; padding: 0; border-radius: 40%; --level: 0; }
+#flame svg { display: block; width: 100%; overflow: visible; }
+.halo { fill: var(--flame); opacity: calc(.05 + var(--level) * .16); transform-origin: 100px 150px; transform: scale(calc(.86 + var(--level) * .3)); transition: transform .12s, opacity .12s; }
+.fire { transform-origin: 100px 196px; transition: transform .5s; transform: scale(.5); }
+.outer { fill: var(--flame); }
+.inner { fill: var(--core); }
+.lamp { fill: var(--lamp); }
+[data-phase="listening"] .fire { transform: scale(.88, calc(.88 + var(--level) * .12)); transition-duration: .15s; }
+[data-phase="speaking"] .fire { transform: scale(calc(.9 + var(--level) * .08), calc(.82 + var(--level) * .34)); transition-duration: .09s; }
+[data-phase="thinking"] .fire { animation: sway 1.5s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: scale(.8) skewX(-7deg); } to { transform: scale(.84) skewX(7deg); } }
+
+#status { color: var(--soft); font-size: .9375rem; }
+#heard { color: var(--soft); max-width: 100%; overflow-wrap: anywhere; }
+#said { font-size: 1.375rem; line-height: 1.8; max-width: 100%; max-height: 34dvh; overflow: auto; overflow-wrap: anywhere; text-wrap: pretty; }
+#heard:empty { display: none; }
+#voiceOffer { margin-top: 16px; padding: 16px; background: var(--raise); border-radius: 16px; text-align: left; }
+#voiceOffer .row { margin-top: 12px; }
+
+footer { display: grid; gap: 10px; }
+#toggle { min-height: 58px; font-size: 1.1875rem; border-radius: 16px; }
+body:not([data-phase="resting"]) #toggle { background: var(--raise); color: var(--ink); }
+#typed { display: flex; }
+input, select { min-width: 0; width: 100%; min-height: 46px; padding: 4px 14px; border: 1px solid color-mix(in srgb, var(--soft) 55%, transparent); border-radius: 12px; background: var(--raise); }
+::placeholder { color: var(--soft); opacity: 1; }
+
+dialog { width: min(100% - 24px, 30rem); max-height: 92dvh; margin: auto; padding: 20px; border: 0; border-radius: 20px; background: var(--room); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+dialog form { display: grid; gap: 14px; }
+dialog h2 { font-size: 1.25rem; }
+dialog label { display: grid; gap: 4px; }
+.note { font-size: .9375rem; color: var(--soft); }
+a { color: inherit; text-underline-offset: 5px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+
+/* The mirror page */
+.check { display: block; }
+.check main { display: block; text-align: left; padding: 8px 0; }
+.check h1 { font-size: 1.5rem; }
+.check section { margin-top: 28px; }
+.check h2 { font-size: 1.125rem; }
+.check .main { margin-top: 10px; }
+.results { padding: 0; list-style: none; margin-top: 8px; }
+.results li { padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--soft) 35%, transparent); overflow-wrap: anywhere; }
+.results b { display: block; }
+#report { width: 100%; min-height: 9rem; margin-top: 8px; padding: 12px; font: inherit; font-size: .9375rem; color: inherit; background: var(--raise); border: 0; border-radius: 12px; }
+button:disabled { opacity: .55; cursor: default; }
+
+@media (max-height: 640px) { #said { font-size: 1.1875rem; } #flame { width: 26dvh; } }
+@media (prefers-reduced-motion: reduce) { .fire, .halo { transition: none; animation: none !important; } }
+/* One question at a time: the voice offer replaces the start button. */
+body:has(#voiceOffer:not([hidden])) #toggle { display: none; }

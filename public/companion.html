@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>အဖော်</title>
+<meta name="description" content="မြန်မာလို စကားပြောပေးတဲ့ အဖော် AI">
+<meta name="theme-color" content="#171a2e">
+<link rel="manifest" href="/companion/app.webmanifest">
+<link rel="icon" href="/companion/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/companion/style.css">
+</head>
+<body data-phase="resting" data-part="night">
+<header>
+  <h1 id="name">ဂျာဗစ်</h1>
+  <button type="button" class="quiet" id="lang" aria-label="နားထောင်မယ့် ဘာသာစကား ပြောင်းရန်">မြန်မာ</button>
+  <button type="button" class="quiet" id="openSettings">ပြင်ဆင်ရန်</button>
+</header>
+
+<main>
+  <button type="button" id="flame" aria-label="စကားပြောရန်">
+    <svg viewBox="0 0 200 260" aria-hidden="true">
+      <ellipse class="halo" cx="100" cy="140" rx="96" ry="112"/>
+      <g class="fire">
+        <path class="outer" d="M100 26c10 38 52 62 52 116a52 52 0 0 1-104 0c0-32 18-46 28-66 6 14 10 20 14 22 6-20 4-46 10-72z"/>
+        <path class="inner" d="M101 98c6 22 26 32 26 58a27 27 0 0 1-54 0c0-18 11-25 16-36 3 7 5 9 7 10 4-10 3-20 5-32z"/>
+      </g>
+      <path class="lamp" d="M30 204h140c-4 26-32 42-70 42s-66-16-70-42z"/>
+    </svg>
+  </button>
+  <p id="status" role="status">နားနေတယ်</p>
+  <p id="heard"></p>
+  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ မင်း “နားမယ်” လို့ ပြောတဲ့အထိ ငါ ဆက်ပြောနေမယ်။</p>
+
+  <section id="voiceOffer" hidden>
+    <p>ဒီဖုန်းမှာ မြန်မာအသံ မရှိသေးဘူး။ တစ်ခါပဲ ဒေါင်းရမယ်၊ ၅၀ MB လောက် ရှိတယ်။ Wi-Fi နဲ့ ဒေါင်းတာ ကောင်းတယ်။</p>
+    <div class="row">
+      <button type="button" class="main" id="getVoice">အသံ ဒေါင်းမယ်</button>
+      <button type="button" class="quiet" id="noVoice">စာပဲ ပြပါ</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <button type="button" class="main" id="toggle">စကားပြောမယ်</button>
+  <form id="typed">
+    <input id="text" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="စာနဲ့ ပြောမယ်" aria-label="စာနဲ့ ပြောရန်">
+    <button type="submit" class="quiet">ပို့</button>
+  </form>
+</footer>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form method="dialog">
+    <h2 id="settingsTitle">ပြင်ဆင်ရန်</h2>
+    <label>သူ့နာမည် <input name="name" maxlength="24" autocomplete="off"></label>
+    <label>မင်းကို ဘယ်လိုခေါ်ရမလဲ <input name="callMe" maxlength="24" autocomplete="off" placeholder="နာမည်"></label>
+    <label>ပြောပုံ <select name="tone"></select></label>
+    <label>တိတ်နေရင်
+      <select name="checkin">
+        <option value="often">နားတဲ့အထိ သူက စပြောနေမယ်</option>
+        <option value="sometimes">တစ်ခါတလေပဲ စပြောမယ်</option>
+        <option value="never">နားထောင်ပဲ နေမယ်</option>
+      </select>
+    </label>
+    <label>အသံ အမြန်နှုန်း
+      <select name="rate"><option value="0.85">ဖြည်းဖြည်း</option><option value="1">ပုံမှန်</option><option value="1.15">မြန်မြန်</option></select>
+    </label>
+    <button type="button" id="wantVoice" class="quiet" hidden>မြန်မာအသံ ဒေါင်းမယ်</button>
+    <p class="note">သူနဲ့ ပြောတဲ့စကားကို Cloudflare ပေါ်က AI ဆီ ပို့ပြီး ဖြေခိုင်းတယ်။ မင်းအသံကို စာပြောင်းဖို့ browser ရဲ့ ဝန်ဆောင်မှုကို သုံးတယ်။ browser မှာ မရှိရင် အသံကို Cloudflare ဆီ ပို့ပြီး ပြောင်းတယ်၊ ငါတို့ဘက်မှာ မသိမ်းဘူး။</p>
+    <p class="links"><a href="/companion/check">“မှန်” နဲ့ စမ်းသပ်မယ်</a> <a href="/">JERVIS စာမျက်နှာ</a></p>
+    <div class="row">
+      <button type="submit" class="main" value="save">သိမ်းမယ်</button>
+      <button type="button" class="quiet" id="forget">ပြောခဲ့တာတွေ ဖျက်မယ်</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="/companion/app.js"></script>
+</body>
+</html>

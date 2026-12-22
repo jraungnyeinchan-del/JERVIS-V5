@@ -108,6 +108,18 @@ export async function dueReminders(db, { now = new Date(), markSeen = false } = 
   return results;
 }
 
+/**
+ * Marks one reminder delivered. Used by the companion page after it has SPOKEN
+ * the reminder, so the row survives as a record but is not announced twice.
+ */
+export async function markReminderSeen(db, { id } = {}) {
+  const n = typeof id === "number" && Number.isInteger(id) ? id : /^\d+$/.test(String(id || "")) ? Number(id) : NaN;
+  if (!Number.isInteger(n) || n <= 0) return { seen: 0, bad_id: true };
+  await ensureRemindersSchema(db);
+  const meta = await db.prepare("UPDATE reminders SET seen = 1 WHERE id = ?").bind(n).run();
+  return { seen: meta?.meta?.changes || 0, id: n };
+}
+
 export async function deleteReminder(db, { id } = {}) {
   // Strict integer, the same guard the builder's DELETE learned the hard way:
   // `true` used to coerce to row 1 in the SQLite bind path.
