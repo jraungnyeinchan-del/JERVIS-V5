@@ -397,7 +397,18 @@ function extractText(result) {
   if (typeof result.response === "string") return result.response;
   if (Array.isArray(result.response)) return result.response.join("");
   if (typeof result.text === "string") return result.text;
-  return "";
+  // Newer catalogue models (SEA-LION v4 among them) answer in the OpenAI
+  // chat.completion shape instead of `{response}`. Without this line, switching
+  // to one of them produced an empty answer rather than an error.
+  return choiceText(result);
+}
+
+/** Text of an OpenAI-shaped choice, streamed (`delta`) or whole (`message`). */
+function choiceText(payload) {
+  const choice = Array.isArray(payload?.choices) ? payload.choices[0] : null;
+  if (!choice) return "";
+  const content = choice.delta?.content ?? choice.message?.content ?? choice.text;
+  return typeof content === "string" ? content : "";
 }
 
 /** Parses one "data: {...}" SSE frame -- or one bare NDJSON line -- from the binding. */
@@ -411,7 +422,7 @@ function parseFrame(raw) {
     if (typeof parsed?.response === "string") return parsed.response;
     if (typeof parsed?.delta === "string") return parsed.delta;
     if (typeof parsed?.text === "string") return parsed.text;
-    return "";
+    return choiceText(parsed);
   } catch {
     return "";
   }

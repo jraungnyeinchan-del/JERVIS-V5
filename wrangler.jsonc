@@ -8,6 +8,15 @@
   },
 
   // ---------------------------------------------------------------------
+  // THE COMPANION PAGE (/companion) — plain static files. Anything not found in
+  // ./public still reaches the Worker, so "/" and every /api route are unchanged.
+  // The build step copies the speech runtime out of node_modules: 15 MB of
+  // vendor code that has no business in Git. Both keys are inherited by staging.
+  // ---------------------------------------------------------------------
+  "assets": { "directory": "./public" },
+  "build": { "command": "node scripts/vendor-speech.mjs" },
+
+  // ---------------------------------------------------------------------
   // WORKERS AI — the provider that needs no API key.
   //
   // This is a BINDING, not a secret: the model runs on the same Cloudflare
@@ -125,6 +134,8 @@
     // API keys are NEVER here. Set them with `wrangler secret put`.
     "GEMINI_MODEL": "gemini-3.8-flash",
     "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    // The talking companion only: SEA-LION lists Burmese as a supported language.
+    "COMPANION_MODEL": "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
     "GROQ_MODEL": "llama-3.3-70b-versatile",
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
@@ -240,6 +251,8 @@
 
         "GEMINI_MODEL": "gemini-3.8-flash",
         "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        // The talking companion only: SEA-LION lists Burmese as a supported language.
+        "COMPANION_MODEL": "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
         "GROQ_MODEL": "llama-3.3-70b-versatile",
 
         // Tighter than production on purpose: surface real failures instead of

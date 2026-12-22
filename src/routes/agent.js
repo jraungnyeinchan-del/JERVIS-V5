@@ -143,7 +143,7 @@ function parseKeyEquals(input) {
  * The tool implementations. Each returns a SHORT string — the step log is a
  * record, not a second content channel.
  */
-function buildExecutor({ env, options, unlocked }) {
+export function buildExecutor({ env, options, unlocked }) {
   async function execute(tool, input) {
     if (!AGENT_TOOLS.includes(tool)) return "tool_unavailable";
 

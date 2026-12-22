@@ -1,0 +1,355 @@
+import { PERSONA, TONES, dayPart, normalizeProfile } from "./persona.js";
+import { createEars } from "./ears.js";
+import { createMouth } from "./mouth.js";
+import { nextCheckin, readEvents, wantsRest } from "./talk.js";
+import { stripForSpeech, takeSentences } from "./speech-text.js";
+
+/**
+ * One loop: listen -> think -> speak -> listen, until the person rests.
+ *
+ *   resting    nothing is running, the microphone is off
+ *   listening  waiting for words; after a silence it speaks first
+ *   thinking   the Worker is answering
+ *   speaking   the microphone is off so it cannot hear itself
+ *
+ * `turnId` is what keeps old work from touching the present: every interruption
+ * bumps it, and anything that comes back with an older number is ignored.
+ */
+
+const $ = (id) => document.getElementById(id);
+const STORE = "companion";
+const STATUS = {
+  resting: "နားနေတယ်",
+  listening: "နားထောင်နေတယ်",
+  thinking: "စဉ်းစားနေတယ်",
+  speaking: "ပြောနေတယ်။ ဖြတ်ပြောချင်ရင် မီးကို နှိပ်",
+};
+const TROUBLE = {
+  daily_budget_exhausted: "ဒီနေ့အတွက် AI သုံးခွင့် ကုန်သွားပြီ။ မြန်မာစံတော်ချိန် မနက် ၆ နာရီခွဲမှာ ပြန်ရမယ်။",
+  rate_limited: "ခဏလေး၊ နည်းနည်း မြန်သွားလို့။ တစ်မိနစ်လောက်နေရင် ပြန်ပြောလို့ရမယ်။",
+  offline: "အင်တာနက် မရဘူး။ လိုင်းပြန်ကောင်းရင် ထပ်ပြောပေးနော်။",
+  other: "ခုနက မဖြေနိုင်လိုက်ဘူး။ ထပ်ပြောပေးပါဦး။",
+};
+
+const defaults = { name: PERSONA.name, callMe: "", tone: "friend", checkin: "often", rate: 1, lang: "my", textOnly: false, history: [] };
+let me = { ...defaults };
+try {
+  me = { ...defaults, ...JSON.parse(localStorage.getItem(STORE) || "{}") };
+} catch { /* damaged or blocked storage: start fresh */ }
+if (!Array.isArray(me.history)) me.history = [];
+const save = () => {
+  try { localStorage.setItem(STORE, JSON.stringify(me)); } catch { /* private mode */ }
+};
+const profile = () => normalizeProfile(me);
+
+let phase = "resting";
+let running = false;
+let turnId = 0;
+let request = null;
+let unanswered = 0;
+let lastSound = 0;
+let clock = 0;
+let screenLock = null;
+
+const level = (value) => $("flame").style.setProperty("--level", value.toFixed(2));
+const mouth = createMouth({
+  onLevel: level,
+  onProgress: (percent) => { $("status").textContent = `မြန်မာအသံ ဒေါင်းနေတယ် ${percent}%`; },
+});
+const ears = createEars({
+  onPartial(text) {
+    lastSound = Date.now();
+    $("heard").textContent = text;
+  },
+  onLevel(value, speaking) {
+    if (speaking) lastSound = Date.now();
+    level(value);
+  },
+  onText: (text) => hear(text),
+  onProblem(kind) {
+    if (kind === "mic") {
+      stopAll();
+      show("မိုက်ကို သုံးခွင့် မရသေးဘူး။ browser မှာ မိုက်ခွင့်ပေးပြီး ပြန်နှိပ်ပါ။ စာနဲ့လည်း ပြောလို့ရတယ်။");
+    } else if (kind === "switch") {
+      if (running) ears.start(); // browser recognition failed; use our own from here on
+    } else {
+      $("heard").textContent = kind === "unclear" ? "သေချာ မကြားလိုက်ဘူး၊ ထပ်ပြောပေး။" : "အသံကို စာပြောင်းလို့ မရလိုက်ဘူး၊ ထပ်ပြောပေး။";
+    }
+  },
+});
+
+function setPhase(next) {
+  phase = next;
+  document.body.dataset.phase = next;
+  $("status").textContent = STATUS[next];
+  $("toggle").textContent = running ? "နားမယ်" : "စကားပြောမယ်";
+  $("flame").setAttribute("aria-label", next === "speaking" ? "ဖြတ်ပြောရန်" : running ? "နားရန်" : "စကားပြောရန်");
+}
+const show = (text) => { $("said").textContent = text; };
+
+function remember(role, content) {
+  me.history.push({ role, content: content.slice(0, 700) });
+  me.history = me.history.slice(-24);
+  save();
+}
+
+function listen() {
+  if (!running) return setPhase("resting");
+  setPhase("listening");
+  lastSound = Date.now();
+  ears.start();
+}
+
+/** Speaks something the page already knows, then listens again. */
+async function announce(text, { keep = true } = {}) {
+  const mine = ++turnId;
+  ears.stop();
+  setPhase("speaking");
+  show(text);
+  if (keep) remember("assistant", text);
+  for (const sentence of takeSentences(text, true).ready) mouth.say(sentence);
+  await mouth.finished();
+  if (mine === turnId) listen();
+}
+
+function hear(text) {
+  $("heard").textContent = text;
+  unanswered = 0;
+  if (running && wantsRest(text)) return rest();
+  remember("user", text);
+  return answer("chat");
+}
+
+async function answer(mode) {
+  const mine = ++turnId;
+  ears.stop();
+  mouth.stop();
+  request?.abort();
+  request = new AbortController();
+  setPhase("thinking");
+
+  let full = "";
+  let pending = "";
+  let trouble = "";
+  const speakReady = (final) => {
+    const { ready, rest: left } = takeSentences(pending, final);
+    pending = left;
+    for (const sentence of ready) {
+      if (phase !== "speaking") setPhase("speaking");
+      mouth.say(sentence);
+    }
+  };
+  try {
+    const res = await fetch("/api/companion", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: request.signal,
+      body: JSON.stringify({ mode, messages: me.history.slice(-12), profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
+    });
+    if (!res.ok) trouble = (await res.json().catch(() => ({}))).code || "other";
+    else {
+      for await (const [event, data] of readEvents(res.body)) {
+        if (mine !== turnId) return;
+        if (event === "delta") {
+          full += data.text;
+          pending += data.text;
+          show(stripForSpeech(full));
+          speakReady(false);
+        } else if (event === "error") trouble = data.code || "other";
+      }
+      speakReady(true);
+    }
+  } catch {
+    trouble = "offline";
+  }
+  if (mine !== turnId) return;
+
+  if (full.trim()) remember("assistant", stripForSpeech(full).trim());
+  else {
+    // A failed check-in is nobody's problem but ours; stay quiet and listen.
+    if (mode === "chat" || trouble === "daily_budget_exhausted") {
+      const text = TROUBLE[trouble] || TROUBLE.other;
+      show(text);
+      mouth.say(text);
+    }
+    if (trouble === "daily_budget_exhausted") running = false;
+  }
+  await mouth.finished();
+  if (mine === turnId) listen();
+}
+
+// --- starting, resting ----------------------------------------------------------
+
+async function start() {
+  mouth.wake();
+  mouth.setRate(Number(me.rate) || 1);
+  ears.setLanguage(me.lang);
+  const status = await mouth.burmeseStatus();
+  if (status === "missing" && !me.textOnly) {
+    $("voiceOffer").hidden = false;
+    $("getVoice").focus();
+    return;
+  }
+  if (status === "cached") {
+    $("status").textContent = "အသံ ဖွင့်နေတယ်";
+    await mouth.loadBurmese();
+  }
+  begin();
+}
+
+function begin() {
+  $("voiceOffer").hidden = true;
+  running = true;
+  unanswered = 0;
+  $("heard").textContent = "";
+  keepAwake();
+  clearInterval(clock);
+  clock = setInterval(tick, 1_000);
+  checkReminders();
+  announce(TONES[profile().tone].greet[dayPart(new Date().getHours())]);
+}
+
+function stopAll() {
+  turnId += 1;
+  running = false;
+  request?.abort();
+  mouth.stop();
+  ears.stop({ release: true });
+  clearInterval(clock);
+  screenLock?.release().catch(() => {});
+  screenLock = null;
+  setPhase("resting");
+}
+
+async function rest() {
+  stopAll();
+  const text = TONES[profile().tone].rest;
+  show(text);
+  mouth.say(text);
+}
+
+async function keepAwake() {
+  try { screenLock = await navigator.wakeLock.request("screen"); } catch { /* not supported */ }
+}
+
+// --- things that happen by themselves --------------------------------------------
+
+let due = [];
+let nextLook = 0;
+
+function tick() {
+  if (Date.now() >= nextLook) checkReminders();
+  if (phase !== "listening" || document.hidden) return;
+  const silence = (Date.now() - lastSound) / 1_000;
+  if (due.length && silence > 2) {
+    const { id, note } = due.shift();
+    fetch("/api/companion/reminder-seen", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
+    announce(`${TONES[profile().tone].reminder} ${note}။`);
+    return;
+  }
+  const wait = nextCheckin(PERSONA.checkin[me.checkin], unanswered);
+  if (wait !== null && silence >= wait) {
+    unanswered += 1;
+    answer("checkin");
+  }
+}
+
+async function checkReminders() {
+  nextLook = Date.now() + 60_000;
+  try {
+    const { reminders = [] } = await (await fetch("/api/reminders")).json();
+    const now = new Date().toISOString();
+    due = reminders.filter((r) => !r.seen && r.due_at <= now);
+  } catch { /* no database or no network: try again in a minute */ }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && running) keepAwake();
+});
+
+// --- controls ---------------------------------------------------------------------
+
+$("toggle").onclick = () => (running ? rest() : start());
+$("flame").onclick = () => {
+  if (!running) return start();
+  if (phase === "listening") return rest();
+  turnId += 1;
+  request?.abort();
+  mouth.stop();
+  listen();
+};
+$("getVoice").onclick = async () => {
+  $("getVoice").disabled = true;
+  $("status").textContent = "မြန်မာအသံ ဒေါင်းနေတယ်";
+  const good = await mouth.loadBurmese();
+  $("getVoice").disabled = false;
+  if (good) return begin();
+  $("status").textContent = "အသံ ဒေါင်းလို့ မရသေးဘူး။ ထပ်နှိပ်ကြည့်ပါ၊ ဒါမှမဟုတ် စာပဲ ပြခိုင်းပါ။";
+};
+$("noVoice").onclick = () => {
+  me.textOnly = true;
+  save();
+  begin();
+};
+$("typed").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("text").value = "";
+  mouth.wake();
+  hear(text);
+};
+$("lang").onclick = () => {
+  me.lang = me.lang === "my" ? "en" : "my";
+  save();
+  drawProfile();
+  ears.setLanguage(me.lang);
+  if (phase === "listening") {
+    ears.stop();
+    listen();
+  }
+};
+
+const form = $("settings").querySelector("form");
+$("openSettings").onclick = () => {
+  for (const key of ["name", "callMe", "tone", "checkin", "rate"]) form.elements[key].value = String(me[key]);
+  mouth.burmeseStatus().then((status) => { $("wantVoice").hidden = status !== "missing"; });
+  $("settings").showModal();
+};
+$("wantVoice").onclick = () => {
+  stopAll();
+  me.textOnly = false;
+  save();
+  $("settings").close();
+  $("voiceOffer").hidden = false;
+};
+form.onsubmit = () => {
+  for (const key of ["callMe", "tone", "checkin"]) me[key] = form.elements[key].value;
+  me.name = form.elements.name.value;
+  me.rate = Number(form.elements.rate.value);
+  Object.assign(me, profile());
+  mouth.setRate(me.rate);
+  save();
+  drawProfile();
+};
+$("forget").onclick = () => {
+  me.history = [];
+  save();
+  $("heard").textContent = "";
+  show("ဒီဖုန်းထဲက ပြောခဲ့တာတွေ ဖျက်လိုက်ပြီ။");
+  $("settings").close();
+};
+
+function drawProfile() {
+  $("name").textContent = profile().name;
+  $("lang").textContent = me.lang === "my" ? "မြန်မာ" : "English";
+}
+for (const [value, { label }] of Object.entries(TONES)) form.elements.tone.add(new Option(label, value));
+document.body.dataset.part = dayPart(new Date().getHours());
+drawProfile();
+// Opening the kept voice takes a few seconds, so do it before the first tap.
+mouth.burmeseStatus().then((status) => { if (status === "cached") mouth.loadBurmese(); });

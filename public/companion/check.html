@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>မှန် · အဖော်ကို စမ်းသပ်ရန်</title>
+<link rel="icon" href="/companion/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/companion/style.css">
+</head>
+<body class="check" data-part="night">
+<main>
+  <p><a href="/companion">အဖော်ဆီ ပြန်သွားမယ်</a></p>
+  <h1>မှန်</h1>
+  <p>AI က စာတစ်ကြောင်းကို အသံထွက်ပြီး၊ သူ့အသံကို သူ့နားနဲ့ ပြန်နားထောင်တယ်။ ပြောတာနဲ့ ကြားတာ ဘယ်လောက် တူလဲ ဒီမှာ မြင်ရမယ်။</p>
+
+  <section>
+    <h2>အလိုအလျောက် စမ်းမယ်</h2>
+    <p class="note">AI ကို ၅ ကြိမ်လောက် ခေါ်မယ်။ မြန်မာအသံ မရှိသေးရင် ၅၀ MB လောက် ဒေါင်းမယ်။</p>
+    <button type="button" class="main" id="run">စစမ်းမယ်</button>
+    <ul class="results" id="results" aria-live="polite"></ul>
+  </section>
+
+  <section>
+    <h2>မင်းအသံနဲ့ စမ်းမယ်</h2>
+    <p>ခလုတ်နှိပ်ပြီး ဒါကို ဖတ်ပြပါ။ “<span id="line"></span>”</p>
+    <button type="button" class="main" id="mic">ဖတ်ပြမယ်</button>
+    <ul class="results" id="micResults" aria-live="polite"></ul>
+  </section>
+
+  <section>
+    <h2>ရလဒ်</h2>
+    <p>ဒါကို ကူးပြီး AI နဲ့ ပြင်နေတဲ့ chat ထဲ ထည့်ပေးပါ။ ဖုန်းအမျိုးအစား၊ စမ်းသပ်စာကြောင်းနဲ့ အဖြေတွေပဲ ပါတယ်။</p>
+    <textarea id="report" readonly aria-label="ရလဒ်"></textarea>
+    <button type="button" class="main" id="copy">ကူးမယ်</button>
+  </section>
+</main>
+<script type="module" src="/companion/check.js"></script>
+</body>
+</html>

@@ -51,6 +51,12 @@ import {
   postRemindersHandler,
   deleteRemindersHandler,
 } from "./routes/reminders.js";
+import {
+  companionHandler,
+  listenHandler,
+  voiceModelHandler,
+  reminderSeenHandler,
+} from "./routes/companion.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -171,6 +177,13 @@ function buildRouter() {
   router.get("/api/reminders", getRemindersHandler);
   router.post("/api/reminders", postRemindersHandler);
   router.delete("/api/reminders", deleteRemindersHandler);
+
+  // THE COMPANION — the talking friend at /companion. The page is a static asset
+  // (public/companion.html); only its brain, ears and voice download live here.
+  router.post("/api/companion", companionHandler);
+  router.post("/api/companion/listen", listenHandler);
+  router.get("/api/companion/voice-model", voiceModelHandler);
+  router.post("/api/companion/reminder-seen", reminderSeenHandler);
 
   return router;
 }
