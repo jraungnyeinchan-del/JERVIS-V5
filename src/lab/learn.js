@@ -30,6 +30,7 @@ const BUSY_MS = 5 * 60_000;
 // long, which leaves most of the day's AI for talking; a shift that got nothing tries again
 // an hour later. A little under three hours, because a tick is never exactly on time.
 const REST_MS = 170 * 60_000;
+const TAKEN_MS = 50 * 60_000;
 /** What it begins with if nobody has named a subject. The owner asked for this one (2026-12-22). */
 const FIRST_SUBJECT = "programming";
 
@@ -408,7 +409,12 @@ export async function runLearnShift({ env, now = new Date(), build = false, opti
   const did = { lessons: [], skill: null, stopped: null };
   const { last, learned } = await shiftRecord(db);
   const begun = Boolean((await db.prepare("SELECT begun FROM learn_shifts ORDER BY id DESC LIMIT 1").first())?.begun);
-  const { meta } = await db.prepare("INSERT INTO learn_shifts (at, begun) VALUES (?, ?)").bind(now.toISOString(), Number(begun)).run();
+  // Two Workers share this database and wake at the same hour: whoever writes first has the shift.
+  const { meta } = await db
+    .prepare("INSERT INTO learn_shifts (at, begun) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM learn_shifts WHERE at > ?)")
+    .bind(now.toISOString(), Number(begun), new Date(now.getTime() - TAKEN_MS).toISOString())
+    .run();
+  if (!meta.changes) return { ...did, stopped: "taken" };
   const end = async (note) => {
     await db
       .prepare("UPDATE learn_shifts SET ended = ?, lessons = ?, note = ? WHERE id = ?")

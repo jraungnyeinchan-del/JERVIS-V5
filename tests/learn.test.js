@@ -232,3 +232,13 @@ test("learn: it rests after learning, but tries again within the hour after lear
   assert.equal(body.work.last.ended, null);
   assert.equal(body.work.learned.lessons, 2);
 });
+
+test("learn: two Workers on one database do not do the same hour twice", async () => {
+  const ctx = school();
+  const shift = () => runLearnShift({ env: { ...ctx.env, DB: ctx.db }, now: NOW, options: ctx.options });
+  const both = await Promise.all([shift(), shift()]);
+  assert.deepEqual(both.map((d) => d.stopped).sort(), ["taken", null].sort());
+  const courses = await listCourses(ctx.db);
+  assert.deepEqual([courses.length, courses[0].done], [1, 2]);
+  assert.equal((await callWorker("/api/companion/learned", { env: { DB: ctx.db } })).body.courses[0].topic, "programming");
+});

@@ -368,7 +368,7 @@ export async function learnedHandler(request, ctx = {}) {
   const week = Date.now() - 7 * 86_400_000;
   const since = new Date(Number.isFinite(asked) ? Math.max(asked, week) : week);
   if (!env.DB) return ok({ lessons: 0, titles: [], skills: [], work: null });
-  return ok({ ...(await learnedBetween(env.DB, since)), work: await shiftRecord(env.DB) });
+  return ok({ ...(await learnedBetween(env.DB, since)), work: await shiftRecord(env.DB), courses: (await progress(env.DB)).courses });
 }
 
 export async function listenHandler(request, ctx = {}) {

@@ -77,6 +77,8 @@ reads the whole start of its Wikipedia article plus abstracts, and is kept only 
 - Every shift is written down before it starts (`learn_shifts`, the last 200), so the record can tell
   resting, out of AI, cut short and stopped apart. `public/lab/alive.js` says it in one line: here, in
   the companion's settings, and in its answers. `GET /api/companion/learned` has it as `work`.
+- Two Workers (`jervis-v5new` and the older `jervis-v5`) are built from this repository and share one
+  database (seen 2026-12-23), so the first to write the hour's shift has it and the other goes back to sleep.
 - If no subject was ever named, the first shift begins with "programming". Deleting it is final.
 - Shifts are charged to the same daily budget as everything else and stop when the AI runs out.
 - Six subjects may be active. Pausing keeps the notes; deleting (two taps) removes them.
