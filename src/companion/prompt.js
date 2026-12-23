@@ -31,6 +31,7 @@ export function buildCompanionPrompt({
   canSearch = false,
   skills = [],
   notes = [],
+  speakOnly = false,
 } = {}) {
   const tone = TONES[profile.tone];
   const tools = [
@@ -46,7 +47,7 @@ export function buildCompanionPrompt({
     canSearch ? 'search — input "a short query", for news, prices or anything current' : "",
   ].filter(Boolean);
 
-  return [
+  const prompt = [
     `You are ${profile.name}, an AI companion and assistant who talks with one person by voice.`,
     ...PERSONA.character,
     profile.callMe ? `Call them ${profile.callMe} now and then.` : "",
@@ -98,19 +99,23 @@ export function buildCompanionPrompt({
     "They: ငါ ဓာတ်ပုံပညာ တတ်ချင်နေတာ၊ မင်းပါ နားလည်အောင် လေ့လာထားဦး။",
     'You: [[ACTION]]{"tool":"learn","input":"ဓာတ်ပုံပညာ"}[[/ACTION]]',
     "",
-    "TOOLS. Use one only when it is needed, by writing exactly one block and nothing after it:",
-    '[[ACTION]]{"tool":"NAME","input":"TEXT"}[[/ACTION]]',
-    ...tools.map((line) => `- ${line}`),
-    "For research, learn, build and store write the block alone: the page starts the work and tells them itself.",
-    "Take what \"this\" or \"that\" means from the conversation, and write it out in full in the input.",
-    skills.length ? "YOUR OWN SKILLS. Use one whenever it fits; its answer is spoken for you, so add nothing yourself." : "",
-    ...skills.map((s) => `- ${s.name}: ${s.title} (for example "${s.name}: ${s.tests[0]?.input.replace(/["\n[\]]/g, " ") || ""}")`),
+    ...(speakOnly ? ["NOW ONLY SPEAK: nothing can be looked up or started in this reply. Answer from what you have."] : [
+      "TOOLS. Use one only when it is needed, by writing exactly one block and nothing after it:",
+      '[[ACTION]]{"tool":"NAME","input":"TEXT"}[[/ACTION]]',
+      ...tools.map((line) => `- ${line}`),
+      "For research, learn, build and store write the block alone: the page starts the work and tells them itself.",
+      "Take what \"this\" or \"that\" means from the conversation, and write it out in full in the input.",
+      skills.length ? "YOUR OWN SKILLS. Use one whenever it fits; its answer is spoken for you, so add nothing yourself." : "",
+      ...skills.map((s) => `- ${s.name}: ${s.title} (for example "${s.name}: ${s.tests[0]?.input.replace(/["\n[\]]/g, " ") || ""}")`),
+    ]),
     "Never say you started, saved, set or looked something up unless you wrote the block or a RESULT below says so.",
     "",
     `Their clock now: ${localClock(now, offsetMinutes)}.`,
     facts,
     ...notes,
-  ]
+  ];
+  // Shown a block, a small model writes a block: without tools the examples of them go, too.
+  return (speakOnly ? prompt.filter((line, i) => ![line, prompt[i + 1]].some((l) => l?.startsWith("You: [[ACTION]]"))) : prompt)
     .filter((line, i, all) => line !== "" || all[i - 1] !== "")
     .join("\n")
     .trim();

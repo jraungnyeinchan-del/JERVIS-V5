@@ -305,3 +305,29 @@ test("companion: the order to learn a subject goes to the page", async () => {
   assert.deepEqual(events.find(([e]) => e === "order")[1], { kind: "learn", text: "programming" });
   assert.equal(spoken, "");
 });
+
+test("companion: a promise to study that started nothing is kept, or taken back out loud", async () => {
+  const promise = "အေးပါ၊ စိုက်ပျိုးရေးအကြောင်းကို နေ့တိုင်း လေ့လာထားမယ်။";
+  const kept = await talk("စိုက်ပျိုးရေး ကျွမ်းကျင်အောင်လုပ်", { env: { AI: fakeAi([promise, '[[ACTION]]{"tool":"learn","input":"စိုက်ပျိုးရေး"}[[/ACTION]]']) } });
+  assert.deepEqual(kept.events.find(([e]) => e === "order")[1], { kind: "learn", text: "စိုက်ပျိုးရေး" });
+  assert.equal(kept.spoken, promise);
+  const not = await talk("စိုက်ပျိုးရေး ကျွမ်းကျင်အောင်လုပ်", { env: { AI: fakeAi([promise, "NO"]) } });
+  assert.match(not.spoken, /မစရသေးဘူး/);
+  assert.doesNotMatch(not.spoken, /NO/);
+  const chat = fakeAi(["ကောင်းတယ်၊ ကြိုးစားကြည့်ပါ။"]);
+  await talk("ငါ စာမေးပွဲ အောင်အောင် ကြိုးစားနေတယ်", { env: { AI: chat } });
+  assert.equal(chat.calls.length, 1, "ordinary talk costs nothing extra");
+});
+
+test("companion: one that keeps looking things up is made to speak, with no tool in sight", async () => {
+  const again = (q) => `[[ACTION]]{"tool":"knowledge","input":"${q}"}[[/ACTION]]`;
+  const AI = fakeAi([again("a1"), again("a2"), again("a3"), "မုန့်ဟင်းခါးက မြန်မာ့အစားအစာပါ။"]);
+  const { spoken } = await talk("မုန့်ဟင်းခါးက ဘယ်ကလာတာလဲ", { env: { AI }, options: { fetchImpl: async () => new Response("", { status: 503 }) } });
+  assert.equal(spoken, "မုန့်ဟင်းခါးက မြန်မာ့အစားအစာပါ။");
+  const systems = AI.calls.map((c) => c.input.messages[0].content);
+  assert.match(systems[1], /\[\[ACTION\]\]/);
+  for (const last of systems.slice(2)) {
+    assert.doesNotMatch(last, /\[\[ACTION\]\]|^- knowledge/m);
+    assert.match(last, /NOW ONLY SPEAK/);
+  }
+});

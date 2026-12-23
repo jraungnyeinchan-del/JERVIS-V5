@@ -68,7 +68,7 @@ itself, then names the reason and shows a retry button.
 ## Reading a real answer (/api/companion/selftest)
 
 One answer from the real model with the real prompt, to a fixed question: `?ask=` `limits`,
-`order`, `learn`, `english`, `unknown`, `explain`, `research` or `code`; `&model=backup` asks the second model. It takes no
+`order`, `learn`, `english`, `unknown`, `lookup`, `explain`, `research` or `code`; `&model=backup` asks the second model. It takes no
 caller text and is charged like a normal turn. `/api/ai/selftest` does not test this model.
 
 ## The mirror (/companion/check)

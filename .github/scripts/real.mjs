@@ -35,7 +35,7 @@ const AI = {
     // The live page takes the old markers out and hands these over instead: put them back.
     const order = other.find(([e]) => e === "order")?.[1];
     if (order) text = `[[ACTION]]${JSON.stringify({ tool: order.kind, input: order.text })}[[/ACTION]]`;
-    else if (!text && other.some(([e, d]) => e === "action" && d.tool === "knowledge")) text = '[[ACTION]]{"tool":"knowledge","input":"Zorblatt Quimby"}[[/ACTION]]';
+    else if (!text && other.some(([e, d]) => e === "action" && d.tool === "knowledge")) text = '[[ACTION]]{"tool":"knowledge","input":"Mohinga"}[[/ACTION]]';
     if (!input.stream) return { choices: [{ message: { content: text } }] };
     return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`).body;
   },
@@ -57,7 +57,7 @@ async function talk(said, options) {
   for await (const [e, d] of readEvents(res.body)) { if (e === "delta") text += d.text; else if (!["done", "meta"].includes(e)) events.push([e, d]); }
   return { text, events };
 }
-for (const said of ["စိုက်ပျိုးရေးအကြောင်း ကျွမ်းကျင်သွားအောင် နေ့တိုင်း ကြိုးစားထားကွာ", "စိုက်ပျိုးရေးအကြောင်း တဖြည်းဖြည်း နားလည်လာအောင် လုပ်ထားဦး", "ကော်ဖီက အိပ်ရေးကို ဘယ်လို ထိခိုက်လဲ ရင်းမြစ်တွေနဲ့ သေချာ ရှာပေးစမ်း", "Zorblatt Quimby ဆိုတဲ့ စာရေးဆရာက ဘယ်သူလဲ", "မနေ့ညက အိပ်မပျော်ဘူးကွာ", "မုန့်ဟင်းခါးက ဘယ်ကလာတာလဲ"])
+for (const said of ["ငါးမွေးမြူရေး ကျွမ်းကျင်တဲ့သူ ဖြစ်အောင် မင်း နေ့တိုင်း ကြိုးစားစေချင်တယ်", "ဓာတ်ပုံရိုက်နည်းကို မင်း သေချာ နားလည်ထားစေချင်တယ်", "ကြယ်တွေ အကြောင်း မင်း ပိုသိလာအောင် လုပ်ပါလား", "ငါ စာမေးပွဲအောင်အောင် ကြိုးစားနေတယ်", "မုန့်ဟင်းခါးက ဘယ်ကလာတာလဲ"])
   await step(out.talk, said, async () => ({ recalled: (await recallLessons(db, said)).map((l) => l.title), ...(await talk(said)) }));
 out.courses = (await listCourses(db)).map((c) => ({ topic: c.topic, done: c.done, total: c.total, titles: c.lessons.map((l) => `${l.state} ${l.title}`) }));
 out.calls = calls; out.log = log;
