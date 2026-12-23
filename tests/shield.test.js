@@ -168,7 +168,7 @@ test("SHIELD-8: an exhausted daily budget refuses the chat with an actionable me
   const { res, body } = await callWorker("/api/chat", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hello" }] },
-    env: { ...ENV, SHIELD },
+    env: { ...ENV, SHIELD, BUDGET: SHIELD },
     headers: AUTH,
     options: {
       fetchImpl: async () => {
@@ -204,7 +204,7 @@ test("SHIELD-9: a failing budget store fails CLOSED, unlike the rate limiter", a
   const { res, body } = await callWorker("/api/chat", {
     method: "POST",
     body: { messages: [{ role: "user", content: "hello" }] },
-    env: { ...ENV, SHIELD },
+    env: { ...ENV, SHIELD, BUDGET: SHIELD },
     headers: AUTH,
     options: { fetchImpl: async () => new Response("", { status: 200 }), sleep: async () => {} },
   });
@@ -228,7 +228,7 @@ test("SHIELD-10: the limiter now runs before any provider is contacted", async (
     },
   };
   const SHIELD = { idFromName: (n) => n, get: () => stub };
-  const env = { ...ENV, SHIELD };
+  const env = { ...ENV, SHIELD, BUDGET: SHIELD };
 
   const one = await callWorker("/api/chat", {
     method: "POST",
@@ -301,4 +301,21 @@ test("SHIELD-12: wrangler.jsonc binds both objects for BOTH environments", async
   }
   // The cap is harsher in staging on purpose.
   assert.equal(Number(config.vars.DAILY_AI_CAP) > Number(config.env.staging.vars.DAILY_AI_CAP), true);
+});
+
+test("SHIELD-13: a daily charge reaches the ledger, so many in one second are fine and the day is counted", async () => {
+  const bind = (Class) => {
+    const objects = new Map();
+    return {
+      idFromName: (name) => name,
+      get: (name) => {
+        if (!objects.has(name)) objects.set(name, new Class(fakeState(), {}));
+        return { fetch: (url) => objects.get(name).fetch(new Request(url)) };
+      },
+    };
+  };
+  const shield = createShield({ SHIELD: bind(RateLimiter), BUDGET: bind(BudgetLedger), DAILY_AI_CAP: "5" });
+  const verdicts = [];
+  for (let i = 0; i < 6; i += 1) verdicts.push((await shield.chargeDaily(1)).allowed);
+  assert.deepEqual(verdicts, [true, true, true, true, true, false]);
 });
