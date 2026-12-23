@@ -1,16 +1,18 @@
 /**
- * Work the companion does while the talk goes on: research, building a skill, putting a
- * note away. One thing at a time, written down on this device, so a closed page or a lost
+ * Work the companion does while the talk goes on: research, the first lessons of a
+ * subject, building a skill, putting a note away. One thing at a time, written down on this device, so a closed page or a lost
  * line only pauses it. The real work is the lab's own (public/lab): this places the order,
  * waits, and says what came of it. Nothing here claims a result it did not receive.
  *
- * A job: { id, kind, text, state, note, result, sources, skill }
+ * A job: { id, kind, text, state, note, result, sources, skill, course }
  *   locked   needs the Main password     working  going on now
  *   waiting  queued                      offer    a tested skill, waiting for the owner's yes
  *   done / failed                        `note` says how, in words to show and speak; `why` a failure
  */
 const KEPT = "companion-work";
+const REFUSED = "companion-work-refused";
 const KEEP = 8;
+const LEARN_NOW = 3; // lessons while they wait; the rest go on by themselves every day
 const LIVE = new Set(["locked", "waiting", "working", "offer"]);
 
 export const WHY = {
@@ -21,12 +23,14 @@ export const WHY = {
   no_sources: "ဒီအကြောင်း ရင်းမြစ် ရှာမတွေ့ဘူး။ တခြား စကားလုံးနဲ့ ခိုင်းကြည့်ပါ။",
   bad_draft: "AI ပြန်ပေးတဲ့ အဖြေ မပြည့်စုံလို့ပါ။",
   bad_request: "ခိုင်းတာ တိုလွန်းလို့ နားမလည်လိုက်ဘူး။ နည်းနည်း ပိုပြောပေးပါ။",
+  too_many_courses: "ဘာသာရပ် ၆ ခု လေ့လာနေပြီးသားပါ။ ဓာတ်ခွဲခန်းရဲ့ သင်ယူခန်းမှာ တစ်ခု အရင်ရပ်ပါ။",
+  no_lesson: "ဖတ်စရာ ရင်းမြစ်ကောင်း မတွေ့သေးလို့ပါ။ စီစဉ်ထားတာ ရှိနေလို့ နောက်နေ့တွေမှာ ဆက်ကြိုးစားမယ်။",
   too_many: "စွမ်းရည် ၁၂ ခု ဖွင့်ထားပြီးပြီ။ ဓာတ်ခွဲခန်းမှာ တစ်ခု အရင်ပိတ်ပါ။",
   offline: "အင်တာနက် မရလို့ပါ။",
   other: "အကြောင်းရင်း အတိအကျ မသိရဘူး။",
 };
 const why = (error) => WHY[error?.code] || WHY.other;
-const ONCE_MORE = new Set(["offline", "ai_timeout", "bad_draft", "ai_network_error", "ai_upstream_error", "ai_empty_response"]);
+const ONCE_MORE = new Set(["offline", "ai_timeout", "bad_draft", "ai_network_error", "ai_upstream_error", "ai_empty_response", "ai_all_providers_failed"]);
 
 /** The first part of a report, without its source marks: short enough to say aloud. */
 export function shortAnswer(report) {
@@ -76,6 +80,46 @@ export function createWork({ api, unlocked, storage, repair, putNote, onChange, 
     });
   }
 
+  /** Plans the subject on the server, studies the first lessons now, and says how far it got. */
+  async function learn(job, signal) {
+    if (!job.course) {
+      set(job, { note: "သင်ခန်းစာတွေ စီစဉ်နေတယ်" });
+      const { course } = await patiently(job, () => api("/learn", { body: { topic: job.text } }));
+      set(job, { course: course.id });
+    }
+    const learned = [];
+    let course = null;
+    for (let n = 1; n <= LEARN_NOW && !signal.aborted; n += 1) {
+      set(job, { note: `သင်ခန်းစာ ${LEARN_NOW} ခုမှာ ${n} ခုမြောက်ကို လေ့လာနေတယ်` });
+      try {
+        const step = await patiently(job, () => api("/learn/next", { body: { course: job.course } }));
+        course = step.course || course;
+        if (!step.lesson) break;
+        if (step.lesson.state === "done") learned.push(step.lesson.title);
+      } catch (error) {
+        if (!learned.length) throw error;
+        break; // what was learned stays learned; the daily shifts go on from there
+      }
+    }
+    if (signal.aborted) return;
+    const finished = course?.state === "finished";
+    if (!learned.length && !finished) throw Object.assign(new Error("nothing learned"), { code: "no_lesson" });
+    const { done, total, lessons } = course;
+    const next = lessons.filter((l) => l.state === "waiting");
+    news(job, [
+      learned.length ? `“${job.text}” အကြောင်း ${learned.join("၊ ")} ကို လေ့လာပြီးပြီ။` : `“${job.text}” အတွက် လေ့လာစရာ အသစ် မကျန်တော့ဘူး။`,
+      `သင်ခန်းစာ ${total} ခုမှာ ${done} ခု ပြီးပြီ။`,
+      finished ? "" : "ကျန်တာကို နေ့တိုင်း ငါ့ဘာသာ ဆက်လေ့လာမယ်။",
+      "ဒီအကြောင်း မေးကြည့်လို့ ရပြီ။",
+    ].filter(Boolean).join(" "), {
+      state: "done", sources: [], more: !finished,
+      result: [
+        ...lessons.filter((l) => l.state === "done").map((l) => `✓ ${l.title}\n${l.gist}`),
+        next.length && `ရှေ့ဆက် လေ့လာမှာ:\n${next.map((l) => `· ${l.title}`).join("\n")}`,
+      ].filter(Boolean).join("\n\n"),
+    });
+  }
+
   async function build(job, signal) {
     if (!job.skill) set(job, { skill: (await patiently(job, () => api("/build", { body: { wish: job.text } }))).skill });
     const { id, name, wish } = job.skill;
@@ -87,7 +131,7 @@ export function createWork({ api, unlocked, storage, repair, putNote, onChange, 
     const good = skills.filter((s) => s.name === name && s.wish === wish && s.passed).sort((a, b) => b.id - a.id)[0];
     if (!good) throw Object.assign(new Error("gone"), { code: "other" });
     const changedTests = good.tests_changed ? " စမ်းသပ်ချက်တွေကိုပါ ပြင်ခဲ့လို့ အဖြေတွေကို တစ်ခါ စစ်ကြည့်ပါ။" : "";
-    news(job, `“${good.title}” စွမ်းရည် ဆောက်ပြီးပြီ၊ စမ်းသပ်ချက် ${good.tests.length} ခုလုံး အောင်တယ်။${changedTests} ဖွင့်လိုက်ရမလား။`, {
+    news(job, `${job.own ? "ငါ့ဘာသာ စဉ်းစားပြီး " : ""}“${good.title}” စွမ်းရည် ဆောက်ပြီးပြီ၊ စမ်းသပ်ချက် ${good.tests.length} ခုလုံး အောင်တယ်။${changedTests} ဖွင့်လိုက်ရမလား။`, {
       state: "offer", skill: { id: good.id, name, wish, title: good.title, example: good.tests[0]?.input || "" },
     });
   }
@@ -115,7 +159,7 @@ export function createWork({ api, unlocked, storage, repair, putNote, onChange, 
       running = { job, control };
       set(job, { state: "working", note: "" });
       try {
-        await (job.kind === "research" ? research(job) : build(job, control.signal));
+        await { research, learn, build }[job.kind](job, control.signal);
       } catch (error) {
         if (error.code === "signed_out") set(job, { state: "locked", note: "" });
         else if (!control.signal.aborted) news(job, `“${job.text}” ကို မလုပ်နိုင်လိုက်ဘူး။ ${why(error)}`, { state: "failed", why: why(error) });
@@ -123,6 +167,10 @@ export function createWork({ api, unlocked, storage, repair, putNote, onChange, 
       running = null;
     }
   }
+
+  const refused = () => {
+    try { return JSON.parse(storage.getItem(REFUSED)) || []; } catch { return []; }
+  };
 
   return {
     get jobs() {
@@ -149,8 +197,24 @@ export function createWork({ api, unlocked, storage, repair, putNote, onChange, 
       changed();
       if (!unlocked()) return "";
       run();
-      const start = kind === "research" ? `“${said}” အကြောင်း ရင်းမြစ်တွေ ရှာနေပြီ။` : "စွမ်းရည်အသစ် ဆောက်နေပြီ။";
+      const start = {
+        research: `“${said}” အကြောင်း ရင်းမြစ်တွေ ရှာနေပြီ။`,
+        learn: `“${said}” ကို သင်ခန်းစာတွေ ခွဲပြီး စလေ့လာနေပြီ။`,
+        build: "စွမ်းရည်အသစ် ဆောက်နေပြီ။",
+      }[kind];
       return busy ? "ရတယ်၊ အခုဟာ ပြီးရင် ဒါကို ဆက်လုပ်မယ်။" : `${start} တစ်မိနစ် နှစ်မိနစ်လောက် ကြာမယ်။ ပြီးရင် ပြောမယ်၊ စကား ဆက်ပြောလို့ရတယ်။`;
+    },
+    /** The next few lessons of a subject right now, instead of tomorrow. */
+    more(job) {
+      set(job, { state: unlocked() ? "waiting" : "locked", note: "" });
+      run();
+    },
+    /** A skill it wrote by itself overnight: this device tests it, then the owner is asked. */
+    adopt(skill) {
+      if (refused().includes(skill.id) || jobs.some((j) => j.skill?.id === skill.id || (j.skill?.name === skill.name && j.skill?.wish === skill.wish))) return;
+      jobs.push({ id: nextId++, kind: "build", text: skill.title, skill, own: true, state: "waiting", note: "" });
+      changed();
+      run();
     },
     /** The password was given, or the page was opened with the lab already open. */
     resume() {
@@ -175,6 +239,7 @@ export function createWork({ api, unlocked, storage, repair, putNote, onChange, 
     /** Stops it if it is going on, and takes it off the list. */
     drop(job) {
       if (running?.job === job) running.control.abort();
+      if (job.own) try { storage.setItem(REFUSED, JSON.stringify([...refused(), job.skill.id].slice(-50))); } catch { /* asked again next time */ }
       jobs = jobs.filter((j) => j !== job);
       changed();
     },

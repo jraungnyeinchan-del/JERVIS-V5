@@ -28,13 +28,15 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
 
 ## Orders
 
-"ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး", "… စွမ်းရည် ဆောက်ပေး", "ဒါကို သိမ်းထားပေး" are done, not discussed.
+"ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး", "… စွမ်းရည် ဆောက်ပေး", "ဒါကို သိမ်းထားပေး",
+"programming အကြောင်း အကုန် လေ့လာထား" and "learn everything about …" are done, not discussed.
 
 1. A plain order is read by rule on the phone and costs no AI call. An order without its subject
    gets one question; the next thing said is the subject. Anything less plain goes to the model,
-   which places the same orders as `[[ACTION]]` blocks (`research`, `build`, `store`), sent to the
-   page as an `order` event. After outside text has been read in a turn, only `store` is accepted.
-2. Research and building need the Main password; the page asks for it in place and the work waits.
+   which places the same orders as `[[ACTION]]` blocks (`research`, `learn`, `build`, `store`), sent to
+   the page as an `order` event. After outside text has been read in a turn, only `store` and
+   `research` are accepted: nothing that builds, or that goes on by itself.
+2. Research, learning and building need the Main password; the page asks for it in place and the work waits.
    They run one at a time through the lab's own endpoints while the talk goes on, are written down
    on the phone, and resume when the page is opened again. They do not run while it is closed.
 3. The result is spoken in the next pause, or shown when nobody is talking. A failure names its
@@ -45,10 +47,28 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
 What it can and cannot do is written in the prompt (`src/companion/prompt.js`). Change that list
 whenever an ability is added or removed, or it will tell the owner something untrue.
 
+## Growing
+
+What it learns by itself is described in `docs/LAB.md` (the learning room). Here:
+
+- Up to two of its own notes that fit what was just said go into the prompt, and so does the
+  record of what it studied. That record is all it may claim when asked how it has improved.
+- When it says it does not know something an encyclopaedia would, it may add a `gap` block. Only
+  the topic is kept, never the conversation, and it is studied before anything else.
+- On opening, the page says what was learned since last time. `GET /api/companion/learned` gives
+  counts and titles without the password; the notes themselves need it.
+- A skill written overnight is tested by the phone once the lab is unlocked in that tab, then offered.
+
+## When no answer comes
+
+A malformed tool block is read as well as it can be. A turn that ends without words gets one more
+model pass, and a model that says nothing hands over to the next one. The page tries once more by
+itself, then names the reason and shows a retry button.
+
 ## Reading a real answer (/api/companion/selftest)
 
 One answer from the real model with the real prompt, to a fixed question: `?ask=` `limits`,
-`order`, `explain`, `research` or `code`; `&model=backup` asks the second model. It takes no
+`order`, `learn`, `english`, `unknown`, `explain`, `research` or `code`; `&model=backup` asks the second model. It takes no
 caller text and is charged like a normal turn. `/api/ai/selftest` does not test this model.
 
 ## The mirror (/companion/check)

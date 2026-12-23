@@ -265,3 +265,43 @@ test("page: every id the scripts use exists, and nothing loads from another site
     assert.doesNotMatch(page, /(?:src|href)="(?:https?:)?\/\//);
   }
 });
+
+test("actions: a slightly broken block still counts, and nothing of it is spoken", () => {
+  for (const block of [
+    '[[ACTION]]{"tool":"learn","input":"cooking"}[[/ACTION]]',
+    '```json\n[[ACTION]]{"tool":"learn","input":"cooking"}[[/ACTION]]\n```',
+    '[[ACTION]]{"tool":"Study","input":"cooking"}[/ACTION]',
+    '[[ACTION]]{"tool":"learn","input":"cooking"}[[ACTION]]',
+    '[[ACTION]]{"tool":"learn","input":"cooking"}',
+    '[[ACTION]]{"tool":"learn","input":"cooking"[[/ACTION]]',
+    '[[ACTION]] {"tool": "learn", "input": {"subject": "cooking"}} [[/ACTION]]',
+  ]) {
+    for (const size of [1, 5, 1_000]) {
+      const filter = createActionFilter();
+      let spoken = "";
+      for (let i = 0; i < block.length; i += size) spoken += filter.push(block.slice(i, i + size));
+      spoken += filter.end();
+      assert.equal(spoken.trim(), "", `${block} in pieces of ${size}`);
+      assert.equal(filter.actions.length, 1, block);
+      assert.equal(filter.actions[0].tool, "learn", block);
+      assert.match(filter.actions[0].input, /cooking$/);
+    }
+  }
+  const quoted = createActionFilter();
+  quoted.push('[[ACTION]]{"tool":"store","input":"သူက "ဟုတ်" တဲ့\nနောက်တစ်ကြောင်း"}[[/ACTION]]');
+  assert.match(quoted.actions[0].input, /"ဟုတ်"[^]*နောက်တစ်ကြောင်း$/);
+});
+
+test("companion: a turn that ends without words gets another chance before it is a failure", async () => {
+  const lost = '[[ACTION]]{"tool":"no_such_tool","input":"x"}[[/ACTION]]';
+  const good = await talk("ဘာလဲ", { env: { AI: fakeAi([lost, "ဒါက စာအုပ်ပါ။"]) } });
+  assert.equal(good.spoken, "ဒါက စာအုပ်ပါ။");
+  const bad = await talk("ဘာလဲ", { env: { AI: fakeAi([lost]) } });
+  assert.equal(bad.events.at(-1)[1].code, "ai_empty_response");
+});
+
+test("companion: the order to learn a subject goes to the page", async () => {
+  const { events, spoken } = await talk("အကုန်သိအောင် ကြိုးစားထားစမ်း", { env: { AI: fakeAi(['[[ACTION]]{"tool":"learn","input":"programming"}[[/ACTION]]']) } });
+  assert.deepEqual(events.find(([e]) => e === "order")[1], { kind: "learn", text: "programming" });
+  assert.equal(spoken, "");
+});

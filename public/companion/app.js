@@ -38,8 +38,19 @@ const TROUBLE = {
   ai_rate_limited: "AI သုံးခွင့် ကုန်သွားတာ ဒါမှမဟုတ် အလုပ်များနေတာ ဖြစ်နိုင်တယ်။ ကုန်တာဆိုရင် မနက် ၆ နာရီခွဲမှာ ပြန်ရမယ်။",
   ai_timeout: "AI က အကြာကြီး မဖြေလို့ ရပ်လိုက်တယ်။ ထပ်ပြောပေးပါဦး။",
   ai_not_configured: "AI ကို ဒီစာမျက်နှာနဲ့ မချိတ်ရသေးဘူး။",
-  other: "ခုနက မဖြေနိုင်လိုက်ဘူး။ ထပ်ပြောပေးပါဦး။",
+  ai_empty_response: "AI က စာအလွတ်ပဲ ပြန်ပို့တယ်။ နှစ်ခါ ကြိုးစားပြီးပြီ။",
+  ai_network_error: "AI ဆီကို လိုင်း မဝင်ဘူး။",
+  ai_upstream_error: "AI ဘက်မှာ ခဏ ချို့ယွင်းနေတယ်။",
+  ai_all_providers_failed: "AI အားလုံး အခု မဖြေနိုင်ကြဘူး။",
+  ai_auth_failed: "AI က ဒီစာမျက်နှာကို ခွင့်မပြုဘူး။ ဒါက မင်းအမှား မဟုတ်ဘူး၊ ပြင်ဖို့ လိုတယ်။",
+  ai_truncated: "AI အဖြေ တစ်ဝက်တစ်ပျက် ဖြစ်သွားတယ်။",
+  ai_blocked: "AI က ဒါကို မဖြေဘူးတဲ့။ တခြားပုံစံနဲ့ မေးကြည့်ပါ။",
+  ai_bad_request: "ပို့လိုက်တဲ့စာကို AI က လက်မခံဘူး။ တိုတိုနဲ့ ထပ်ပြောကြည့်ပါ။",
+  other: "ဆာဗာဘက်မှာ မထင်မှတ်တဲ့ အမှား ဖြစ်သွားတယ်။",
 };
+
+// May come right by itself in a second. The rest needs time, or a person.
+const PASSING = new Set(["offline", "ai_empty_response", "ai_network_error", "ai_upstream_error", "ai_truncated", "ai_all_providers_failed", "other"]);
 
 const defaults = { name: PERSONA.name, callMe: "", tone: "friend", checkin: "often", rate: 1, lang: "my", textOnly: false, history: [] };
 let me = { ...defaults };
@@ -121,6 +132,7 @@ function listen() {
 /** Speaks something the page already knows, then listens again. */
 async function announce(text, { keep = true } = {}) {
   const mine = ++turnId;
+  $("retry").hidden = true;
   ears.stop();
   mouth.stop();
   request?.abort();
@@ -164,6 +176,8 @@ const work = createWork({
   repair: repairUntilGood,
   onChange: () => drawWork(),
   onNews(text) {
+    me.seenAt = new Date().toISOString(); // told now, so not again next time
+    save();
     news.push(text);
     tellNews();
   },
@@ -219,7 +233,7 @@ async function repairUntilGood(id, { signal, onStep }) {
   }
 }
 
-const KINDS = { research: "သုတေသန", build: "စွမ်းရည်" };
+const KINDS = { research: "သုတေသန", learn: "လေ့လာမှု", build: "စွမ်းရည်" };
 const STATES = { locked: "စကားဝှက် စောင့်နေတယ်", waiting: "အလှည့်စောင့်နေတယ်", working: "လုပ်နေတယ်", offer: "စမ်းသပ်ချက် အောင်ပြီ၊ မဖွင့်ရသေးဘူး", done: "ပြီးပြီ", failed: "မရလိုက်ဘူး" };
 
 function drawWork() {
@@ -235,7 +249,10 @@ function drawWork() {
     const act = {
       locked: () => [button("စကားဝှက် ထည့်မယ်", () => needKey(), true)],
       offer: () => [button("ဖွင့်မယ်", () => openSkill(job), true)],
-      done: () => (job.result ? [button("ဖတ်မယ်", () => readReport(job), true)] : []),
+      done: () => [
+        ...(job.result ? [button("ဖတ်မယ်", () => readReport(job), true)] : []),
+        ...(job.more ? [button("ဆက်လေ့လာ", () => work.more(job))] : []),
+      ],
       failed: () => [button("ထပ်လုပ်မယ်", () => (work.drop(job), obey(job)), true)],
     }[job.state]?.() || [];
     const away = button("✕", () => work.drop(job));
@@ -260,6 +277,12 @@ $("closeReport").onclick = () => $("reportBox").close();
 
 // --- the Main password, asked for here so that nobody has to leave the conversation ----
 
+/** Skills it wrote overnight are untested until a phone runs them. */
+function adoptOwn() {
+  if (!session.token) return;
+  labApi("/learn", { method: "GET" }).then(({ untested }) => untested.forEach((s) => work.adopt(s))).catch(() => {});
+}
+
 let afterKey = null;
 function needKey(then = null) {
   afterKey = then;
@@ -282,6 +305,7 @@ $("doorForm").onsubmit = async (event) => {
     session.keep((await labApi("/enter", { body: { key: await stretch($("pass").value, salt) } })).token);
     $("door").close();
     work.resume();
+    adoptOwn();
     if (jobList(localStorage).length) oneAtATime(() => repairAll({ api: labApi, test: testSkill, storage: localStorage })).catch(() => {});
     if (afterKey) afterKey();
     else announce("ဖွင့်ပြီးပြီ။ အခု လုပ်နေပြီ၊ ပြီးရင် ပြောမယ်။");
@@ -317,8 +341,9 @@ async function fromStoreroom() {
   return recall(said).catch(() => "locked");
 }
 
-async function answer(mode) {
+async function answer(mode, { again = false } = {}) {
   const mine = ++turnId;
+  $("retry").hidden = true;
   ears.stop();
   mouth.stop();
   request?.abort();
@@ -384,14 +409,21 @@ async function answer(mode) {
     trouble = "offline";
   }
   if (mine !== turnId) return;
+  if (!full.trim() && mode === "chat" && !again && PASSING.has(trouble || "other")) {
+    $("status").textContent = "မရလိုက်လို့ ထပ်ကြိုးစားနေတယ်";
+    await new Promise((r) => setTimeout(r, 1_200));
+    return mine === turnId ? answer(mode, { again: true }) : undefined;
+  }
 
   if (full.trim()) remember("assistant", stripForSpeech(full).trim());
   else {
     // A failed check-in is nobody's problem but ours; stay quiet and listen.
     if (mode === "chat" || trouble === "daily_budget_exhausted") {
       const text = TROUBLE[trouble] || TROUBLE.other;
+      setPhase("speaking");
       show(text);
       mouth.say(text);
+      $("retry").hidden = false;
     }
     if (trouble === "daily_budget_exhausted") running = false;
   }
@@ -434,7 +466,8 @@ function begin() {
   clearInterval(clock);
   clock = setInterval(tick, 1_000);
   checkReminders();
-  announce(TONES[profile().tone].greet[dayPart(new Date().getHours())]);
+  announce([TONES[profile().tone].greet[dayPart(new Date().getHours())], grown].filter(Boolean).join(" "));
+  grown = "";
 }
 
 function stopAll() {
@@ -487,6 +520,20 @@ function tick() {
   }
 }
 
+/** What it learned by itself since this page was last open, told once. Only what the record says. */
+let grown = "";
+async function lookBack() {
+  const since = me.seenAt;
+  try {
+    const { lessons, titles, skills } = await (await fetch(`/api/companion/learned?since=${encodeURIComponent(since || "")}`)).json();
+    if (since && lessons) grown = `အရင်တစ်ခါ တွေ့ပြီးကတည်းက “${titles[0]}”${lessons > 1 ? ` အပါအဝင် သင်ခန်းစာ ${lessons} ခု` : " ကို"} လေ့လာပြီးပြီ။`;
+    if (since && skills?.length) grown += ` “${skills[0]}” စွမ်းရည်လည်း ရထားတယ်။`;
+    me.seenAt = new Date().toISOString();
+    save();
+    if (grown && phase === "resting" && !running && !$("heard").textContent) show(grown.trim());
+  } catch { /* nothing to tell */ }
+}
+
 async function checkReminders() {
   nextLook = Date.now() + 60_000;
   try {
@@ -532,6 +579,7 @@ $("typed").onsubmit = (event) => {
   mouth.wake();
   hear(text);
 };
+$("retry").onclick = () => answer("chat");
 $("lang").onclick = () => {
   me.lang = me.lang === "my" ? "en" : "my";
   save();
@@ -582,5 +630,7 @@ document.body.dataset.part = dayPart(new Date().getHours());
 drawProfile();
 drawWork();
 work.resume();
+adoptOwn();
+lookBack();
 // Opening the kept voice takes a few seconds, so do it before the first tap.
 mouth.burmeseStatus().then((status) => { if (status === "cached") mouth.loadBurmese(); });

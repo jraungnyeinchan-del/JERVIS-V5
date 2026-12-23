@@ -56,9 +56,11 @@ import {
   listenHandler,
   voiceModelHandler,
   companionSelftestHandler,
+  learnedHandler,
   reminderSeenHandler,
 } from "./routes/companion.js";
 import * as lab from "./routes/lab.js";
+import { runLearnShift } from "./lab/learn.js";
 import { handlePreflight, withCors } from "./http/cors.js";
 import {
   generateHandler,
@@ -83,6 +85,10 @@ import {
  * timer must be started lazily inside the first request, not at module scope.
  */
 let startedAt = null;
+
+/** UTC. The hours themselves are in wrangler.jsonc: `triggers.crons`. */
+const DAILY_HOUR = 2;
+const BUILD_HOUR = 17;
 
 function buildRouter() {
   const router = createRouter();
@@ -186,6 +192,7 @@ function buildRouter() {
   router.post("/api/companion/listen", listenHandler);
   router.get("/api/companion/voice-model", voiceModelHandler);
   router.get("/api/companion/selftest", companionSelftestHandler);
+  router.get("/api/companion/learned", learnedHandler);
   router.post("/api/companion/reminder-seen", reminderSeenHandler);
 
   // THE LAB — JERVIS builds, tests and repairs its own skills, and researches
@@ -204,6 +211,12 @@ function buildRouter() {
   router.get("/api/lab/reports", lab.labReportsHandler);
   router.delete("/api/lab/reports", lab.labReportDeleteHandler);
   router.post("/api/lab/research", lab.labResearchHandler);
+  router.get("/api/lab/learn", lab.labLearnListHandler);
+  router.post("/api/lab/learn", lab.labLearnHandler);
+  router.delete("/api/lab/learn", lab.labLearnDeleteHandler);
+  router.post("/api/lab/learn/next", lab.labLearnNextHandler);
+  router.post("/api/lab/learn/lesson", lab.labLessonHandler);
+  router.post("/api/lab/learn/state", lab.labLearnStateHandler);
 
   return router;
 }
@@ -253,6 +266,10 @@ export default {
    * per night, same no-signup teacher chain, and the code is DATA like the
    * lessons -- never instructions, never executed. See src/tools/builder.js.
    *
+   * THE OTHER HOURS LEARN: the owner's own subjects go on by themselves, two small
+   * steps at a time (src/lab/learn.js). They have their own hours because all of it in
+   * one run would pass the platform's limit on outgoing requests.
+   *
    * FAILURE IS QUIET ON PURPOSE: a cron that throws just retries on the next
    * schedule, and there is nobody to show an error to. Each topic's failure is
    * recorded in the notes metadata instead.
@@ -260,6 +277,11 @@ export default {
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
     const now = new Date(event.scheduledTime || Date.now());
+    if (event.cron && now.getUTCHours() !== DAILY_HOUR) {
+      const did = await runLearnShift({ env, now, build: now.getUTCHours() === BUILD_HOUR }).catch((e) => ({ stopped: e?.message }));
+      console.log("[learn] shift", JSON.stringify(did));
+      return;
+    }
     // Study first, then teach, then build, serially: one quiet daily job, not
     // three racing ones, and the teacher calls stay behind the research calls so
     // a slow paper source cannot stack model calls on top of them.

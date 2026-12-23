@@ -61,7 +61,7 @@ export function reportRequest(question, sources) {
     `QUESTION: ${question}`,
     "",
     "SOURCES",
-    ...sources.map((s, i) => `[${i + 1}] ${s.title} (${s.from}${s.year ? `, ${s.year}` : ""}) ${s.text ? s.text.slice(0, 900) : "TITLE ONLY"}`),
+    ...sources.map((s, i) => `[${i + 1}] ${s.title} (${s.from}${s.year ? `, ${s.year}` : ""}) ${s.text ? s.text.slice(0, s.from === "Wikipedia" ? 5_000 : 900) : "TITLE ONLY"}`),
   ].join("\n");
 }
 

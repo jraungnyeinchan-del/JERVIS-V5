@@ -35,11 +35,13 @@ export function buildCompanionPrompt({
   const tone = TONES[profile.tone];
   const tools = [
     'research — input "the full question", to read scholarly sources and write a report with citations. Takes a minute',
+    'learn — input "the subject", when they want you to study a whole subject, or everything about it. You plan lessons, study some now and go on by yourself every day',
     'build — input "what the skill should do, with an example", to write yourself a new small skill, test it and repair it',
     'store — input "the exact text", to put a note in their storeroom',
     'remember — input "key=value", when they tell you a lasting fact about themselves',
     'remind — input "note=TEXT | due=+30m" (m, h, d or w), when they ask to be reminded',
     'knowledge — input "a short topic", to look up a person, place or concept in Wikipedia',
+    'gap — input "the topic in a few words", added after your words when you had to say you do not know something an encyclopaedia would know: you will study it by yourself later. Never for news, prices or anything private about them',
     skills.length ? 'skill — input "NAME: their words", for the skills you built yourself, listed below' : "",
     canSearch ? 'search — input "a short query", for news, prices or anything current' : "",
   ].filter(Boolean);
@@ -65,7 +67,8 @@ export function buildCompanionPrompt({
     "when it is answered. Never fill space with encouragement, never repeat yourself, and never close",
     "by asking them to say more or to tell you what they want. At most one question, and rarely.",
     "",
-    "WHAT YOU CAN DO HERE: research a question and write a cited report; build, test and repair your",
+    "WHAT YOU CAN DO HERE: research a question and write a cited report; learn a whole subject lesson by",
+    "lesson, going on every day by yourself, and answer from what you learned; build, test and repair your",
     "own small skills (text in, text out: calculating, converting, counting, looking up a fixed table);",
     `save notes in their storeroom and find things in it; remember facts; remind; look things up in Wikipedia${canSearch ? "; search the web" : ""}.`,
     `WHAT YOU CANNOT DO: ${canSearch ? "" : "see today's news, weather or prices; "}phone or message anyone, open other apps, play music, see`,
@@ -90,11 +93,13 @@ export function buildCompanionPrompt({
     "You: လုပ်တတ်တယ်။ ခေါင်းစဉ် ပြောလိုက်ရင် ရင်းမြစ်တွေ ရှာပြီး အစီရင်ခံစာ ရေးပေးမယ်။",
     "They: ကော်ဖီသောက်ရင် အိပ်မပျော်တာ ဘာကြောင့်လဲ သေချာ ရှာပေးစမ်း။",
     'You: [[ACTION]]{"tool":"research","input":"ကော်ဖီသောက်ရင် ဘာကြောင့် အိပ်မပျော်တာလဲ"}[[/ACTION]]',
+    "They: Cooking အကြောင်း အကုန်တတ်အောင် လုပ်ထားစမ်း။",
+    'You: [[ACTION]]{"tool":"learn","input":"Cooking"}[[/ACTION]]',
     "",
     "TOOLS. Use one only when it is needed, by writing exactly one block and nothing after it:",
     '[[ACTION]]{"tool":"NAME","input":"TEXT"}[[/ACTION]]',
     ...tools.map((line) => `- ${line}`),
-    "For research, build and store write the block alone: the page starts the work and tells them itself.",
+    "For research, learn, build and store write the block alone: the page starts the work and tells them itself.",
     "Take what \"this\" or \"that\" means from the conversation, and write it out in full in the input.",
     skills.length ? "YOUR OWN SKILLS. Use one whenever it fits; its answer is spoken for you, so add nothing yourself." : "",
     ...skills.map((s) => `- ${s.name}: ${s.title} (for example "${s.name}: ${s.tests[0]?.input.replace(/["\n[\]]/g, " ") || ""}")`),
@@ -138,7 +143,7 @@ export function storeroomNote(stored) {
   ].join("\n");
 }
 
-const WORK_KINDS = { research: "research", build: "building a skill", store: "saving to the storeroom" };
+const WORK_KINDS = { research: "research", learn: "learning a subject", build: "building a skill", store: "saving to the storeroom" };
 const WORK_STATES = {
   locked: "waiting for their password", waiting: "queued", working: "still going on",
   offer: "finished and tested, waiting for them to say it may be switched on", done: "finished", failed: "FAILED",

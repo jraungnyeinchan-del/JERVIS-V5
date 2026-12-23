@@ -1,13 +1,13 @@
 import { readJsonBody } from "../http/body.js";
 import { ok, fail } from "../http/response.js";
-import { createAi, normalizeRequest } from "../ai/index.js";
-import { AiErrorCode, isAiError } from "../ai/errors.js";
+import { isAiError } from "../ai/errors.js";
 import { spendGate } from "./companion.js";
-import { codeChain, talkChain } from "../companion/models.js";
 import { changeMain, doorStatus, enter, isInside, leave, setMain, validKey, validSalt } from "../lab/door.js";
+import { deleteSkill, fixRequest, getSkill, listSkills, markPassed, switchSkill } from "../lab/skills.js";
+import { ask, makeSkill, thinkOfSkill } from "../lab/make.js";
 import {
-  SKILL_RULES, deleteSkill, fixRequest, getSkill, listSkills, markPassed, parseDraft, saveSkill, switchSkill,
-} from "../lab/skills.js";
+  MAX_COURSES, getLesson, learnNext, learnedBetween, listCourses, removeCourse, setCourseState, startCourse, untestedOwn,
+} from "../lab/learn.js";
 import {
   KEYWORD_RULES, REPORT_RULES, checkReport, cleanKeywords, deleteReport, gatherSources, listReports, reportRequest, saveReport,
 } from "../lab/study.js";
@@ -53,22 +53,6 @@ function inside(handler, { ai = false } = {}) {
   };
 }
 
-/** One whole answer, from the first model in `chain` that gives one. */
-async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false }) {
-  const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature, thinking });
-  // A long Burmese report takes longer than a chat turn; retrying would only double it.
-  const patient = { ...env, AI_TIMEOUT_MS: thinking ? "150000" : "90000", AI_RETRIES: "0" };
-  const tries = chain(patient);
-  for (const [i, one] of tries.entries()) {
-    try {
-      return (await createAi(one, options).router.generate(request, { signal })).text;
-    } catch (error) {
-      // A refusal is an answer: another model is not asked to overrule it.
-      if (signal?.aborted || error.code === AiErrorCode.BLOCKED || i === tries.length - 1) throw error;
-    }
-  }
-}
-
 // --- the door --------------------------------------------------------------------
 
 export async function labStatusHandler(request, { env = {} } = {}) {
@@ -110,26 +94,9 @@ export async function labLeaveHandler(request, { env = {} } = {}) {
 
 export const labSkillsHandler = inside(async (_, { db }) => ok({ skills: await listSkills(db) }));
 
-async function writeSkill(ctx, { prompt, wish, previous = null, temperature = 0.3 }) {
-  const answer = await ask(ctx, {
-    // Thinking first is what gets the expected answers in the tests right.
-    system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking: true,
-  });
-  const { draft, problem } = parseDraft(answer);
-  if (problem) return fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
-  // An attempt that never worked is no version to go back to, so the chain skips it. The
-  // page deletes it once it has written down the new id (public/lab/repair.js): done here,
-  // a page closed mid-request would be left holding an id that no longer exists.
-  const dead = Boolean(previous && !previous.passed && !previous.active);
-  const kept = (t) => draft.tests.some((d) => d.input === t.input && d.expect === t.expect);
-  const skill = await saveSkill(ctx.db, {
-    ...draft,
-    name: previous?.name || draft.name,
-    wish,
-    replaces: (dead ? previous.replaces : previous?.id) ?? null,
-    testsChanged: Boolean(previous && (previous.tests_changed || !previous.tests.every(kept))),
-  });
-  return ok({ skill });
+async function writeSkill(ctx, order) {
+  const { skill, problem } = await makeSkill(ctx, order);
+  return skill ? ok({ skill }) : fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
 }
 
 export const labBuildHandler = inside(
@@ -158,19 +125,7 @@ export const labFixHandler = inside(
 /** JERVIS decides for itself what to learn next. The owner still has the last word. */
 export const labIdeaHandler = inside(
   async (_, ctx) => {
-    const have = [...new Set((await listSkills(ctx.db)).map((s) => s.title))].slice(0, 30);
-    const idea = await ask(ctx, {
-      system: [
-        "You are JERVIS, choosing one small new skill to build for yourself to help a person in Myanmar in daily life.",
-        "It must be doable by a short pure function from text to text: calculating, converting, counting, reordering,",
-        "looking something up in a small fixed table you are certain of. No internet, prices, news, weather or files.",
-        "Answer with ONE plain Burmese sentence saying what it does, with an example input. Nothing else.",
-      ].join("\n"),
-      prompt: have.length ? `You already have these, choose something different: ${have.join(", ")}` : "You have no skills yet.",
-      maxTokens: 200,
-      temperature: 0.9,
-    });
-    const wish = words(idea.replace(/[*#`]/g, ""), 400);
+    const wish = await thinkOfSkill(ctx);
     return wish.length < 4 ? fail("No idea came back.", { status: 502, code: "bad_draft" }) : ok({ wish });
   },
   { ai: true }
@@ -226,4 +181,43 @@ export const labResearchHandler = inside(
 export const labReportDeleteHandler = inside(async (body, { db }) => {
   const id = rowId(body.id);
   return id ? ok({ removed: await deleteReport(db, id) }) : BAD("Name the report.");
+});
+
+// --- learning a whole subject ------------------------------------------------------------
+
+export const labLearnListHandler = inside(async (_, { db }) => {
+  const week = new Date(Date.now() - 7 * 86_400_000);
+  return ok({ courses: await listCourses(db), week: await learnedBetween(db, week), untested: await untestedOwn(db) });
+});
+
+export const labLearnHandler = inside(
+  async (body, ctx) => {
+    const topic = words(body.topic, 160);
+    if (topic.length < 2) return BAD("Say what to learn.");
+    const { course, reason } = await startCourse(ctx, topic);
+    if (reason === "too_many") return fail(`${MAX_COURSES} subjects are open already.`, { status: 409, code: "too_many_courses" });
+    return course ? ok({ course }) : fail("No plan came back.", { status: 502, code: "bad_draft" });
+  },
+  { ai: true }
+);
+
+export const labLearnNextHandler = inside(
+  async (body, ctx) => ok(await learnNext(ctx, { course: rowId(body.course) })),
+  { ai: true }
+);
+
+export const labLessonHandler = inside(async (body, { db }) => {
+  const lesson = rowId(body.id) && (await getLesson(db, body.id));
+  return lesson ? ok({ lesson }) : fail("No such lesson.", { status: 404, code: "not_found" });
+});
+
+export const labLearnStateHandler = inside(async (body, { db }) => {
+  const id = rowId(body.id);
+  if (!id || typeof body.active !== "boolean") return BAD("Name the subject.");
+  return ok({ changed: await setCourseState(db, id, body.active) });
+});
+
+export const labLearnDeleteHandler = inside(async (body, { db }) => {
+  const id = rowId(body.id);
+  return id ? ok({ removed: await removeCourse(db, id) }) : BAD("Name the subject.");
 });
