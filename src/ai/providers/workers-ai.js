@@ -100,6 +100,13 @@ export function createWorkersAiProvider(options = {}) {
       temperature: request.temperature === undefined ? 0.7 : request.temperature,
     };
     if (request.topP !== undefined) inputs.top_p = request.topP;
+    // Gemma 4 thinks by default, and its thinking is paid from max_tokens: a short
+    // budget comes back as an EMPTY answer. So it is switched off unless asked for,
+    // and given room when it is. `reasoning_effort` does not switch it off.
+    if (/\/gemma-4-/.test(model)) {
+      inputs.chat_template_kwargs = { enable_thinking: request.thinking === true };
+      if (request.thinking) inputs.max_tokens = Math.min(request.maxTokens || 8_000, 12_000);
+    }
     if (stream) inputs.stream = true;
     return inputs;
   }

@@ -8,11 +8,16 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
 | Name, character, tones, topics, check-in rhythm | `public/companion/persona.js` (public file: nothing private) |
 | Prompt | `src/companion/prompt.js` |
 | Endpoints | `src/routes/companion.js` |
+| Orders: what is read as one | `public/companion/orders.js` |
+| Orders: doing them | `public/companion/work.js` |
 | Page | `public/companion.html`, `public/companion/*.js` |
 | Model | `COMPANION_MODEL` in `wrangler.jsonc` (production AND staging) |
 
-- **Brain:** SEA-LION v4 on Workers AI, falling back to the normal provider chain only
-  if it fails before the first word. Same rate limit and daily cap as `/api/chat`.
+- **Brain:** Gemma 4 26B on Workers AI, then SEA-LION v4, then the normal provider chain; the
+  next one is asked only if the one before fails before its first word. Reasons and prices:
+  `src/companion/models.js`. Same rate limit and daily cap as `/api/chat`. Gemma 4 thinks by
+  default and pays for it from `max_tokens`, so an answer comes back EMPTY unless thinking is
+  switched off (`thinking` in `src/ai/contract.js`). Only the lab's skill writing thinks.
 - **Ears:** the browser's own recognition; if there is none, a clip goes to Whisper on
   Workers AI. This page therefore CAN send audio off the device, unlike the voice button on
   the main page (OWNER-NOTE rule 7). The settings panel says so. Nothing stores the audio.
@@ -20,6 +25,31 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
   phone (one download, about 50 MB with the runtime). Its licence is CC BY-NC 4.0:
   **personal use only, not for a commercial product.**
 - **Reminders** are spoken only while the page is open. It cannot wake a closed phone.
+
+## Orders
+
+"ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး", "… စွမ်းရည် ဆောက်ပေး", "ဒါကို သိမ်းထားပေး" are done, not discussed.
+
+1. A plain order is read by rule on the phone and costs no AI call. An order without its subject
+   gets one question; the next thing said is the subject. Anything less plain goes to the model,
+   which places the same orders as `[[ACTION]]` blocks (`research`, `build`, `store`), sent to the
+   page as an `order` event. After outside text has been read in a turn, only `store` is accepted.
+2. Research and building need the Main password; the page asks for it in place and the work waits.
+   They run one at a time through the lab's own endpoints while the talk goes on, are written down
+   on the phone, and resume when the page is opened again. They do not run while it is closed.
+3. The result is spoken in the next pause, or shown when nobody is talking. A failure names its
+   reason. A finished skill is only offered: **the owner's yes switches it on**.
+4. The model is told how each job really stands. If it claims to be working when nothing was
+   started, it is corrected out loud, as with reminders.
+
+What it can and cannot do is written in the prompt (`src/companion/prompt.js`). Change that list
+whenever an ability is added or removed, or it will tell the owner something untrue.
+
+## Reading a real answer (/api/companion/selftest)
+
+One answer from the real model with the real prompt, to a fixed question: `?ask=` `limits`,
+`order`, `explain`, `research` or `code`; `&model=backup` asks the second model. It takes no
+caller text and is charged like a normal turn. `/api/ai/selftest` does not test this model.
 
 ## The mirror (/companion/check)
 

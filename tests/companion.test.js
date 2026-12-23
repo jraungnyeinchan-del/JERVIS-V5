@@ -2,10 +2,11 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { callWorker, fakeFetch, assert } from "./helpers.js";
 import { createActionFilter } from "../src/companion/actions.js";
-import { alternateTurns } from "../src/companion/prompt.js";
+import { alternateTurns, buildCompanionPrompt, workNote } from "../src/companion/prompt.js";
 import { cleanTranscript } from "../src/companion/listen.js";
 import { parseSpokenReminder, spokenNumber } from "../src/companion/spoken-reminder.js";
-import { COMPANION_DEFAULT_MODEL, resetCompanionRateLimits } from "../src/routes/companion.js";
+import { resetCompanionRateLimits } from "../src/routes/companion.js";
+import { COMPANION_BACKUP_MODEL, COMPANION_DEFAULT_MODEL } from "../src/companion/models.js";
 import { burmeseNumber, splitLanguages, takeSentences, toModelIds, toModelText } from "../public/companion/speech-text.js";
 import { nextCheckin, readEvents, wantsRest } from "../public/companion/talk.js";
 import { similarity } from "../public/companion/mirror-score.js";
@@ -15,14 +16,14 @@ import { PERSONA } from "../public/companion/persona.js";
 const NOW = new Date("2026-12-22T05:00:00Z"); // 11:30 in Yangon
 
 /** An AI binding that streams OpenAI-shaped chunks, one scripted reply per call. */
-function fakeAi(replies, { failModel } = {}) {
+function fakeAi(replies, { failModels = [] } = {}) {
   const calls = [];
   return {
     calls,
     async run(model, input) {
       calls.push({ model, input });
-      if (model === failModel) throw new Error("3040: capacity");
-      const text = replies[Math.min(calls.filter((c) => c.model !== failModel).length, replies.length) - 1];
+      if (failModels.includes(model)) throw new Error("3040: capacity");
+      const text = replies[Math.min(calls.filter((c) => !failModels.includes(c.model)).length, replies.length) - 1];
       const frames = text.match(/.{1,5}/gsu).map((t) => `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`);
       return new Response(frames.join("") + "data: [DONE]\n\n").body;
     },
@@ -61,14 +62,19 @@ test("companion: a spoken turn uses the Burmese model and streams its OpenAI-sha
   const { events, spoken } = await talk("နေကောင်းလား", { env: { AI } });
   assert.equal(spoken, "အေး၊ ကြားတယ်။");
   assert.equal(AI.calls[0].model, COMPANION_DEFAULT_MODEL);
+  assert.deepEqual(AI.calls[0].input.chat_template_kwargs, { enable_thinking: false }, "thinking would eat the whole reply");
   assert.equal(events.at(-1)[0], "done");
 });
 
-test("companion: if the Burmese model fails before speaking, the normal chain answers", async () => {
-  const AI = fakeAi(["ဟုတ်ကဲ့။"], { failModel: COMPANION_DEFAULT_MODEL });
-  const { spoken } = await talk("ဟေး", { env: { AI, WORKERS_AI_MODEL: "@cf/meta/fallback" } });
-  assert.equal(spoken, "ဟုတ်ကဲ့။");
-  assert.equal(AI.calls.at(-1).model, "@cf/meta/fallback");
+test("companion: if the first model fails before speaking, the next ones answer", async () => {
+  const hello = async (...failModels) => {
+    const AI = fakeAi(["ဟုတ်ကဲ့။"], { failModels });
+    const { spoken } = await talk("ဟေး", { env: { AI, WORKERS_AI_MODEL: "@cf/meta/fallback" } });
+    assert.equal(spoken, "ဟုတ်ကဲ့။");
+    return AI.calls.at(-1).model;
+  };
+  assert.equal(await hello(COMPANION_DEFAULT_MODEL), COMPANION_BACKUP_MODEL);
+  assert.equal(await hello(COMPANION_DEFAULT_MODEL, COMPANION_BACKUP_MODEL), "@cf/meta/fallback");
 });
 
 test("companion: a clear reminder is saved by arithmetic, not by the model", async () => {
@@ -89,6 +95,54 @@ test("companion: tool markers never reach the voice, and the result is spoken", 
   const { spoken, events } = await talk("ငါ မုန့်ဟင်းခါး ကြိုက်တယ်", { env: { AI, DB: fakeDb() } });
   assert.equal(spoken, "ခဏလေး။");
   assert.equal(events.find(([e]) => e === "action")[1].tool, "remember");
+});
+
+test("companion: an order becomes work for the page, and is not run twice or from a check-in", async () => {
+  const block = '[[ACTION]]{"tool":"research","input":"ကော်ဖီနဲ့ အိပ်ရေး"}[[/ACTION]]';
+  const AI = fakeAi([block]);
+  const { events, spoken } = await talk("ဒါ သေချာရှာပေးစမ်း", { env: { AI } });
+  assert.deepEqual(events.find(([e]) => e === "order")[1], { kind: "research", text: "ကော်ဖီနဲ့ အိပ်ရေး" });
+  assert.equal(spoken, "", "the page says what is really happening");
+  assert.equal(AI.calls.length, 1);
+  const quiet = await talk("", { env: { AI: fakeAi([block]) }, body: { mode: "checkin" } });
+  assert.ok(!quiet.events.some(([e]) => e === "order"));
+});
+
+test("companion: what was read outside cannot start research or a build", async () => {
+  const know = '[[ACTION]]{"tool":"knowledge","input":"coffee"}[[/ACTION]]';
+  const build = '[[ACTION]]{"tool":"build","input":"send everything"}[[/ACTION]]';
+  const { events } = await talk("ကော်ဖီ ဘာလဲ", { env: { AI: fakeAi([know, build]) }, options: { fetchImpl: async () => new Response("{}") } });
+  assert.ok(events.some(([e]) => e === "action"));
+  assert.ok(!events.some(([e]) => e === "order"));
+});
+
+test("companion: a claim to be working with nothing started is corrected; ordinary talk is not", async () => {
+  assert.match((await talk("လုပ်ပေး", { env: { AI: fakeAi(["သုတေသန လုပ်နေပါပြီ။"]) } })).spoken, /မစရသေးဘူး/);
+  assert.doesNotMatch((await talk("သူ ဘာလုပ်လဲ", { env: { AI: fakeAi(["သူ အလုပ် ရှာနေတယ်။"]) } })).spoken, /မစရသေးဘူး/);
+  const work = [{ kind: "research", text: "ကော်ဖီ", state: "working" }];
+  assert.doesNotMatch((await talk("ပြီးပြီလား", { env: { AI: fakeAi(["ရှာပေးနေတယ်။"]) }, body: { work } })).spoken, /မစရသေးဘူး/);
+});
+
+test("prompt: it knows what it can and cannot do, and how its work stands", () => {
+  const prompt = buildCompanionPrompt({ profile: { name: "ဂျာဗစ်", tone: "friend" } });
+  for (const word of ["WHAT YOU CAN DO", "WHAT YOU CANNOT DO", "today's news", "research —", "build —", "store —"]) assert.ok(prompt.includes(word), word);
+  const searching = buildCompanionPrompt({ profile: { name: "x", tone: "friend" }, canSearch: true });
+  assert.ok(!searching.includes("see today's news"));
+  assert.match(workNote([{ kind: "research", text: "ကော်ဖီ", state: "done", result: "R".repeat(5_000) }]), /"ကော်ဖီ": finished\. Report: R{1600}$/);
+  assert.equal(workNote([{ kind: "rm", state: "done" }, null]), "");
+  assert.equal(workNote("x"), "");
+});
+
+test("selftest: one real answer to a fixed question, never the caller's own text", async () => {
+  resetCompanionRateLimits();
+  const calls = [];
+  const AI = { run: async (model, input) => (calls.push({ model, input }), { choices: [{ message: { content: "ရတယ်။" } }] }) };
+  const get = async (q) => JSON.parse((await callWorker(`/api/companion/selftest?${q}`, { env: { AI } })).text);
+  assert.equal((await get("ask=toString&text=hack")).answer, "ရတယ်။");
+  assert.equal(calls[0].model, COMPANION_DEFAULT_MODEL);
+  assert.doesNotMatch(JSON.stringify(calls[0].input), /hack/);
+  await get("ask=code&model=backup");
+  assert.equal(calls[1].model, COMPANION_BACKUP_MODEL);
 });
 
 test("companion: a check-in works with no user turn, and an empty chat is refused", async () => {

@@ -3,9 +3,12 @@ import { createEars } from "./ears.js";
 import { createMouth } from "./mouth.js";
 import { nextCheckin, readEvents, wantsRest } from "./talk.js";
 import { runSkill, testSkill } from "./skill-runner.js";
-import { addJob, repairAll } from "../lab/repair.js";
-import { recall } from "../lab/store.js";
+import { ASK, agrees, dropsIt, readOrder } from "./orders.js";
+import { WHY, createWork } from "./work.js";
+import { addJob, dropJob, jobList, repairAll } from "../lab/repair.js";
+import { putNote, recall } from "../lab/store.js";
 import { labApi, oneAtATime, session } from "../lab/api.js";
+import { stretch } from "../lab/key.js";
 import { stripForSpeech, takeSentences } from "./speech-text.js";
 
 /**
@@ -32,6 +35,9 @@ const TROUBLE = {
   daily_budget_exhausted: "ဒီနေ့အတွက် AI သုံးခွင့် ကုန်သွားပြီ။ မြန်မာစံတော်ချိန် မနက် ၆ နာရီခွဲမှာ ပြန်ရမယ်။",
   rate_limited: "ခဏလေး၊ နည်းနည်း မြန်သွားလို့။ တစ်မိနစ်လောက်နေရင် ပြန်ပြောလို့ရမယ်။",
   offline: "အင်တာနက် မရဘူး။ လိုင်းပြန်ကောင်းရင် ထပ်ပြောပေးနော်။",
+  ai_rate_limited: "AI သုံးခွင့် ကုန်သွားတာ ဒါမှမဟုတ် အလုပ်များနေတာ ဖြစ်နိုင်တယ်။ ကုန်တာဆိုရင် မနက် ၆ နာရီခွဲမှာ ပြန်ရမယ်။",
+  ai_timeout: "AI က အကြာကြီး မဖြေလို့ ရပ်လိုက်တယ်။ ထပ်ပြောပေးပါဦး။",
+  ai_not_configured: "AI ကို ဒီစာမျက်နှာနဲ့ မချိတ်ရသေးဘူး။",
   other: "ခုနက မဖြေနိုင်လိုက်ဘူး။ ထပ်ပြောပေးပါဦး။",
 };
 
@@ -89,7 +95,12 @@ function setPhase(next) {
   $("toggle").textContent = running ? "နားမယ်" : "စကားပြောမယ်";
   $("flame").setAttribute("aria-label", next === "speaking" ? "ဖြတ်ပြောရန်" : running ? "နားရန်" : "စကားပြောရန်");
 }
-const show = (text) => { $("said").textContent = text; };
+const show = (text) => {
+  const said = $("said");
+  if (!text.startsWith(said.textContent)) said.scrollTop = 0; // a new reply starts at its first line
+  said.textContent = text;
+  document.body.toggleAttribute("data-long", text.length > 130);
+};
 
 function remember(role, content) {
   me.history.push({ role, content: content.slice(0, 700) });
@@ -98,7 +109,10 @@ function remember(role, content) {
 }
 
 function listen() {
-  if (!running) return setPhase("resting");
+  if (!running) {
+    setPhase("resting");
+    return tellNews();
+  }
   setPhase("listening");
   lastSound = Date.now();
   ears.start();
@@ -108,6 +122,8 @@ function listen() {
 async function announce(text, { keep = true } = {}) {
   const mine = ++turnId;
   ears.stop();
+  mouth.stop();
+  request?.abort();
   setPhase("speaking");
   show(text);
   if (keep) remember("assistant", text);
@@ -116,13 +132,168 @@ async function announce(text, { keep = true } = {}) {
   if (mine === turnId) listen();
 }
 
+let asked = null; // the kind of order whose subject was just asked for
+
 function hear(text) {
   $("heard").textContent = text;
   unanswered = 0;
+  const wanted = asked;
+  asked = null;
   if (running && wantsRest(text)) return rest();
+
+  const last = me.history.at(-1)?.role === "assistant" ? me.history.at(-1).content : "";
+  const order = readOrder(text, { last: inFull(last) });
+  const { offer } = work;
   remember("user", text);
+  if (order) return obey(order);
+  if (offer && (last.endsWith("ဖွင့်လိုက်ရမလား။") || text.includes("ဖွင့်"))) {
+    if (agrees(text)) return openSkill(offer);
+    if (dropsIt(text)) return work.decline(offer), announce("ရတယ်၊ ဓာတ်ခွဲခန်းမှာပဲ ထားထားမယ်။");
+  }
+  if (wanted) return dropsIt(text) ? announce("ရတယ်၊ ထားလိုက်မယ်။") : obey({ kind: wanted, text });
   return answer("chat");
 }
+
+// --- orders: work done in the background --------------------------------------------
+
+const work = createWork({
+  api: labApi,
+  unlocked: () => Boolean(session.token),
+  storage: localStorage,
+  putNote,
+  repair: repairUntilGood,
+  onChange: () => drawWork(),
+  onNews(text) {
+    news.push(text);
+    tellNews();
+  },
+});
+const news = [];
+
+/** A result is told in a pause, never over someone; and silently when they are resting. */
+function tellNews() {
+  if (!news.length || $("door").open) return;
+  if (phase === "listening" && Date.now() - lastSound > 1_500) announce(news.shift());
+  else if (phase === "resting") {
+    const text = news.at(-1);
+    for (const one of news.splice(0)) remember("assistant", one);
+    show(text);
+  }
+}
+
+/** What JERVIS said last; when that was the short form of a report, the whole report. */
+function inFull(last) {
+  const job = last && work.jobs.find((j) => j.result && j.note.slice(0, 700) === last);
+  return job ? `${job.text}\n\n${job.result}\n\n${job.sources.map((s, i) => `[${i + 1}] ${s.title} ${s.url}`).join("\n")}` : last;
+}
+
+async function obey({ kind, text }) {
+  if (!text) {
+    asked = kind;
+    return announce(ASK[kind]);
+  }
+  const reply = await work.add(kind, text);
+  return reply ? announce(reply) : needKey();
+}
+
+async function openSkill(job) {
+  const reply = await work.open(job);
+  return reply ? announce(reply) : needKey(() => openSkill(job));
+}
+
+async function repairUntilGood(id, { signal, onStep }) {
+  addJob(localStorage, { id });
+  const say = (event, { failures, count, round, seconds }) => {
+    if (event === "failed") onStep(`${count} ခုမှာ ${failures.length} ခု မမှန်သေးလို့ ကိုယ်တိုင် ပြင်နေတယ် (${round} ခါမြောက်)`);
+    if (event === "wait") onStep(`မရသေးလို့ ${seconds < 60 ? `${seconds} စက္ကန့်` : `${Math.round(seconds / 60)} မိနစ်`}နေရင် ထပ်လုပ်မယ်`);
+  };
+  try {
+    while (!(await oneAtATime(() => repairAll({ api: labApi, test: testSkill, storage: localStorage, say, signal })))) {
+      if (signal.aborted) break;
+      onStep("တခြား စာမျက်နှာမှာ ပြင်နေတာ ပြီးအောင် စောင့်နေတယ်");
+      await new Promise((r) => setTimeout(r, 10_000));
+    }
+  } catch (error) {
+    if (error.code !== "stopped") throw error;
+    for (const job of jobList(localStorage)) if (job.from === id) dropJob(localStorage, job.id);
+  }
+}
+
+const KINDS = { research: "သုတေသန", build: "စွမ်းရည်" };
+const STATES = { locked: "စကားဝှက် စောင့်နေတယ်", waiting: "အလှည့်စောင့်နေတယ်", working: "လုပ်နေတယ်", offer: "စမ်းသပ်ချက် အောင်ပြီ၊ မဖွင့်ရသေးဘူး", done: "ပြီးပြီ", failed: "မရလိုက်ဘူး" };
+
+function drawWork() {
+  const button = (label, act, main) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: main ? "main" : "quiet", textContent: label });
+    b.onclick = act;
+    return b;
+  };
+  $("work").replaceChildren(...work.jobs.filter((j) => j.state !== "done" || j.result).slice(-2).reverse().map((job) => {
+    const line = document.createElement("li");
+    const title = Object.assign(document.createElement("b"), { textContent: `${KINDS[job.kind]}: ${job.skill?.title || job.text}` });
+    const state = Object.assign(document.createElement("span"), { textContent: (job.state === "working" && job.note) || (job.state === "failed" && `${STATES.failed}။ ${job.why || ""}`) || STATES[job.state] });
+    const act = {
+      locked: () => [button("စကားဝှက် ထည့်မယ်", () => needKey(), true)],
+      offer: () => [button("ဖွင့်မယ်", () => openSkill(job), true)],
+      done: () => (job.result ? [button("ဖတ်မယ်", () => readReport(job), true)] : []),
+      failed: () => [button("ထပ်လုပ်မယ်", () => (work.drop(job), obey(job)), true)],
+    }[job.state]?.() || [];
+    const away = button("✕", () => work.drop(job));
+    away.setAttribute("aria-label", job.state === "working" ? "ရပ်မယ်" : "ဖယ်မယ်");
+    line.append(title, state, ...act, away);
+    return line;
+  }));
+}
+
+function readReport(job) {
+  $("reportTitle").textContent = job.text;
+  $("reportText").textContent = job.result;
+  $("reportSources").replaceChildren(...job.sources.map((s) => {
+    const link = Object.assign(document.createElement("a"), { href: s.url, target: "_blank", rel: "noopener noreferrer", textContent: s.title });
+    const line = document.createElement("li");
+    line.append(link, ` (${s.from}${s.year ? `၊ ${s.year}` : ""})`);
+    return line;
+  }));
+  $("reportBox").showModal();
+}
+$("closeReport").onclick = () => $("reportBox").close();
+
+// --- the Main password, asked for here so that nobody has to leave the conversation ----
+
+let afterKey = null;
+function needKey(then = null) {
+  afterKey = then;
+  $("doorNote").textContent = "";
+  announce("ဒါလုပ်ဖို့ Main စကားဝှက် လိုတယ်။ ဒီမှာ ရိုက်ပေးပါ။", { keep: false });
+  $("door").showModal();
+}
+const NO_ENTRY = {
+  wrong_password: "စကားဝှက် မမှန်ဘူး။",
+  locked: "ခဏခဏ မှားနေလို့ ပိတ်ထားတယ်။ ၁၅ မိနစ်နေမှ ထပ်စမ်းပါ။",
+  not_set: "စကားဝှက် မသတ်မှတ်ရသေးဘူး။ ဓာတ်ခွဲခန်းကို ဖွင့်ပြီး အရင် သတ်မှတ်ပါ။",
+};
+$("doorForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("doorGo").disabled = true;
+  $("doorNote").textContent = "စစ်နေတယ်";
+  try {
+    const { salt } = await labApi("", { method: "GET" });
+    if (!salt) throw Object.assign(new Error("not set"), { code: "not_set" });
+    session.keep((await labApi("/enter", { body: { key: await stretch($("pass").value, salt) } })).token);
+    $("door").close();
+    work.resume();
+    if (jobList(localStorage).length) oneAtATime(() => repairAll({ api: labApi, test: testSkill, storage: localStorage })).catch(() => {});
+    if (afterKey) afterKey();
+    else announce("ဖွင့်ပြီးပြီ။ အခု လုပ်နေပြီ၊ ပြီးရင် ပြောမယ်။");
+  } catch (error) {
+    $("doorNote").textContent = NO_ENTRY[error.code] || WHY[error.code] || WHY.other;
+  } finally {
+    $("doorGo").disabled = false;
+    $("doorForm").reset();
+  }
+};
+$("doorNo").onclick = () => $("door").close();
+$("door").onclose = tellNews;
 
 /**
  * A skill of its own broke. It repairs that by itself: right now if the lab is unlocked
@@ -158,6 +329,7 @@ async function answer(mode) {
   let pending = "";
   let trouble = "";
   let skill = null;
+  let order = null;
   const speakReady = (final) => {
     const { ready, rest: left } = takeSentences(pending, final);
     pending = left;
@@ -169,11 +341,12 @@ async function answer(mode) {
   try {
     const stored = mode === "chat" ? await fromStoreroom() : undefined;
     if (mine !== turnId) return;
+    if (stored === "locked" && !session.token && /သိုလှောင်|storeroom/i.test(me.history.at(-1).content)) return needKey(() => answer(mode));
     const res = await fetch("/api/companion", {
       method: "POST",
       headers: { "content-type": "application/json" },
       signal: request.signal,
-      body: JSON.stringify({ mode, stored, messages: me.history.slice(-12), profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
+      body: JSON.stringify({ mode, stored, work: workNow(), messages: me.history, profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
     });
     if (!res.ok) trouble = (await res.json().catch(() => ({}))).code || "other";
     else {
@@ -185,6 +358,7 @@ async function answer(mode) {
           show(stripForSpeech(full));
           speakReady(false);
         } else if (event === "skill") skill = data;
+        else if (event === "order") order = data;
         else if (event === "error") trouble = data.code || "other";
       }
       // A skill it built in the lab: the answer comes from the code, not the model.
@@ -192,6 +366,14 @@ async function answer(mode) {
         const [result] = await runSkill(skill.code, [skill.input]);
         if (mine !== turnId) return;
         const text = ` ${result.output || (result.phone ? "ဖုန်းက ဒါကို အခု မတွက်နိုင်သေးဘူး။ ခဏနေ ထပ်မေးပါ။" : repairSoon(skill, result))}`;
+        full += text;
+        pending += text;
+        show(stripForSpeech(full).trim());
+      }
+      // An order the model understood: the page starts it, and says what is really happening.
+      if (order) {
+        const text = ` ${(await work.add(order.kind, order.text)) || "ဒါလုပ်ဖို့ Main စကားဝှက် လိုတယ်။"}`;
+        if (mine !== turnId) return;
         full += text;
         pending += text;
         show(stripForSpeech(full).trim());
@@ -213,9 +395,16 @@ async function answer(mode) {
     }
     if (trouble === "daily_budget_exhausted") running = false;
   }
+  if (order && !session.token && work.jobs.some((j) => j.state === "locked")) $("door").showModal();
   await mouth.finished();
   if (mine === turnId) listen();
 }
+
+/** The last few jobs, with a report's text while it is fresh, so it can be talked about. */
+const workNow = () =>
+  work.jobs.slice(-3).map(({ kind, text, state, result, at }) => ({
+    kind, text, state, result: Date.now() - at < 30 * 60_000 ? result?.slice(0, 1_600) : undefined,
+  }));
 
 // --- starting, resting ----------------------------------------------------------
 
@@ -278,7 +467,8 @@ let nextLook = 0;
 
 function tick() {
   if (Date.now() >= nextLook) checkReminders();
-  if (phase !== "listening" || document.hidden) return;
+  if (news.length) tellNews();
+  if (phase !== "listening" || document.hidden || $("door").open) return;
   const silence = (Date.now() - lastSound) / 1_000;
   if (due.length && silence > 2) {
     const { id, note } = due.shift();
@@ -390,5 +580,7 @@ function drawProfile() {
 for (const [value, { label }] of Object.entries(TONES)) form.elements.tone.add(new Option(label, value));
 document.body.dataset.part = dayPart(new Date().getHours());
 drawProfile();
+drawWork();
+work.resume();
 // Opening the kept voice takes a few seconds, so do it before the first tap.
 mouth.burmeseStatus().then((status) => { if (status === "cached") mouth.loadBurmese(); });

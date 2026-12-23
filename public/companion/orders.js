@@ -1,0 +1,86 @@
+/**
+ * "ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး" -> { kind: "research", text: "ကော်ဖီ" }
+ *
+ * A plain order is read here, by rule, before any AI sees it: it costs nothing, and a
+ * small model cannot mistake it for small talk. Anything less plain returns null and
+ * goes to the model, which can place the same orders (src/companion/actions.js).
+ */
+
+/** What is asked when the order came without its subject. The next thing said is the answer. */
+export const ASK = {
+  research: "ရတယ်။ ဘာအကြောင်း သုတေသန လုပ်ရမလဲ။",
+  build: "ရတယ်။ ဘာလုပ်တတ်တဲ့ စွမ်းရည် ဆောက်ရမလဲ။ ဥပမာ တစ်ခုနဲ့ ပြောပေး။",
+  store: "ရတယ်။ ဘာကို သိမ်းရမလဲ၊ ပြောပေး။",
+};
+
+// How a spoken order ends. `PLEASE` needs a word that makes it a request; after a bare verb
+// (သုတေသနလုပ်) nothing at all is needed. "ပေးလို့ရမလား" is a polite order, not a question.
+const TAIL = "(?:\\s*(?:ပေး|ပါ|လိုက်|ထား|ကြည့်|စမ်း|ဦး|တော့|နော်|ကွာ|လေ|ဗျာ|ခင်ဗျာ|ရှင့်))*";
+const PLEASE = `\\s*(?:ကြည့်|ထား|လိုက်)?\\s*(?:ပေး|ပါ|စမ်း|လိုက်)${TAIL}(?:\\s*(?:လို့ရ|နိုင်)?မလား)?`;
+const FEW = "(?:\\s*(?:လေး|အသစ်|တစ်ခု|လောက်|ကို))*";
+const end = (source) => new RegExp(`(?:${source})\\s*$`, "iu");
+
+const RESEARCH = end(
+  `(?:သုတေသန|research)${FEW}\\s*(?:လုပ်|ရှာ|ရေး)(?:${PLEASE}|${TAIL})|(?:စုံစမ်း|လေ့လာ)\\s*ပေး${TAIL}|(?<=အကြောင်း\\s*(?:ကို)?\\s*(?:သေချာ)?\\s*)ရှာ(?:ဖွေ)?${PLEASE}`
+);
+const BUILD = end(`(?:စွမ်းရည်|skill|ကိရိယာ)${FEW}\\s*(?:တည်ဆောက်|ဆောက်|ဖန်တီး|လုပ်|ရေး)(?:${PLEASE}|${TAIL})`);
+const STORE = end(`(?:သိမ်း|ထည့်|မှတ်)${PLEASE}`);
+const ROOM = /(?:ငါ့?\s*)?(?:သိုလှောင်(?:ခန်း|ရုံ)?|storeroom)\s*(?:ထဲ)?\s*(?:မှာ|ကို|ထဲ)?/iu;
+const NOTE = /(?:^|\s|လို့\s*)မှတ်စု\s*(?:ထဲ)?\s*(?:မှာ|ကို)?\s*(?=(?:သိမ်း|ထည့်|မှတ်))/u;
+
+const EN = [
+  ["research", /^(?:please\s+)?(?:do\s+(?:some\s+)?)?research\s+(?:on\s+|about\s+|into\s+)?(.+)$/i],
+  ["build", /^(?:please\s+)?(?:build|make|write)\s+(?:me\s+)?(?:a\s+)?(?:new\s+)?skill\s+(?:that|to|which|for)\s+(.+)$/i],
+];
+
+// Said to JERVIS, not part of the subject.
+const HELLO = /^(?:(?:ဂျာဗစ်|jervis|jarvis|ဟေ့|ဟေး|ကဲ|အေး|အင်း|ဒါဆို|ဒါနဲ့|ကျေးဇူးပြုပြီး|ငါ့ကို|ငါ့အတွက်|မင်း|please)(?:ရေ)?[\s၊,]+)+/iu;
+const LEFT = /(?:\s*(?:အကြောင်း|နဲ့\s*ပတ်သက်(?:ပြီး|လို့)|နဲ့ပတ်သက်တဲ့|ကို|အတွက်|လို့|ဆိုတာ|သေချာ|၊|,|:|-))+\s*$/u;
+const THIS = /^(?:ဒါ|ဒါလေး|အဲဒါ|အဲ့ဒါ|ဒီဟာ|အဲဒီ|ဒီအဖြေ|ဒီစာ|အဲဒီစာ|ဒီအကြောင်း|ခုန(?:က)?[^၊။]{0,14}|this|that|it)$/iu;
+const ANY = /^(?:တစ်ခုခု|ဘာမဆို|ဘာပဲဖြစ်ဖြစ်|something|anything)$/iu;
+
+/**
+ * @param {string} said
+ * @param {{last?: string}} context `last` is what JERVIS said just before: "ဒါကို သိမ်းပေး" means that.
+ * @returns {{kind: "research"|"build"|"store", text: string} | null} empty text = the subject is missing; ask
+ */
+export function readOrder(said, { last = "" } = {}) {
+  const line = String(said || "").normalize("NFC").replace(/\s+/g, " ").replace(/[\s။.!]+$/u, "").trim().replace(HELLO, "");
+  if (!line || line.length > 600) return null;
+  for (const [kind, pattern] of EN) {
+    const m = pattern.exec(line);
+    if (m) return THIS.test(m[1]) ? null : { kind, text: m[1].trim() };
+  }
+
+  const cut = (pattern) => {
+    const m = pattern.exec(line);
+    return m && { polite: /မလား$/.test(m[0]), text: (line.slice(0, m.index)).replace(LEFT, "").trim() };
+  };
+  let kind = "build";
+  let found = cut(BUILD);
+  if (!found && STORE.test(line) && (ROOM.test(line) || NOTE.test(line) || /^(?:ဒါ|အဲဒါ|အဲ့ဒါ|ဒီ|အဲဒီ|ခုန).*သိမ်း/u.test(line))) {
+    kind = "store";
+    const text = line.replace(STORE, "").replace(ROOM, " ").replace(NOTE, " ").replace(/(?:^|\s)မှတ်စု\s*$/u, "").replace(LEFT, "").trim();
+    // Without naming the storeroom only "this" is plain enough; the model reads the rest.
+    if (THIS.test(text)) return last ? { kind, text: last } : null;
+    if (!ROOM.test(line) && !NOTE.test(line)) return null;
+    found = { text };
+  }
+  if (!found) {
+    kind = "research";
+    if (ROOM.test(line) || /သိမ်းထား/u.test(line)) return null; // looking in the storeroom, not in the world
+    found = cut(RESEARCH);
+  }
+  if (!found) return null;
+  if (THIS.test(found.text)) return null; // the model knows what was being talked about
+  const missing = found.text.length < 2 || ANY.test(found.text);
+  if (missing && found.polite) return null; // "သုတေသန လုပ်ပေးနိုင်မလား" asks whether it can
+  return { kind, text: missing ? "" : found.text };
+}
+
+/** "Never mind", said instead of the subject. */
+export const dropsIt = (said) => /^\s*(?:မလုပ်|မလို|မဟုတ်|နေပါစေ|ထားလိုက်|ရပါပြီ|မသိမ်း|မဖွင့်|နောက်မှ|ဟင့်အင်း|no\b|never ?mind|cancel)/iu.test(said);
+
+/** Yes to "ဖွင့်လိုက်ရမလား". */
+export const agrees = (said) =>
+  /^\s*(?=.)(?:အေး|အင်း|ဟုတ်(?:ကဲ့|ပြီ)?|အိုကေ|ရတယ်|ok(?:ay)?|yes)?[\s၊,]*(?:ဖွင့်(?:\s*(?:ပေး|လိုက်|ပါ|ထား|မယ်|တော့|နော်|ဦး))*)?[\s။.!]*$/iu.test(said) && /\S/.test(said);

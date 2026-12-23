@@ -196,6 +196,8 @@ export function normalizeRequest(input = {}) {
     explicit,
     thinkingLevel: normalizeThinkingLevel(input.thinkingLevel),
     json: input.json === true,
+    // Models that can think before answering (Gemma 4) do so only when asked.
+    thinking: input.thinking === true,
   };
 }
 
