@@ -18,6 +18,7 @@ test("orders: plain spoken orders are read by rule", () => {
     ["ဂျာဗစ်ရေ၊ ဟင်းချက်နည်းကို နေ့တိုင်း လေ့လာထားပေးပါ။", "learn", "ဟင်းချက်နည်း"],
     ["programming အကြောင်း အကုန်သိအောင် လုပ်ထား", "learn", "programming"],
     ["မြန်မာ့သမိုင်း လေ့လာထား", "learn", "မြန်မာ့သမိုင်း"],
+    ["ငါ programming ကို တတ်ချင်တယ်၊ မင်းလည်း အကုန်သိအောင် လုပ်ထား", "learn", "programming"],
     ["ကော်ဖီအကြောင်း လေ့လာပေး", "research", "ကော်ဖီ"],
     ["research coffee and sleep", "research", "coffee and sleep"],
     ["ကျပ်သားကို ပိဿာ ပြောင်းတဲ့ စွမ်းရည် ဆောက်ပေး", "build", "ကျပ်သားကို ပိဿာ ပြောင်းတဲ့"],

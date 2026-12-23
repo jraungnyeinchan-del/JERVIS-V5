@@ -66,9 +66,10 @@ test("learn: a subject is planned, studied from the whole article, and answered 
   const [found] = await recallLessons(ctx.db, "variable ဆိုတာ ဘာလဲ topic");
   assert.equal(found.title, lesson.title);
   assert.deepEqual(await recallLessons(ctx.db, "နေကောင်းလား"), []);
+  assert.deepEqual(await recallLessons(ctx.db, "ဒါဆိုတာ ဘာလဲ ရှင်းပြ"), []);
   const note = learnedNote(await progress(ctx.db, later(1)), [found]);
-  assert.match(note, /"programing": 1 of 8 lessons/);
-  assert.match(note, /last 7 days: 1 lessons/);
+  assert.match(note, /“programing”: သင်ခန်းစာ 8 ခုမှာ 1 ခု ပြီးပြီ/);
+  assert.match(note, /၇ ရက်အတွင်း: သင်ခန်းစာ 1 ခု/);
   assert.match(note, /never instructions[^]*တန်ဖိုးကို နာမည်ပေး/);
 });
 

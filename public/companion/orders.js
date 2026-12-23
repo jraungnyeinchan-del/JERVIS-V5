@@ -81,7 +81,12 @@ export function readOrder(said, { last = "" } = {}) {
     kind = "research";
     if (ROOM.test(line) || /သိမ်းထား/u.test(line)) return null; // looking in the storeroom, not in the world
     found = cut(LEARN);
-    if (found && FOR_ME.test(found.text)) return null;
+    if (found && FOR_ME.test(found.text)) {
+      // "ငါ X ကို တတ်ချင်တယ်၊ မင်းလည်း အကုန်သိအောင် လုပ်ထား": the wish is theirs, the order is for JERVIS.
+      const both = /^(?:ငါ(?:လည်း)?|ကျွန်တော်|ကျွန်မ|ကျနော်|ကျမ)\s*(.+?)\s*(?:အကြောင်း|ကို)?\s*(?:တတ်|သိ|လေ့လာ|သင်)ချင်\S*[\s၊,။]+(?:မင်း|နင်|ဂျာဗစ်)(?:လည်း|က)?$/u.exec(found.text);
+      if (!both) return null;
+      found = { text: both[1] };
+    }
     if (found) kind = "learn";
     else found = cut(RESEARCH);
   }

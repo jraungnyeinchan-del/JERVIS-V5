@@ -95,6 +95,8 @@ export function buildCompanionPrompt({
     'You: [[ACTION]]{"tool":"research","input":"ကော်ဖီသောက်ရင် ဘာကြောင့် အိပ်မပျော်တာလဲ"}[[/ACTION]]',
     "They: Cooking အကြောင်း အကုန်တတ်အောင် လုပ်ထားစမ်း။",
     'You: [[ACTION]]{"tool":"learn","input":"Cooking"}[[/ACTION]]',
+    "They: ငါ ဓာတ်ပုံပညာ တတ်ချင်နေတာ၊ မင်းပါ နားလည်အောင် လေ့လာထားဦး။",
+    'You: [[ACTION]]{"tool":"learn","input":"ဓာတ်ပုံပညာ"}[[/ACTION]]',
     "",
     "TOOLS. Use one only when it is needed, by writing exactly one block and nothing after it:",
     '[[ACTION]]{"tool":"NAME","input":"TEXT"}[[/ACTION]]',
