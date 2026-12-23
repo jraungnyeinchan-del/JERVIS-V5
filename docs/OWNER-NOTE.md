@@ -38,7 +38,7 @@
 - [ ] Secret နာမည်များ (တန်ဖိုး မဟုတ်): `JERVIS_API_TOKEN` (မဖြစ်မနေ) · `JERVIS_OWNER_PHRASE` (မဖြစ်မနေ) · `GEMINI_API_KEY` · `GROQ_API_KEY` · `TAVILY_API_KEY` · `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (ဖုန်းက deploy)
 - [ ] **Secret တန်ဖိုး အမှန်များ** — စာအုပ်ထဲ ရိုးရိုး မရေးဘဲ အလုံပိတ် စာအိတ်/password manager ထဲ သီးသန့်
 - [ ] D1 database id — `d4f734a9-5c7b-4329-a8f8-eabb098ad529`
-- [ ] Cron — `0 2 * * *` (UTC) = ရန်ကုန် ၀၈:၃၀
+- [ ] Cron — `0 * * * *` (UTC)။ ၀၂ = ရန်ကုန် ၀၈:၃၀ နေ့စဉ်လေ့လာမှု၊ ကျန်တဲ့ နာရီတိုင်း = သင်ယူခန်း
 - [ ] D1 backup ဖိုင် နောက်ဆုံး သိမ်းထားသော ရက်
 
 ### ၂.၃ အသစ်ကနေ ပြန်တည်ဆောက်နည်း (အဆင့် ၇)
@@ -47,7 +47,7 @@
 3. D1 `jervis-memory` ဖန်တီး → binding နာမည် `DB` (table များ ပထမဆုံး အသုံးပြုချိန် ကိုယ်တိုင် ဖန်တီးပြီးသား)
 4. Durable Object binding ၃ ခု — `SHIELD`, `BUDGET`, `BRAIN` (wrangler.jsonc ထဲ ပါပြီး; migrations v1+v2)
 5. Secret များ ပြန်ထည့် (၂.၂ စာရင်း)
-6. Cron `0 2 * * *` ပြန်ထား
+6. Cron `0 * * * *` ပြန်ထား
 7. backup.sql ရှိရင် ကွန်ပျူတာက `npx wrangler d1 import jervis-memory --file backup.sql`
 
 ### ၂.၄ ဒေတာ backup ယူနည်း (တစ်လ တစ်ခါလောက်)

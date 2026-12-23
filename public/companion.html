@@ -30,7 +30,8 @@
   </button>
   <p id="status" role="status">နားနေတယ်</p>
   <p id="heard"></p>
-  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ “နားမယ်” လို့ ပြောတဲ့အထိ နားထောင်နေမယ်။ ခိုင်းလို့လည်း ရတယ်၊ ဥပမာ “ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး”။</p>
+  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ “နားမယ်” လို့ ပြောတဲ့အထိ နားထောင်နေမယ်။ ခိုင်းလို့လည်း ရတယ်၊ ဥပမာ “ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး”၊ “programming အကြောင်း အကုန်လေ့လာထား”။</p>
+  <button type="button" class="main" id="retry" hidden>ထပ်ကြိုးစားမယ်</button>
 
   <section id="voiceOffer" hidden>
     <p>ဒီဖုန်းမှာ မြန်မာအသံ မရှိသေးဘူး။ တစ်ခါပဲ ဒေါင်းရမယ်၊ ၅၀ MB လောက် ရှိတယ်။ Wi-Fi နဲ့ ဒေါင်းတာ ကောင်းတယ်။</p>
@@ -53,7 +54,7 @@
 <dialog id="door" aria-labelledby="doorTitle">
   <form id="doorForm">
     <h2 id="doorTitle">Main စကားဝှက်</h2>
-    <p>သုတေသန၊ စွမ်းရည်ဆောက်တာနဲ့ သိုလှောင်ခန်းကို ဖွင့်ဖို့ပါ။ ဒီ tab ပိတ်တဲ့အထိ တစ်ခါပဲ ရိုက်ရမယ်။</p>
+    <p>သုတေသန၊ လေ့လာတာ၊ စွမ်းရည်ဆောက်တာနဲ့ သိုလှောင်ခန်းကို ဖွင့်ဖို့ပါ။ ဒီ tab ပိတ်တဲ့အထိ တစ်ခါပဲ ရိုက်ရမယ်။</p>
     <input type="password" id="pass" autocomplete="current-password" aria-label="Main စကားဝှက်" required>
     <p id="doorNote" class="note" role="alert"></p>
     <div class="row">
@@ -87,6 +88,7 @@
     <label>အသံ အမြန်နှုန်း
       <select name="rate"><option value="0.85">ဖြည်းဖြည်း</option><option value="1">ပုံမှန်</option><option value="1.15">မြန်မြန်</option></select>
     </label>
+    <p id="alive" class="note"></p>
     <button type="button" id="wantVoice" class="quiet" hidden>မြန်မာအသံ ဒေါင်းမယ်</button>
     <p class="note">သူနဲ့ ပြောတဲ့စကားကို Cloudflare ပေါ်က AI ဆီ ပို့ပြီး ဖြေခိုင်းတယ်။ မင်းအသံကို စာပြောင်းဖို့ browser ရဲ့ ဝန်ဆောင်မှုကို သုံးတယ်။ browser မှာ မရှိရင် အသံကို Cloudflare ဆီ ပို့ပြီး ပြောင်းတယ်၊ ငါတို့ဘက်မှာ မသိမ်းဘူး။</p>
     <p class="links"><a href="/companion/check">“မှန်” နဲ့ စမ်းသပ်မယ်</a> <a href="/lab">ဓာတ်ခွဲခန်း</a> <a href="/">JERVIS စာမျက်နှာ</a></p>

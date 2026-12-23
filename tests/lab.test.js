@@ -51,6 +51,7 @@ test("door: everything behind it is shut without a session, before any AI is spe
   for (const [method, path] of [
     ["GET", "/skills"], ["POST", "/skills"], ["DELETE", "/skills"], ["POST", "/build"], ["POST", "/fix"], ["POST", "/idea"],
     ["GET", "/reports"], ["DELETE", "/reports"], ["POST", "/research"], ["POST", "/main/change"],
+    ["GET", "/learn"], ["POST", "/learn"], ["DELETE", "/learn"], ["POST", "/learn/next"], ["POST", "/learn/lesson"], ["POST", "/learn/state"],
   ]) {
     const answer = await call(method, path, method === "GET" ? undefined : { wish: "abcd", question: "abcd" });
     assert.equal(answer.code, "signed_out", `${method} ${path}`);

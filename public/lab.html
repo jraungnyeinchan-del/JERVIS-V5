@@ -29,6 +29,7 @@
     <nav aria-label="အခန်းများ">
       <button type="button" data-room="build" aria-current="page">ဓာတ်ခွဲခန်း</button>
       <button type="button" data-room="study">သုတေသနခန်း</button>
+      <button type="button" data-room="learn">သင်ယူခန်း</button>
       <button type="button" data-room="store">သိုလှောင်ခန်း</button>
       <button type="button" data-room="lock">စကားဝှက်</button>
     </nav>
@@ -61,6 +62,21 @@
       <p id="studyNote" role="status"></p>
       <h2>အစီရင်ခံစာများ</h2>
       <div id="reports"></div>
+    </section>
+
+    <section id="learn" hidden>
+      <h1>သင်ယူခန်း</h1>
+      <p>ဘာသာရပ်တစ်ခု ပေးလိုက်ရင် JERVIS က သင်ခန်းစာတွေ ခွဲပြီး နေ့တိုင်း သူ့ဘာသာ ဆက်လေ့လာတယ်။ မှတ်စုတွေကို အဖော်က ပြန်သုံးပြီး ဖြေတယ်။ မဖြေနိုင်ခဲ့တာတွေကိုလည်း ဒီမှာ မှတ်ပြီး လေ့လာတယ်။</p>
+      <p id="week"></p>
+      <p id="alive"></p>
+      <form id="learnForm">
+        <label for="topic">ဘာကို လေ့လာစေချင်လဲ</label>
+        <input id="topic" maxlength="160" autocomplete="off" placeholder="ဥပမာ - programming">
+        <button type="submit" class="main" id="learnGo">လေ့လာခိုင်းမယ်</button>
+      </form>
+      <p id="learnNote" role="status"></p>
+      <h2>ဘာသာရပ်များ</h2>
+      <div id="courses"></div>
     </section>
 
     <section id="store" hidden>

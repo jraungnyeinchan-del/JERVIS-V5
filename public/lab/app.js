@@ -1,3 +1,4 @@
+import { workLine } from "./alive.js";
 import { dayPart } from "../companion/persona.js";
 import { runSkill, testSkill } from "../companion/skill-runner.js";
 import { labApi, oneAtATime, session } from "./api.js";
@@ -23,6 +24,7 @@ const TROUBLE = {
   bad_draft: "AI ပြန်ပေးတဲ့ အဖြေ မပြည့်စုံဘူး။ ထပ်နှိပ်ကြည့်ပါ။",
   no_sources: "ဒီအကြောင်း ရင်းမြစ် မတွေ့ဘူး။ မေးခွန်းကို တခြားစကားလုံးနဲ့ ပြောင်းမေးကြည့်ပါ။",
   too_many: "စွမ်းရည် ၁၂ ခု ဖွင့်ထားပြီးပြီ။ တစ်ခု အရင်ပိတ်ပါ။",
+  too_many_courses: "ဘာသာရပ် ၆ ခု လေ့လာနေပြီးသားပါ။ တစ်ခု အရင်ရပ်ပါ။",
   not_passed: "စမ်းသပ်မှု မအောင်သေးလို့ ဖွင့်လို့ မရဘူး။",
   ai_rate_limited: "AI သုံးခွင့် ကုန်သွားတာ ဒါမှမဟုတ် အလုပ်များနေတာ ဖြစ်နိုင်တယ်။ နောက်မှ ထပ်နှိပ်ပါ။",
   ai_timeout: "AI အဖြေ ကြာလွန်းလို့ ရပ်လိုက်တယ်။ ထပ်နှိပ်ကြည့်ပါ။",
@@ -150,6 +152,7 @@ function goInside() {
   $("rooms").hidden = false;
   loadSkills().catch(() => {});
   loadReports().catch(() => {});
+  loadCourses().catch(() => {});
   work(); // whatever was left broken, here or while talking to the companion
 }
 const tabs = [...document.querySelectorAll("nav button")];
@@ -410,6 +413,94 @@ $("studyForm").onsubmit = async (event) => {
       await loadReports(report.id);
     } catch (error) {
       $("studyNote").textContent = why(error);
+    }
+  });
+};
+
+// --- the learning room --------------------------------------------------------------------
+
+const LESSON = { done: "✓", waiting: "·", skipped: "✕" };
+const COURSE = { active: "နေ့တိုင်း ဆက်လေ့လာနေတယ်", paused: "ရပ်ထားတယ်", finished: "လေ့လာစရာ ကုန်ပြီ" };
+const sourceLinks = (sources) => el("ol", { className: "sources" }, ...sources.map((s) =>
+  el("li", {}, el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", textContent: s.title }), ` (${s.from})`)));
+
+/** One learned lesson: its notes are fetched when it is opened. */
+function lessonItem(lesson) {
+  if (lesson.state !== "done") return el("p", { className: "note", textContent: `${LESSON[lesson.state]} ${lesson.title}${lesson.state === "skipped" ? " (ရင်းမြစ်ကောင်း မတွေ့ဘူး)" : ""}` });
+  const box = el("details", {}, el("summary", { textContent: `✓ ${lesson.title}` }), el("p", { textContent: lesson.gist }));
+  box.ontoggle = async () => {
+    if (!box.open || box.dataset.read) return;
+    box.dataset.read = "1";
+    try {
+      const { lesson: full } = await api("/learn/lesson", { body: { id: lesson.id } });
+      box.lastChild.replaceWith(
+        el("p", { className: "report", textContent: full.report }),
+        full.unsupported.length ? el("p", { className: "note", textContent: `သတိ: ရင်းမြစ်ထဲ မတွေ့တဲ့ ဂဏန်းတွေ ပါတယ် (${full.unsupported.join("၊ ")})။ ကိုယ်တိုင် စစ်ပါ။` }) : "",
+        sourceLinks(full.sources)
+      );
+    } catch (error) {
+      delete box.dataset.read;
+      box.lastChild.textContent = why(error);
+    }
+  };
+  return box;
+}
+
+function courseCard(course, open) {
+  const note = el("p", { className: "state" });
+  const button = (label, act) => {
+    const b = el("button", { type: "button", className: "quiet", textContent: label });
+    b.onclick = () => busy(b, "ခဏစောင့်ပါ", act).catch((error) => { note.textContent = why(error); });
+    return b;
+  };
+  return el(
+    "article",
+    { className: "item" },
+    el("h3", { textContent: course.topic }),
+    el("p", { className: `state${course.state === "active" ? " on" : ""}`, textContent: `သင်ခန်းစာ ${course.total} ခုမှာ ${course.done} ခု ပြီးပြီ၊ ${COURSE[course.state]}` }),
+    el("details", { open }, el("summary", { textContent: "သင်ခန်းစာများ" }), ...course.lessons.map(lessonItem)),
+    el("div", { className: "row" },
+      ...(course.state === "active" ? [button("အခု တစ်ခု လေ့လာမယ်", async () => {
+        const { lesson } = await api("/learn/next", { body: { course: course.id } });
+        await loadCourses(course.id);
+        $("learnNote").textContent = lesson?.state === "done" ? `“${lesson.title}” ကို လေ့လာပြီးပြီ။` : "ဒီတစ်ခါ မှတ်စု မရလိုက်ဘူး။ နောက်မှ ဆက်ကြိုးစားမယ်။";
+      })] : []),
+      button(course.state === "active" ? "ရပ်ထားမယ်" : "ဆက်လေ့လာခိုင်းမယ်", async () => {
+        await api("/learn/state", { body: { id: course.id, active: course.state !== "active" } });
+        await loadCourses(course.id);
+      }),
+      deleteButton(async () => {
+        await api("/learn", { method: "DELETE", body: { id: course.id } });
+        await loadCourses();
+      })),
+    note
+  );
+}
+
+async function loadCourses(openId) {
+  const { courses, week, work: shifts } = await api("/learn", { method: "GET" });
+  $("alive").textContent = `သူ့ဘာသာ လေ့လာတဲ့ အလုပ်: ${workLine(shifts)}။`;
+  $("week").textContent = `ဒီ ၇ ရက်အတွင်း: သင်ခန်းစာ ${week.lessons} ခု လေ့လာပြီး၊ စွမ်းရည်အသစ် ${week.skills.length} ခု ဖွင့်ထားတယ်။`;
+  $("courses").replaceChildren(
+    ...(courses.length ? courses.map((c) => courseCard(c, c.id === openId)) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။ အပေါ်မှာ ဘာသာရပ်တစ်ခု ပေးကြည့်ပါ။" })])
+  );
+}
+
+$("learnForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const topic = $("topic").value.trim();
+  if (topic.length < 2) return $("topic").focus();
+  $("learnNote").textContent = "သင်ခန်းစာတွေ စီစဉ်ပြီး ပထမဆုံးတစ်ခုကို လေ့လာနေတယ်။ တစ်မိနစ်လောက် ကြာနိုင်တယ်။";
+  await busy($("learnGo"), "လေ့လာနေတယ်", async () => {
+    try {
+      const { course } = await api("/learn", { body: { topic } });
+      $("topic").value = "";
+      await loadCourses(course.id);
+      await api("/learn/next", { body: { course: course.id } });
+      $("learnNote").textContent = "စပြီးပြီ။ ကျန်တာကို နေ့တိုင်း သူ့ဘာသာ ဆက်လေ့လာမယ်။";
+      await loadCourses(course.id);
+    } catch (error) {
+      $("learnNote").textContent = why(error);
     }
   });
 };

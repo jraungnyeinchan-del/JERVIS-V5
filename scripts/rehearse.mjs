@@ -28,6 +28,12 @@ function scriptedReply(messages) {
   const system = messages[0]?.content || "";
   const said = messages.at(-1)?.content || "";
   if (/search keywords/.test(system)) return "sleep loss memory";
+  if (/planning how to teach yourself/.test(system)) {
+    return ["ကိန်းရှင်", "ကွင်းဆက်", "ဖန်ရှင်", "စာရင်း", "ဖိုင်", "အမှားရှာတာ", "ဒေတာဘေ့စ်", "ကွန်ရက်"].map((t, i) => `${t} | Rehearsal topic ${i + 1}${/Already studied/.test(said) ? " again" : ""}`).join("\n");
+  }
+  if (/studying one lesson/.test(system)) {
+    return "အဓိကအချက်: ဒါက စမ်းသပ်ဖို့ ရေးထားတဲ့ မှတ်စုပါ [1]။\nရှင်းလင်းချက်: AI အစစ် ရေးတာ မဟုတ်သေးဘူး [1]။\nဥပမာ: မရှိပါ။\nမသေချာတာ: အကုန်လုံး။";
+  }
   if (/research room/.test(system)) {
     return "အဖြေတို: ဒါက စမ်းသပ်ဖို့ ရေးထားတဲ့ အစီရင်ခံစာပါ [1]။\nတွေ့ရှိချက်: AI အစစ် မဟုတ်သေးလို့ အကြောင်းအရာကို အတည်မယူပါနဲ့ [1][2]။\nမသေချာတာ: ရင်းမြစ်တွေ မဖတ်ရသေးဘူး။";
   }

@@ -166,6 +166,9 @@ export function createShield(env = {}, options = {}) {
   const windowMs = options.windowMs || WINDOW_MS_DEFAULT;
   const dailyCap = env.DAILY_AI_CAP ? Number(env.DAILY_AI_CAP) : DAILY_CAP_DEFAULT;
   const ns = env.SHIELD;
+  // Its own class. Sent to SHIELD instead, a charge reached the per-caller limiter, which
+  // read its missing limit as one a second and never counted the day at all.
+  const ledger = env.BUDGET;
 
   /**
    * @returns {Promise<{allowed:boolean, remaining:number, retryAfterSec:number, scope:string}>}
@@ -200,11 +203,11 @@ export function createShield(env = {}, options = {}) {
    * is an availability problem, a budget failure is a money problem.
    */
   async function chargeDaily(cost = 1) {
-    if (!ns || typeof ns.get !== "function") {
+    if (!ledger || typeof ledger.get !== "function") {
       return { allowed: true, remaining: -1, scope: "disabled" };
     }
     try {
-      const stub = ns.get(ns.idFromName("budget:daily"));
+      const stub = ledger.get(ledger.idFromName("budget:daily"));
       const params = new URLSearchParams({ cap: String(dailyCap), cost: String(cost) });
       const response = await stub.fetch(`https://shield.local/charge?${params.toString()}`);
       return await response.json();

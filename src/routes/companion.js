@@ -12,11 +12,13 @@ import { listFacts, formatFacts } from "../storage/owner-facts.js";
 import { createReminder, markReminderSeen } from "../storage/reminders.js";
 import { guardMemoryClaims } from "../ai/honesty.js";
 import { PERSONA, normalizeProfile } from "../../public/companion/persona.js";
+import { readEvents } from "../../public/companion/talk.js";
 import { alternateTurns, buildCompanionPrompt, checkinNote, localClock, storeroomNote, tzOffset, workNote } from "../companion/prompt.js";
 import { createActionFilter } from "../companion/actions.js";
 import { talkChain } from "../companion/models.js";
 import { parseSpokenReminder, wantsReminder } from "../companion/spoken-reminder.js";
 import { SKILL_RULES, activeSkills } from "../lab/skills.js";
+import { learnedBetween, learnedNote, noteGap, progress, recallLessons, shiftRecord } from "../lab/learn.js";
 import { transcribe, MAX_AUDIO_BYTES } from "../companion/listen.js";
 
 /**
@@ -26,6 +28,7 @@ import { transcribe, MAX_AUDIO_BYTES } from "../companion/listen.js";
  *   POST /api/companion/listen         audio in, text out (Whisper on Workers AI)
  *   GET  /api/companion/voice-model    the on-device Burmese voice, proxied
  *   GET  /api/companion/selftest       one real answer to a fixed question
+ *   GET  /api/companion/learned        what it learned by itself since a moment
  *   POST /api/companion/reminder-seen  the page has spoken this reminder
  *
  * The page itself is static: public/companion.html. Personality lives in
@@ -90,7 +93,7 @@ async function* streamReply(env, options, request, signal) {
         if (chunk.type === "delta") spoke = true;
         yield chunk;
       }
-      return;
+      if (spoke || i === chain.length - 1) return; // silence is no answer: ask the next one
     } catch (error) {
       if (spoke || signal?.aborted || error?.code === AiErrorCode.BLOCKED || i === chain.length - 1) throw error;
     }
@@ -100,6 +103,10 @@ async function* streamReply(env, options, request, signal) {
 const REMINDER_CLAIM = /သတိပေး(?:ပေး)?(?:ပါ)?(?:့)?မယ်|မှတ်ထားပေး|reminder is set|I(?:'|’)ll remind/iu;
 // "Doing it for you now". Plain "ရှာနေတယ်" is not enough: people look for jobs, too.
 const WORK_CLAIM = /(?:သုတေသန\s*(?:စ\s*)?လုပ်|(?:ရှာ|ဆောက်)\s*ပေး)(?:ပေး)?\s*နေ(?:ပြီ|ပါပြီ|တယ်|ပါတယ်)/u;
+
+// "နေ့တိုင်း လေ့လာထားမယ်" after being told to learn something.
+const LEARN_WISH = /အောင်|လေ့လာ|သင်ယူ|သင်ထား|\b(?:learn|study)\b/iu;
+const LEARN_CLAIM = /(?:လေ့လာ|သင်ယူ|ကြိုးစား)\s*(?:ထား|နေ|ပေး|သွား|လိုက်|ကြည့်)*(?:ပါ)?(?:့)?မယ်|I(?:'|’)ll (?:learn|study)/iu;
 
 export async function companionHandler(request, ctx = {}) {
   const { env = {}, options = {} } = ctx;
@@ -134,6 +141,9 @@ export async function companionHandler(request, ctx = {}) {
   // Abilities JERVIS built in the lab and the owner switched on. They run on the
   // phone, never here: this only tells the model they exist and hands over the code.
   const skills = env.DB ? await activeSkills(env.DB).catch(() => []) : [];
+  const learned = env.DB && !checkin.on
+    ? await Promise.all([progress(env.DB, now), recallLessons(env.DB, said)]).then(([p, found]) => learnedNote(p, found, now)).catch(() => "")
+    : "";
 
   return createSseResponse({
     request,
@@ -160,6 +170,7 @@ export async function companionHandler(request, ctx = {}) {
         }
       }
       const working = checkin.on ? "" : workNote(body.work);
+      if (learned) notes.push(learned);
       if (working) notes.push(working);
       if (body.stored && !checkin.on) notes.push(storeroomNote(body.stored));
       if (checkin.on) {
@@ -167,7 +178,7 @@ export async function companionHandler(request, ctx = {}) {
         notes.push(checkinNote(PERSONA.topics[Math.floor(pick * PERSONA.topics.length) % PERSONA.topics.length]));
       }
 
-      const ask = (messages, extra = []) =>
+      const ask = (messages, extra = [], speakOnly = false) =>
         streamReply(
           env,
           options,
@@ -181,6 +192,7 @@ export async function companionHandler(request, ctx = {}) {
               canSearch: Boolean(env.TAVILY_API_KEY),
               skills,
               notes: [...notes, ...extra],
+              speakOnly,
             }),
             temperature: 0.6,
             maxTokens: REPLY_TOKENS,
@@ -196,14 +208,14 @@ export async function companionHandler(request, ctx = {}) {
       };
 
       /** Streams one model pass, speaking its words and returning its tool requests. */
-      const pass = async (stream) => {
+      const pass = async (stream, aloud = say) => {
         const filter = createActionFilter({ skills: skills.map((s) => s.name), orders: !checkin.on });
         for await (const chunk of stream) {
-          if (chunk.type === "delta") say(filter.push(chunk.delta));
+          if (chunk.type === "delta") aloud(filter.push(chunk.delta));
           else if (chunk.type === "meta") send("meta", { provider: chunk.provider, model: chunk.model });
           else if (chunk.type === "error") throw new AiError(chunk.code || AiErrorCode.UPSTREAM, chunk.message);
         }
-        say(filter.end());
+        aloud(filter.end());
         return filter.actions;
       };
 
@@ -215,16 +227,18 @@ export async function companionHandler(request, ctx = {}) {
       for (let n = 1; n <= MAX_PASSES && !signal.aborted; n += 1) {
         const last = n === MAX_PASSES;
         const guide = `Answer them now from these results, in spoken sentences.${last ? " No more tools." : " Use one more tool only if something they asked for is still missing."}`;
-        const actions = (await pass(ask(turns, results.length ? [...results, guide] : []))).slice(0, MAX_ACTIONS);
+        const actions = (await pass(ask(turns, results.length ? [...results, guide] : [], last))).slice(0, MAX_ACTIONS);
 
-        // Once outside text has been read, only a harmless order may follow from it.
-        handed = actions.find((a) => (a.order ? n === 1 || a.tool === "store" : a.tool === "skill"));
+        // Once outside text has been read, nothing may follow from it that builds or goes on by itself.
+        handed = actions.find((a) => (a.order ? n === 1 || a.tool === "store" || a.tool === "research" : a.tool === "skill"));
+        const gap = n === 1 && !handed && actions.find((a) => a.gap);
+        if (gap && unlocked && env.DB) send("action", { tool: "gap", ok: await noteGap(env.DB, gap.input, now).catch(() => false) });
         if (handed?.order) send("order", { kind: handed.tool, text: handed.input });
         else if (handed) {
           const { id, name, code } = skills.find((s) => s.name === handed.name);
           send("skill", { id, name, code, input: handed.input });
         }
-        const next = actions.filter((a) => !a.order && a.tool !== "skill" && !tried.has(`${a.tool} ${a.input}`));
+        const next = actions.filter((a) => !a.order && !a.gap && a.tool !== "skill" && !tried.has(`${a.tool} ${a.input}`));
         if (handed || last || !next.length) break;
 
         for (const { tool, input } of next) {
@@ -243,6 +257,23 @@ export async function companionHandler(request, ctx = {}) {
         // Saving a fact quietly needs no second sentence; anything looked up does.
         if (!results.length || (answer.trim() && next.every((a) => a.tool === "remember"))) break;
         if (answer.trim()) say(" ");
+      }
+
+      // A turn that ends without words gets one more chance, with nothing left to do but speak.
+      if (!answer.trim() && !handed && !signal.aborted) {
+        await pass(ask(turns, [...results, "Your last reply had no words in it. Answer them now in one to three spoken sentences, from the results above or what you know. If you do not know, say so."], true));
+      }
+
+      // "I will study it every day", and nothing was started: do it now rather than take it back.
+      const promised = !checkin.on && !handed && !working && !results.length && (WORK_CLAIM.test(answer) || (LEARN_WISH.test(said) && LEARN_CLAIM.test(answer)));
+      if (promised && !signal.aborted) {
+        const orders = await pass(
+          ask(turns, [`You just told them: "${answer.slice(0, 300)}". But you started nothing. Write only the one block that does it, or the word NO if they did not ask for it.`]),
+          () => {}
+        ).catch(() => []);
+        handed = orders.find((a) => a.tool === "learn" || a.tool === "research" || a.tool === "build");
+        if (handed) send("order", { kind: handed.tool, text: handed.input });
+        else if (!WORK_CLAIM.test(answer)) say(" အမှန်တော့ မစရသေးဘူး။ ဘာသာရပ်နာမည်နဲ့ “လေ့လာထား” လို့ ပြောပေး။");
       }
 
       // Promises are checked against what was really written, never against tone.
@@ -268,10 +299,17 @@ export async function companionHandler(request, ctx = {}) {
  * One real answer to a fixed question, by the model and prompt the page uses. A phone or
  * whoever deploys can read it: `/api/ai/selftest` only proves that some model says "ok".
  * No caller text is accepted. `?model=backup` asks the second choice instead.
+ *
+ * Talk goes through the same handler as the page, stream and all: `events` is what the
+ * page would receive. Checks change nothing: they run without the database.
  */
 const CHECKS = {
   limits: "ဘာတွေ မလုပ်နိုင်သေးဘူးလဲ ငါ့ကို စပြော",
   order: "မင်း ခိုင်းတာ မလုပ်နိုင်သေးဘူးလား ဥပမာ သုတေသန လုပ်တာတို့ ဘာတို့",
+  learn: "ငါ programming ကို တတ်ချင်တယ်၊ မင်းလည်း အကုန်သိအောင် လုပ်ထား",
+  english: "Learn everything about programing",
+  unknown: "Zorblatt Quimby ဆိုတဲ့ စာရေးဆရာက ဘယ်သူလဲ",
+  lookup: "မုန့်ဟင်းခါးက ဘယ်ကလာတာလဲ",
   explain: "အိပ်ရေးပျက်ရင် ဘာလို့ ခေါင်းကိုက်တာလဲ ရှင်းပြပါ",
   research: "ကော်ဖီက အိပ်ရေးကို ဘယ်လို ထိခိုက်လဲ ရင်းမြစ်တွေနဲ့ သေချာ ရှာပေးစမ်း",
   code: "ကျပ်သားကို ပိဿာ ပြောင်းပေးတဲ့ စွမ်းရည်၊ ဥပမာ ၂၅၀ ကျပ်သား",
@@ -281,21 +319,36 @@ export async function companionSelftestHandler(request, ctx = {}) {
   const { env = {}, options = {} } = ctx;
   const params = new URL(request.url).searchParams;
   const check = Object.hasOwn(CHECKS, params.get("ask")) ? params.get("ask") : "limits";
-  const blocked = await spendGate(request, env);
-  if (blocked) return blocked;
-
   const chain = talkChain(env);
   const one = params.get("model") === "backup" ? chain[1] || chain[0] : chain[0];
-  const code = check === "code";
   const startedAt = Date.now();
+  if (check !== "code") {
+    const { DB, ...rest } = env;
+    const res = await companionHandler(
+      new Request(request.url, {
+        method: "POST",
+        headers: request.headers,
+        body: JSON.stringify({ messages: [{ role: "user", content: CHECKS[check] }] }),
+      }),
+      { ...ctx, env: { ...rest, COMPANION_MODEL: one.WORKERS_AI_MODEL } }
+    );
+    if (!res.ok) return res;
+    const events = [];
+    let answer = "";
+    for await (const [event, data] of readEvents(res.body)) {
+      if (event === "delta") answer += data.text;
+      else if (event !== "done") events.push([event, data]);
+    }
+    return ok({ asked: CHECKS[check], answer, events, ms: Date.now() - startedAt });
+  }
+
+  const blocked = await spendGate(request, env);
+  if (blocked) return blocked;
   try {
     const { text, model, usage } = await createAi({ ...one, AI_TIMEOUT_MS: "150000", AI_RETRIES: "0" }, options).router.generate(
       normalizeRequest({
-        messages: [{ role: "user", content: code ? `Write a skill that does this: ${CHECKS.code}` : CHECKS[check] }],
-        system: code ? SKILL_RULES : buildCompanionPrompt({ profile: normalizeProfile({}), canSearch: Boolean(env.TAVILY_API_KEY) }),
-        temperature: code ? 0.3 : 0.6,
-        maxTokens: code ? 8_000 : REPLY_TOKENS,
-        thinking: code,
+        messages: [{ role: "user", content: `Write a skill that does this: ${CHECKS.code}` }],
+        system: SKILL_RULES, temperature: 0.3, maxTokens: 8_000, thinking: true,
       }),
       { signal: request.signal }
     );
@@ -304,6 +357,18 @@ export async function companionSelftestHandler(request, ctx = {}) {
     const e = isAiError(error) ? error : new AiError(AiErrorCode.UPSTREAM, "AI request failed");
     return fail(redactForClient(e.message, env), { status: 502, code: e.code, details: { ms: Date.now() - startedAt } });
   }
+}
+
+/** Counts and titles only, for the page's greeting: "မင်းမရှိတုန်း … လေ့လာပြီးပြီ". */
+export async function learnedHandler(request, ctx = {}) {
+  const { env = {} } = ctx;
+  const unauthorized = requireAuth(request, env);
+  if (unauthorized) return unauthorized;
+  const asked = Date.parse(new URL(request.url).searchParams.get("since") || "");
+  const week = Date.now() - 7 * 86_400_000;
+  const since = new Date(Number.isFinite(asked) ? Math.max(asked, week) : week);
+  if (!env.DB) return ok({ lessons: 0, titles: [], skills: [], work: null });
+  return ok({ ...(await learnedBetween(env.DB, since)), work: await shiftRecord(env.DB) });
 }
 
 export async function listenHandler(request, ctx = {}) {

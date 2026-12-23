@@ -8,6 +8,7 @@ is the one place the owner asked to lock (2026-12-22).
 | Password, sessions, try limit | `src/lab/door.js`, `public/lab/key.js` |
 | Skills: rules, parsing, versions | `src/lab/skills.js` |
 | Research: sources, report checks | `src/lab/study.js` |
+| Learning: plans, lessons, gaps, shifts | `src/lab/learn.js` |
 | Storeroom | `public/lab/store.js`, `box.js`, `find.js`, `storeroom.js` |
 | Endpoints | `src/routes/lab.js` |
 | Page | `public/lab.html`, `public/lab/` |
@@ -60,6 +61,27 @@ Burmese report citing `[n]`. The source list comes from the APIs, never from the
 Code removes citations to sources that do not exist and warns about numbers the sources do
 not contain. It cannot tell whether a sentence represents its source fairly: open the link.
 It reads abstracts, not whole papers.
+
+## The learning room
+
+"Learn everything about X" becomes a plan of eight short lessons. The page studies three at once;
+after that the cron goes on by itself (`wrangler.jsonc`: every hour except 02 UTC; two small jobs,
+then about three hours of rest, or another try an hour later if nothing was learned) and plans a deeper stage when one runs out, up to about 64 lessons per subject. Each lesson
+reads the whole start of its Wikipedia article plus abstracts, and is kept only if it cites a source.
+
+- **"Learning" is notes and skills. The AI model underneath does not change.**
+- The next lesson comes from the owner's subject, a plan made from it, or a topic it admitted not
+  knowing. Never from anything it has read: that would let a stranger's page steer an unattended job.
+- At 17 UTC it may write one skill, at most one a week while the last is unused. It is untested until
+  a phone runs it, and only the owner switches it on.
+- Every shift is written down before it starts (`learn_shifts`, the last 200), so the record can tell
+  resting, out of AI, cut short and stopped apart. `public/lab/alive.js` says it in one line: here, in
+  the companion's settings, and in its answers. `GET /api/companion/learned` has it as `work`.
+- If no subject was ever named, the first shift begins with "programming". Deleting it is final.
+- Shifts are charged to the same daily budget as everything else and stop when the AI runs out.
+- Six subjects may be active. Pausing keeps the notes; deleting (two taps) removes them.
+- The site is open, so a stranger talking to the companion could add gap topics. At most 20 wait,
+  and the owner can delete them here.
 
 ## The storeroom
 

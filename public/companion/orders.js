@@ -9,6 +9,7 @@
 /** What is asked when the order came without its subject. The next thing said is the answer. */
 export const ASK = {
   research: "ရတယ်။ ဘာအကြောင်း သုတေသန လုပ်ရမလဲ။",
+  learn: "ရတယ်။ ဘယ်ဘာသာရပ်ကို လေ့လာရမလဲ။",
   build: "ရတယ်။ ဘာလုပ်တတ်တဲ့ စွမ်းရည် ဆောက်ရမလဲ။ ဥပမာ တစ်ခုနဲ့ ပြောပေး။",
   store: "ရတယ်။ ဘာကို သိမ်းရမလဲ၊ ပြောပေး။",
 };
@@ -23,6 +24,16 @@ const end = (source) => new RegExp(`(?:${source})\\s*$`, "iu");
 const RESEARCH = end(
   `(?:သုတေသန|research)${FEW}\\s*(?:လုပ်|ရှာ|ရေး)(?:${PLEASE}|${TAIL})|(?:စုံစမ်း|လေ့လာ)\\s*ပေး${TAIL}|(?<=အကြောင်း\\s*(?:ကို)?\\s*(?:သေချာ)?\\s*)ရှာ(?:ဖွေ)?${PLEASE}`
 );
+// A whole subject, kept up day after day. Without "all of it" or "keep it learned" a
+// "လေ့လာပေး" is one question, and stays research.
+const ALL = "(?:အကုန်(?:လုံး)?|အားလုံး|အစအဆုံး|နေ့တိုင်း|နေ့စဉ်|တစိုက်မတ်မတ်)";
+const DO = `(?:${PLEASE}|${TAIL})`;
+const ABLE = "(?:သိ|တတ်|နားလည်|ကျွမ်းကျင်)\\s*(?:သွား|လာ)?အောင်";
+const SLOWLY = `(?:(?:${ALL}|သေချာ|တဖြည်းဖြည်း)\\s*)*`;
+const LEARN = end(
+  `${SLOWLY}(?:(?:လေ့လာ|သင်ယူ|သင်)\\s*ထား${TAIL}|သင်ယူ${PLEASE}|(?<=${ALL}\\s*)(?:လေ့လာ|သင်ယူ|သင်)${DO}|${ABLE}\\s*${SLOWLY}(?:(?:လေ့လာ|သင်ယူ|ကြိုးစား)${DO}|လုပ်\\s*ထား${TAIL})|${ALL}\\s*${ABLE}\\s*လုပ်${DO})`
+);
+const FOR_ME = /(?:^|\s)(?:ငါ(?!\S)|ငါ့ကို|ငါလည်း|ကျွန်တော်|ကျွန်မ|ကျနော်|ကျမ)/u; // they want to be taught: talk about it
 const BUILD = end(`(?:စွမ်းရည်|skill|ကိရိယာ)${FEW}\\s*(?:တည်ဆောက်|ဆောက်|ဖန်တီး|လုပ်|ရေး)(?:${PLEASE}|${TAIL})`);
 const STORE = end(`(?:သိမ်း|ထည့်|မှတ်)${PLEASE}`);
 const ROOM = /(?:ငါ့?\s*)?(?:သိုလှောင်(?:ခန်း|ရုံ)?|storeroom)\s*(?:ထဲ)?\s*(?:မှာ|ကို|ထဲ)?/iu;
@@ -30,6 +41,7 @@ const NOTE = /(?:^|\s|လို့\s*)မှတ်စု\s*(?:ထဲ)?\s*(?:မ�
 
 const EN = [
   ["research", /^(?:please\s+)?(?:do\s+(?:some\s+)?)?research\s+(?:on\s+|about\s+|into\s+)?(.+)$/i],
+  ["learn", /^(?:please\s+)?(?:(?:learn|study|master)|teach\s+yourself)\s+(?:(?:everything|all|more)\s+)?(?:(?:there\s+is\s+)?(?:to\s+know\s+)?(?:about|on|of)\s+)?(?!(?:hard|well|with|together|from|for|me)\b)(.+)$/i],
   ["build", /^(?:please\s+)?(?:build|make|write)\s+(?:me\s+)?(?:a\s+)?(?:new\s+)?skill\s+(?:that|to|which|for)\s+(.+)$/i],
 ];
 
@@ -37,19 +49,20 @@ const EN = [
 const HELLO = /^(?:(?:ဂျာဗစ်|jervis|jarvis|ဟေ့|ဟေး|ကဲ|အေး|အင်း|ဒါဆို|ဒါနဲ့|ကျေးဇူးပြုပြီး|ငါ့ကို|ငါ့အတွက်|မင်း|please)(?:ရေ)?[\s၊,]+)+/iu;
 const LEFT = /(?:\s*(?:အကြောင်း|နဲ့\s*ပတ်သက်(?:ပြီး|လို့)|နဲ့ပတ်သက်တဲ့|ကို|အတွက်|လို့|ဆိုတာ|သေချာ|၊|,|:|-))+\s*$/u;
 const THIS = /^(?:ဒါ|ဒါလေး|အဲဒါ|အဲ့ဒါ|ဒီဟာ|အဲဒီ|ဒီအဖြေ|ဒီစာ|အဲဒီစာ|ဒီအကြောင်း|ခုန(?:က)?[^၊။]{0,14}|this|that|it)$/iu;
+const ENGLISH_ALL = /^(?:everything|all)$/i;
 const ANY = /^(?:တစ်ခုခု|ဘာမဆို|ဘာပဲဖြစ်ဖြစ်|something|anything)$/iu;
 
 /**
  * @param {string} said
  * @param {{last?: string}} context `last` is what JERVIS said just before: "ဒါကို သိမ်းပေး" means that.
- * @returns {{kind: "research"|"build"|"store", text: string} | null} empty text = the subject is missing; ask
+ * @returns {{kind: "research"|"learn"|"build"|"store", text: string} | null} empty text = the subject is missing; ask
  */
 export function readOrder(said, { last = "" } = {}) {
   const line = String(said || "").normalize("NFC").replace(/\s+/g, " ").replace(/[\s။.!]+$/u, "").trim().replace(HELLO, "");
   if (!line || line.length > 600) return null;
   for (const [kind, pattern] of EN) {
     const m = pattern.exec(line);
-    if (m) return THIS.test(m[1]) ? null : { kind, text: m[1].trim() };
+    if (m) return THIS.test(m[1]) ? null : { kind, text: ANY.test(m[1]) || ENGLISH_ALL.test(m[1]) ? "" : m[1].trim() };
   }
 
   const cut = (pattern) => {
@@ -69,7 +82,15 @@ export function readOrder(said, { last = "" } = {}) {
   if (!found) {
     kind = "research";
     if (ROOM.test(line) || /သိမ်းထား/u.test(line)) return null; // looking in the storeroom, not in the world
-    found = cut(RESEARCH);
+    found = cut(LEARN);
+    if (found && FOR_ME.test(found.text)) {
+      // "ငါ X ကို တတ်ချင်တယ်၊ မင်းလည်း အကုန်သိအောင် လုပ်ထား": the wish is theirs, the order is for JERVIS.
+      const both = /^(?:ငါ(?:လည်း)?|ကျွန်တော်|ကျွန်မ|ကျနော်|ကျမ)\s*(.+?)\s*(?:အကြောင်း|ကို)?\s*(?:တတ်|သိ|လေ့လာ|သင်)ချင်\S*[\s၊,။]+(?:မင်း|နင်|ဂျာဗစ်)(?:လည်း|က)?$/u.exec(found.text);
+      if (!both) return null;
+      found = { text: both[1] };
+    }
+    if (found) kind = "learn";
+    else found = cut(RESEARCH);
   }
   if (!found) return null;
   if (THIS.test(found.text)) return null; // the model knows what was being talked about
