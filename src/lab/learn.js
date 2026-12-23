@@ -211,7 +211,7 @@ async function study(ctx, lesson, topic) {
   // A second try with the same article would only fail again, so it looks for other words.
   const keywords = (!lesson.tries && lesson.keywords) || cleanKeywords(
     /[\u1000-\u109f]/.test(lesson.title) ? await ask(ctx, { system: KEYWORD_RULES, prompt: topic ? `${lesson.title} (${topic})` : lesson.title, maxTokens: 60, temperature: 0 }) : lesson.title
-  );
+  ) || lesson.keywords;
   if (!keywords) return null;
   const { sources } = await gatherSources(keywords, ctx.options);
   const wiki = sources.find((s) => s.from === "Wikipedia");

@@ -311,12 +311,6 @@ jobs:
             } catch { console.log("could not parse the Workers AI body"); }
           '
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Real AI on this branch (temporary)
-        run: timeout 900 node .github/scripts/real.mjs || echo '{"failed":true}' > probe/real.json
-
       # ----------------------------------------------------------- the summary
       - name: Write the report
         run: |
