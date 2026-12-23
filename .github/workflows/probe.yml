@@ -271,18 +271,6 @@ jobs:
           echo "status=$code" >> "$GITHUB_OUTPUT"
           echo "no-token HTTP $unauth | authed HTTP $code"
 
-      # ------------------------------------------- the companion's own model
-      # The slow one: writing a skill thinks first, for longer than a page fetcher
-      # waits. A fixed question and its answer; nothing private is in either.
-      - name: Have the live site write one skill
-        env:
-          URL: ${{ steps.url.outputs.url }}
-        run: |
-          if [ -z "$URL" ]; then echo "no url"; exit 0; fi
-          for try in 1 2; do
-            curl -sS --max-time 200 -w '\nHTTP %{http_code} in %{time_total}s\n' "$URL/api/companion/selftest?ask=code&try=$try" || true
-          done | tee probe/skill.txt
-
       # ------------------------------------------------------------- workers ai
       - name: Ask Workers AI a real Burmese question
         id: ai
