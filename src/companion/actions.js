@@ -3,6 +3,9 @@ import { parseAction } from "../tools/agent.js";
 const OPEN = "[[ACTION]]";
 const CLOSE = "[[/ACTION]]";
 
+/** Work the page does with the owner's key: the server only hands the order over. */
+const ORDERS = ["research", "build", "store"];
+
 /**
  * Splits a token stream into words to speak and tool requests to run.
  *
@@ -10,14 +13,18 @@ const CLOSE = "[[/ACTION]]";
  * is not a cosmetic bug: it is read out loud. Anything that could still turn into
  * a marker is held back until it cannot.
  */
-export function createActionFilter({ skills = [] } = {}) {
+export function createActionFilter({ skills = [], orders = true } = {}) {
   let held = "";
   const actions = [];
 
-  /** A lab skill: {"tool":"skill","input":"NAME: what to give it"}, known names only. */
-  function parseSkill(json) {
+  /** An order, or a lab skill: {"tool":"skill","input":"NAME: what to give it"}, known names only. */
+  function parseOwn(json) {
     try {
       const { tool, input } = JSON.parse(json);
+      if (ORDERS.includes(tool)) {
+        const text = typeof input === "string" ? input.trim().slice(0, 600) : "";
+        return orders && text ? { tool, input: text, order: true } : null;
+      }
       const m = tool === "skill" && /^\s*([a-z0-9-]+)\s*:([\s\S]*)$/.exec(input);
       return m && skills.includes(m[1]) ? { tool, name: m[1], input: m[2].trim().slice(0, 300) } : null;
     } catch {
@@ -41,7 +48,7 @@ export function createActionFilter({ skills = [] } = {}) {
       held = held.slice(at);
       const end = held.indexOf(CLOSE);
       if (end === -1) return out;
-      const action = parseSkill(held.slice(OPEN.length, end)) || parseAction(held.slice(0, end + CLOSE.length)).action;
+      const action = parseOwn(held.slice(OPEN.length, end)) || parseAction(held.slice(0, end + CLOSE.length)).action;
       if (action) actions.push(action);
       held = held.slice(end + CLOSE.length);
     }

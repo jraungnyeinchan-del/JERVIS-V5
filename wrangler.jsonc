@@ -134,8 +134,8 @@
     // API keys are NEVER here. Set them with `wrangler secret put`.
     "GEMINI_MODEL": "gemini-3.8-flash",
     "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    // The talking companion only: SEA-LION lists Burmese as a supported language.
-    "COMPANION_MODEL": "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+    // The companion and the lab. See src/companion/models.js for why this one.
+    "COMPANION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
     "GROQ_MODEL": "llama-3.3-70b-versatile",
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
@@ -251,8 +251,8 @@
 
         "GEMINI_MODEL": "gemini-3.8-flash",
         "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-        // The talking companion only: SEA-LION lists Burmese as a supported language.
-        "COMPANION_MODEL": "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+        // The companion and the lab. See src/companion/models.js for why this one.
+        "COMPANION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
         "GROQ_MODEL": "llama-3.3-70b-versatile",
 
         // Tighter than production on purpose: surface real failures instead of

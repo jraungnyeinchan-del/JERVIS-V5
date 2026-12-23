@@ -49,6 +49,9 @@ function scriptedReply(messages) {
   if (/RESULT: the reminder/.test(system)) return "အေး၊ မှတ်ထားလိုက်ပြီ။ အချိန်ကျရင် ငါ ပြောမယ်နော်။";
   if (/gave no clear time/.test(system)) return "ရတယ်၊ ဘယ်အချိန်လောက် သတိပေးရမလဲ။";
   if (/THEY HAVE BEEN QUIET/.test(system)) return "ဒါနဲ့ ဒီနေ့ ဘာစားပြီးပြီလဲ။";
+  // Not a plain order (public/companion/orders.js), so the model has to place it.
+  if (/စုံစမ်းစေချင်/.test(said)) return '[[ACTION]]{"tool":"research","input":"ကော်ဖီက အိပ်ရေးကို ဘယ်လို ထိခိုက်လဲ"}[[/ACTION]]';
+  if (/အရှည်/.test(said)) return "ဒါက အဖြေရှည်တစ်ခုကို ဖုန်းမျက်နှာပြင်မှာ ဘယ်လို မြင်ရမလဲ စမ်းတာပါ။ ".repeat(9);
   if (/[A-Za-z]{3}/.test(said) && !/[\u1000-\u109f]/.test(said)) return "I hear you. This is a rehearsal reply, so the real AI is not answering yet.";
   return `“${said.slice(0, 60)}” လို့ ပြောတာ ကြားတယ်။ ဒါက စမ်းသပ်ဖို့ ရေးထားတဲ့ အဖြေပါ။ AI အစစ် မဟုတ်သေးဘူး။`;
 }

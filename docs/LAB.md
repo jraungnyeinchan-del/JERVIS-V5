@@ -82,3 +82,4 @@ An opened box is read directly, without copying it back.
 - The Main password gates the page, not the bytes: it does not encrypt what is on the device.
 - The companion looks here only when told to ("သိုလှောင်ခန်း", "သိမ်းထား") and only with the lab
   unlocked in that tab. It then sends the AI at most three pieces of 600 characters.
+  Told to ("ဒါကို သိမ်းထားပေး"), it also puts notes here. Adding needs no password; looking does.

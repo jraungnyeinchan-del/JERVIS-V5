@@ -30,7 +30,7 @@
   </button>
   <p id="status" role="status">နားနေတယ်</p>
   <p id="heard"></p>
-  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ မင်း “နားမယ်” လို့ ပြောတဲ့အထိ ငါ ဆက်ပြောနေမယ်။</p>
+  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ “နားမယ်” လို့ ပြောတဲ့အထိ နားထောင်နေမယ်။ ခိုင်းလို့လည်း ရတယ်၊ ဥပမာ “ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး”။</p>
 
   <section id="voiceOffer" hidden>
     <p>ဒီဖုန်းမှာ မြန်မာအသံ မရှိသေးဘူး။ တစ်ခါပဲ ဒေါင်းရမယ်၊ ၅၀ MB လောက် ရှိတယ်။ Wi-Fi နဲ့ ဒေါင်းတာ ကောင်းတယ်။</p>
@@ -42,12 +42,34 @@
 </main>
 
 <footer>
+  <ul id="work" aria-label="လုပ်နေတာတွေ" aria-live="polite"></ul>
   <button type="button" class="main" id="toggle">စကားပြောမယ်</button>
   <form id="typed">
     <input id="text" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="စာနဲ့ ပြောမယ်" aria-label="စာနဲ့ ပြောရန်">
     <button type="submit" class="quiet">ပို့</button>
   </form>
 </footer>
+
+<dialog id="door" aria-labelledby="doorTitle">
+  <form id="doorForm">
+    <h2 id="doorTitle">Main စကားဝှက်</h2>
+    <p>သုတေသန၊ စွမ်းရည်ဆောက်တာနဲ့ သိုလှောင်ခန်းကို ဖွင့်ဖို့ပါ။ ဒီ tab ပိတ်တဲ့အထိ တစ်ခါပဲ ရိုက်ရမယ်။</p>
+    <input type="password" id="pass" autocomplete="current-password" aria-label="Main စကားဝှက်" required>
+    <p id="doorNote" class="note" role="alert"></p>
+    <div class="row">
+      <button type="submit" class="main" id="doorGo">ဖွင့်မယ်</button>
+      <button type="button" class="quiet" id="doorNo">နောက်မှ</button>
+    </div>
+    <p class="links"><a href="/lab">ဓာတ်ခွဲခန်း</a></p>
+  </form>
+</dialog>
+
+<dialog id="reportBox" aria-labelledby="reportTitle">
+  <h2 id="reportTitle"></h2>
+  <p id="reportText"></p>
+  <ol id="reportSources"></ol>
+  <button type="button" class="main" id="closeReport">ပိတ်မယ်</button>
+</dialog>
 
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form method="dialog">

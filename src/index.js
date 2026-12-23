@@ -55,6 +55,7 @@ import {
   companionHandler,
   listenHandler,
   voiceModelHandler,
+  companionSelftestHandler,
   reminderSeenHandler,
 } from "./routes/companion.js";
 import * as lab from "./routes/lab.js";
@@ -184,6 +185,7 @@ function buildRouter() {
   router.post("/api/companion", companionHandler);
   router.post("/api/companion/listen", listenHandler);
   router.get("/api/companion/voice-model", voiceModelHandler);
+  router.get("/api/companion/selftest", companionSelftestHandler);
   router.post("/api/companion/reminder-seen", reminderSeenHandler);
 
   // THE LAB — JERVIS builds, tests and repairs its own skills, and researches

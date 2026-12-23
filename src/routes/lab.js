@@ -1,8 +1,9 @@
 import { readJsonBody } from "../http/body.js";
 import { ok, fail } from "../http/response.js";
 import { createAi, normalizeRequest } from "../ai/index.js";
-import { isAiError } from "../ai/errors.js";
-import { spendGate, COMPANION_DEFAULT_MODEL } from "./companion.js";
+import { AiErrorCode, isAiError } from "../ai/errors.js";
+import { spendGate } from "./companion.js";
+import { codeChain, talkChain } from "../companion/models.js";
 import { changeMain, doorStatus, enter, isInside, leave, setMain, validKey, validSalt } from "../lab/door.js";
 import {
   SKILL_RULES, deleteSkill, fixRequest, getSkill, listSkills, markPassed, parseDraft, saveSkill, switchSkill,
@@ -52,19 +53,19 @@ function inside(handler, { ai = false } = {}) {
   };
 }
 
-/** One whole answer. `burmese` asks SEA-LION first; code goes to the normal chain. */
-async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, burmese = false }) {
-  const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature });
+/** One whole answer, from the first model in `chain` that gives one. */
+async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false }) {
+  const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature, thinking });
   // A long Burmese report takes longer than a chat turn; retrying would only double it.
-  const patient = { ...env, AI_TIMEOUT_MS: "90000", AI_RETRIES: "0" };
-  const plain = () => createAi(patient, options).router.generate(request, { signal });
-  if (!burmese) return (await plain()).text;
-  try {
-    const model = env.COMPANION_MODEL || COMPANION_DEFAULT_MODEL;
-    return (await createAi({ ...patient, WORKERS_AI_MODEL: model }, options).router.generate(request, { signal })).text;
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    return (await plain()).text;
+  const patient = { ...env, AI_TIMEOUT_MS: thinking ? "150000" : "90000", AI_RETRIES: "0" };
+  const tries = chain(patient);
+  for (const [i, one] of tries.entries()) {
+    try {
+      return (await createAi(one, options).router.generate(request, { signal })).text;
+    } catch (error) {
+      // A refusal is an answer: another model is not asked to overrule it.
+      if (signal?.aborted || error.code === AiErrorCode.BLOCKED || i === tries.length - 1) throw error;
+    }
   }
 }
 
@@ -110,7 +111,10 @@ export async function labLeaveHandler(request, { env = {} } = {}) {
 export const labSkillsHandler = inside(async (_, { db }) => ok({ skills: await listSkills(db) }));
 
 async function writeSkill(ctx, { prompt, wish, previous = null, temperature = 0.3 }) {
-  const answer = await ask(ctx, { system: SKILL_RULES, prompt, maxTokens: 2_000, temperature });
+  const answer = await ask(ctx, {
+    // Thinking first is what gets the expected answers in the tests right.
+    system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking: true,
+  });
   const { draft, problem } = parseDraft(answer);
   if (problem) return fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
   // An attempt that never worked is no version to go back to, so the chain skips it. The
@@ -141,7 +145,7 @@ export const labFixHandler = inside(
   async (body, ctx) => {
     const previous = rowId(body.id) && (await getSkill(ctx.db, body.id));
     if (!previous) return fail("No such skill.", { status: 404, code: "not_found" });
-    return writeSkill(ctx, { 
+    return writeSkill(ctx, {
       prompt: fixRequest(previous, body.failures, body.fresh === true),
       wish: previous.wish,
       previous,
@@ -165,7 +169,6 @@ export const labIdeaHandler = inside(
       prompt: have.length ? `You already have these, choose something different: ${have.join(", ")}` : "You have no skills yet.",
       maxTokens: 200,
       temperature: 0.9,
-      burmese: true,
     });
     const wish = words(idea.replace(/[*#`]/g, ""), 400);
     return wish.length < 4 ? fail("No idea came back.", { status: 502, code: "bad_draft" }) : ok({ wish });
@@ -197,10 +200,10 @@ export const labReportsHandler = inside(async (_, { db }) => ok({ reports: await
 export const labResearchHandler = inside(
   async (body, ctx) => {
     const question = words(body.question, 500);
-    if (question.length < 4) return BAD("Ask a question.");
+    if (question.length < 2) return BAD("Ask a question.");
     const keywords = cleanKeywords(
       /[\u1000-\u109f]/.test(question)
-        ? await ask(ctx, { system: KEYWORD_RULES, prompt: question, maxTokens: 60, temperature: 0, burmese: true })
+        ? await ask(ctx, { system: KEYWORD_RULES, prompt: question, maxTokens: 60, temperature: 0 })
         : question
     );
     if (!keywords) return fail("No search words came back.", { status: 502, code: "bad_draft" });
@@ -209,7 +212,7 @@ export const labResearchHandler = inside(
     if (!sources.length) return fail("Nothing was found.", { status: 404, code: "no_sources", details: { keywords } });
 
     const answer = await ask(ctx, {
-      system: REPORT_RULES, prompt: reportRequest(question, sources), maxTokens: 1_500, burmese: true,
+      system: REPORT_RULES, prompt: reportRequest(question, sources), maxTokens: 2_000,
     });
     const { report, cited, unsupported } = checkReport(answer, question, sources);
     if (!report) return fail("No report came back.", { status: 502, code: "bad_draft" });

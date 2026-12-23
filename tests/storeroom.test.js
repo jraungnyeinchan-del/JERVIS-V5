@@ -79,7 +79,7 @@ test("companion: it answers from what the phone found, and is told when it is lo
   assert.match(await ask([{ title: "ကား", box: "b.jbox" }]), /in the box file b\.jbox/);
   assert.match(await ask([]), /nothing matched/);
   assert.match(await ask("locked"), /locked/);
-  assert.doesNotMatch(await ask(undefined), /storeroom/);
+  assert.doesNotMatch(await ask(undefined), /storeroom (?:was searched|is locked)/);
 });
 
 test("page: every id the storeroom uses exists", async () => {

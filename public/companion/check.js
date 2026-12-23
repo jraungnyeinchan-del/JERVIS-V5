@@ -6,7 +6,7 @@ import { readEvents } from "./talk.js";
 import { toWav } from "./vad.js";
 
 /**
- * THE MIRROR. Whoever builds this cannot hear it: SEA-LION, Whisper and the
+ * THE MIRROR. Whoever builds this cannot hear it: the talking model, Whisper and the
  * Burmese voice only exist on the deployed site and on the owner's phone. So the
  * phone tests all three against each other and writes a report to paste back.
  *
