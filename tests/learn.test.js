@@ -113,6 +113,7 @@ test("learn: notes without a source are not kept; a lesson that never works is p
   for (let i = 0; i < 3; i += 1) assert.notEqual((await learnNext(ctx, { now: later(i) })).lesson.state, "done");
   const [course] = await listCourses(ctx.db);
   assert.deepEqual([course.lessons[0].state, course.lessons[1].state, course.done], ["skipped", "waiting", 0]);
+  assert.match(ctx.ai.asked.filter((a) => a.kind === "notes")[1].prompt, /tea culture/, "the second try reads something else");
 });
 
 test("learn: running out of AI is not held against the lesson", async () => {

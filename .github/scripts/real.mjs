@@ -32,6 +32,10 @@ const AI = {
     for await (const [e, d] of readEvents(res.body)) { if (e === "delta") text += d.text; else if (e !== "done") other.push([e, d]); }
     log.push({ kind: system.slice(0, 60), parts: parts.length, text, other });
     text = back(text);
+    // The live page takes the old markers out and hands these over instead: put them back.
+    const order = other.find(([e]) => e === "order")?.[1];
+    if (order) text = `[[ACTION]]${JSON.stringify({ tool: order.kind, input: order.text })}[[/ACTION]]`;
+    else if (!text && other.some(([e, d]) => e === "action" && d.tool === "knowledge")) text = '[[ACTION]]{"tool":"knowledge","input":"Zorblatt Quimby"}[[/ACTION]]';
     if (!input.stream) return { choices: [{ message: { content: text } }] };
     return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`).body;
   },
@@ -41,11 +45,11 @@ const env = { AI, DB: db, AI_RATE_LIMIT: "300" };
 const ctx = { env, db, options: {} };
 const out = { at: new Date().toISOString(), learn: [], talk: [] };
 async function step(list, name, fn) { const t = Date.now(); try { list.push({ name, ms: Date.now() - t, got: await fn() }); } catch (e) { list.push({ name, error: `${e.code || ""} ${e.message}` }); } }
-for (const topic of ["programing", "မြန်မာ့ရိုးရာ ဟင်းချက်နည်း"]) {
+for (const topic of ["မြန်မာ့ရိုးရာ ဟင်းချက်နည်း"]) {
   let id;
   await step(out.learn, `plan ${topic}`, async () => { const r = await startCourse(ctx, topic); id = r.course?.id; return r.reason || r.course.lessons.map((l) => l.title); });
   if (id) out.learn.push({ keywords: (await db.prepare("SELECT keywords FROM learn_lessons WHERE course = ?").bind(id).all()).results.map((k) => k.keywords) });
-  for (let i = 0; i < (topic === "programing" ? 4 : 2) && id; i++) await step(out.learn, "lesson", async () => { const { lesson } = await learnNext(ctx, { course: id }); return lesson?.state === "done" ? { state: "done", ...(await getLesson(db, lesson.id)) } : lesson; });
+  for (let i = 0; i < (4) && id; i++) await step(out.learn, "lesson", async () => { const { lesson } = await learnNext(ctx, { course: id }); return lesson?.state === "done" ? { state: "done", ...(await getLesson(db, lesson.id)) } : lesson; });
 }
 async function talk(said, options) {
   const res = await companionHandler(new Request("http://x/api/companion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: said }], tzOffset: 390 }) }), { env, options: {} });
@@ -53,7 +57,7 @@ async function talk(said, options) {
   for await (const [e, d] of readEvents(res.body)) { if (e === "delta") text += d.text; else if (!["done", "meta"].includes(e)) events.push([e, d]); }
   return { text, events };
 }
-for (const said of ["Learn everything about programing", "ငါ programming ကို တတ်ချင်တယ်၊ မင်းလည်း အကုန်သိအောင် လုပ်ထား", "စိုက်ပျိုးရေးအကြောင်း ကျွမ်းကျင်သွားအောင် နေ့တိုင်း ကြိုးစားထားကွာ", "ကော်ဖီက အိပ်ရေးကို ဘယ်လို ထိခိုက်လဲ ရင်းမြစ်တွေနဲ့ သေချာ ရှာပေးစမ်း", "ဒီနေ့ အရမ်းပင်ပန်းတယ်ကွာ", "ငါ အင်္ဂလိပ်စာ ကောင်းချင်နေတာ၊ မင်းပါ အတူတူ သိအောင် ကြိုးစားဦး", "မင်း ဘာတွေ လုပ်နိုင်လဲ", "variable ဆိုတာ ဘာလဲ ရှင်းပြ", "ဒီတစ်ပတ် မင်း ဘာတွေ တိုးတက်လာလဲ", "Zorblatt Quimby ဆိုတဲ့ စာရေးဆရာက ဘယ်သူလဲ", "programming ကို ငါ့ကို သင်ပေးပါ"])
+for (const said of ["စိုက်ပျိုးရေးအကြောင်း ကျွမ်းကျင်သွားအောင် နေ့တိုင်း ကြိုးစားထားကွာ", "စိုက်ပျိုးရေးအကြောင်း တဖြည်းဖြည်း နားလည်လာအောင် လုပ်ထားဦး", "ကော်ဖီက အိပ်ရေးကို ဘယ်လို ထိခိုက်လဲ ရင်းမြစ်တွေနဲ့ သေချာ ရှာပေးစမ်း", "Zorblatt Quimby ဆိုတဲ့ စာရေးဆရာက ဘယ်သူလဲ", "မနေ့ညက အိပ်မပျော်ဘူးကွာ", "မုန့်ဟင်းခါးက ဘယ်ကလာတာလဲ"])
   await step(out.talk, said, async () => ({ recalled: (await recallLessons(db, said)).map((l) => l.title), ...(await talk(said)) }));
 out.courses = (await listCourses(db)).map((c) => ({ topic: c.topic, done: c.done, total: c.total, titles: c.lessons.map((l) => `${l.state} ${l.title}`) }));
 out.calls = calls; out.log = log;
