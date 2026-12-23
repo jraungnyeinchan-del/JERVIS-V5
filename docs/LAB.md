@@ -65,8 +65,8 @@ It reads abstracts, not whole papers.
 ## The learning room
 
 "Learn everything about X" becomes a plan of eight short lessons. The page studies three at once;
-after that the cron goes on by itself (`wrangler.jsonc`: 05, 09, 13, 17 and 21 UTC, two small jobs
-each) and plans a deeper stage when one runs out, up to about 64 lessons per subject. Each lesson
+after that the cron goes on by itself (`wrangler.jsonc`: every hour except 02 UTC; two small jobs,
+then about three hours of rest, or another try an hour later if nothing was learned) and plans a deeper stage when one runs out, up to about 64 lessons per subject. Each lesson
 reads the whole start of its Wikipedia article plus abstracts, and is kept only if it cites a source.
 
 - **"Learning" is notes and skills. The AI model underneath does not change.**
@@ -74,6 +74,10 @@ reads the whole start of its Wikipedia article plus abstracts, and is kept only 
   knowing. Never from anything it has read: that would let a stranger's page steer an unattended job.
 - At 17 UTC it may write one skill, at most one a week while the last is unused. It is untested until
   a phone runs it, and only the owner switches it on.
+- Every shift is written down before it starts (`learn_shifts`, the last 200), so the record can tell
+  resting, out of AI, cut short and stopped apart. `public/lab/alive.js` says it in one line: here, in
+  the companion's settings, and in its answers. `GET /api/companion/learned` has it as `work`.
+- If no subject was ever named, the first shift begins with "programming". Deleting it is final.
 - Shifts are charged to the same daily budget as everything else and stop when the AI runs out.
 - Six subjects may be active. Pausing keeps the notes; deleting (two taps) removes them.
 - The site is open, so a stranger talking to the companion could add gap topics. At most 20 wait,

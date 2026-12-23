@@ -1,3 +1,4 @@
+import { workLine } from "./alive.js";
 import { dayPart } from "../companion/persona.js";
 import { runSkill, testSkill } from "../companion/skill-runner.js";
 import { labApi, oneAtATime, session } from "./api.js";
@@ -477,7 +478,8 @@ function courseCard(course, open) {
 }
 
 async function loadCourses(openId) {
-  const { courses, week } = await api("/learn", { method: "GET" });
+  const { courses, week, work: shifts } = await api("/learn", { method: "GET" });
+  $("alive").textContent = `သူ့ဘာသာ လေ့လာတဲ့ အလုပ်: ${workLine(shifts)}။`;
   $("week").textContent = `ဒီ ၇ ရက်အတွင်း: သင်ခန်းစာ ${week.lessons} ခု လေ့လာပြီး၊ စွမ်းရည်အသစ် ${week.skills.length} ခု ဖွင့်ထားတယ်။`;
   $("courses").replaceChildren(
     ...(courses.length ? courses.map((c) => courseCard(c, c.id === openId)) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။ အပေါ်မှာ ဘာသာရပ်တစ်ခု ပေးကြည့်ပါ။" })])

@@ -1,3 +1,4 @@
+import { workLine } from "../lab/alive.js";
 import { PERSONA, TONES, dayPart, normalizeProfile } from "./persona.js";
 import { createEars } from "./ears.js";
 import { createMouth } from "./mouth.js";
@@ -525,7 +526,8 @@ let grown = "";
 async function lookBack() {
   const since = me.seenAt;
   try {
-    const { lessons, titles, skills } = await (await fetch(`/api/companion/learned?since=${encodeURIComponent(since || "")}`)).json();
+    const { lessons, titles, skills, work: shifts } = await (await fetch(`/api/companion/learned?since=${encodeURIComponent(since || "")}`)).json();
+    $("alive").textContent = `သူ့ဘာသာ လေ့လာတဲ့ အလုပ်: ${workLine(shifts)}။`;
     if (since && lessons) grown = `အရင်တစ်ခါ တွေ့ပြီးကတည်းက “${titles[0]}”${lessons > 1 ? ` အပါအဝင် သင်ခန်းစာ ${lessons} ခု` : " ကို"} လေ့လာပြီးပြီ။`;
     if (since && skills?.length) grown += ` “${skills[0]}” စွမ်းရည်လည်း ရထားတယ်။`;
     me.seenAt = new Date().toISOString();

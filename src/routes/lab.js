@@ -6,7 +6,7 @@ import { changeMain, doorStatus, enter, isInside, leave, setMain, validKey, vali
 import { deleteSkill, fixRequest, getSkill, listSkills, markPassed, switchSkill } from "../lab/skills.js";
 import { ask, makeSkill, thinkOfSkill } from "../lab/make.js";
 import {
-  MAX_COURSES, getLesson, learnNext, learnedBetween, listCourses, removeCourse, setCourseState, startCourse, untestedOwn,
+  MAX_COURSES, getLesson, learnNext, learnedBetween, listCourses, removeCourse, setCourseState, shiftRecord, startCourse, untestedOwn,
 } from "../lab/learn.js";
 import {
   KEYWORD_RULES, REPORT_RULES, checkReport, cleanKeywords, deleteReport, gatherSources, listReports, reportRequest, saveReport,
@@ -187,7 +187,7 @@ export const labReportDeleteHandler = inside(async (body, { db }) => {
 
 export const labLearnListHandler = inside(async (_, { db }) => {
   const week = new Date(Date.now() - 7 * 86_400_000);
-  return ok({ courses: await listCourses(db), week: await learnedBetween(db, week), untested: await untestedOwn(db) });
+  return ok({ courses: await listCourses(db), week: await learnedBetween(db, week), untested: await untestedOwn(db), work: await shiftRecord(db) });
 });
 
 export const labLearnHandler = inside(

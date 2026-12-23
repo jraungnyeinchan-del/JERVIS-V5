@@ -123,9 +123,10 @@
   // ---------------------------------------------------------------------
   "triggers": {
     // One trigger for all of it: a free account has five in total. 02 is the study above.
-    // The other hours learn the owner's own subjects (src/lab/learn.js): what they read
-    // can never choose the next lesson either. 17 also builds a skill when one is wanted.
-    "crons": ["0 2,5,9,13,17,21 * * *"]
+    // Every other hour it learns the owner's own subjects (src/lab/learn.js), or notes that
+    // it is resting: what it reads can never choose the next lesson either. 17 also builds a
+    // skill when one is wanted. Hourly, so a silent clock is noticed soon.
+    "crons": ["0 * * * *"]
   },
 
   "vars": {

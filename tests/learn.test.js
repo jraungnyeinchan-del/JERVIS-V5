@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { workLine } from "../public/lab/alive.js";
 import worker from "../src/index.js";
 import { callWorker } from "./helpers.js";
 import { memoryD1 } from "../scripts/memory-d1.mjs";
 import { resetCompanionRateLimits } from "../src/routes/companion.js";
 import {
   getLesson, learnNext, learnedBetween, learnedNote, listCourses, noteGap, parsePlan, progress, recallLessons, removeCourse,
-  runLearnShift, setCourseState, startCourse, untestedOwn,
+  runLearnShift, setCourseState, shiftRecord, startCourse, untestedOwn,
 } from "../src/lab/learn.js";
 
 const NOW = new Date("2026-12-22T09:00:00Z");
@@ -186,4 +187,48 @@ test("learn: the companion answers from its notes, and writes down what it could
   assert.equal(systems.length, 1, "a gap needs no second answer");
   assert.doesNotMatch(text, /ACTION/);
   assert.equal((await listCourses(ctx.db)).find((c) => c.kind === "gaps").lessons[0].title, "Bagan temples");
+});
+
+test("learn: with no subject named it begins by itself, once, within what one run is allowed", async () => {
+  const ctx = school();
+  let queries = 0;
+  let requests = 0;
+  const env = { ...ctx.env, DB: { ...ctx.db, prepare: (sql) => (queries++, ctx.db.prepare(sql)) } };
+  const options = { fetchImpl: (...a) => (requests++, fetchImpl(...a)) };
+  const did = await runLearnShift({ env, now: NOW, options });
+  assert.equal(did.lessons.length, 2);
+  const [course] = await listCourses(ctx.db);
+  assert.deepEqual([course.topic, course.done], ["programming", 2]);
+  assert.ok(queries < 45, `D1: ${queries}`);
+  assert.ok(requests + ctx.ai.asked.length < 45, `requests: ${requests}`);
+  await removeCourse(ctx.db, course.id);
+  await runLearnShift({ env, now: later(4), options });
+  assert.equal((await listCourses(ctx.db)).length, 0, "deleting it is final");
+  assert.equal((await shiftRecord(ctx.db)).last.note, "nothing");
+});
+
+test("learn: it rests after learning, but tries again within the hour after learning nothing", async () => {
+  let down = true;
+  const ctx = school(fakeAi({ notes: () => { if (down) throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); return NOTES; } }));
+  const env = { ...ctx.env, DB: ctx.db };
+  const shift = (hours) => runLearnShift({ env, now: later(hours), options: ctx.options });
+  assert.match(workLine(await shiftRecord(ctx.db), NOW), /တစ်ခါမှ မလုပ်ရသေး/);
+  await shift(0);
+  assert.match(workLine(await shiftRecord(ctx.db), later(0.5)), /AI သုံးခွင့် ကုန်/);
+  down = false;
+  assert.equal((await shift(1)).lessons.length, 2);
+  assert.match(workLine(await shiftRecord(ctx.db), later(1.5)), /လွန်ခဲ့တဲ့ 30 မိနစ်က သင်ခန်းစာ 2 ခု/);
+  const asked = ctx.ai.asked.length;
+  assert.equal((await shift(2)).lessons.length, 0);
+  assert.equal(ctx.ai.asked.length, asked, "resting costs no AI");
+  assert.match(workLine(await shiftRecord(ctx.db), later(2)), /နားနေတယ်/);
+  assert.equal((await shift(4)).lessons.length, 2);
+  assert.match(workLine(await shiftRecord(ctx.db), later(9)), /ရပ်နေပုံရတယ်/);
+
+  await ctx.db.prepare("INSERT INTO learn_shifts (at) VALUES (?)").bind(later(9).toISOString()).run();
+  assert.match(workLine(await shiftRecord(ctx.db), later(9.1)), /အခု လေ့လာနေတယ်/);
+  assert.match(workLine(await shiftRecord(ctx.db), later(9.5)), /တစ်ဝက်နဲ့ ပြတ်/);
+  const { body } = await callWorker("/api/companion/learned", { env });
+  assert.equal(body.work.last.ended, null);
+  assert.equal(body.work.learned.lessons, 2);
 });

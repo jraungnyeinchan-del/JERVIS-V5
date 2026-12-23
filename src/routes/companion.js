@@ -18,7 +18,7 @@ import { createActionFilter } from "../companion/actions.js";
 import { talkChain } from "../companion/models.js";
 import { parseSpokenReminder, wantsReminder } from "../companion/spoken-reminder.js";
 import { SKILL_RULES, activeSkills } from "../lab/skills.js";
-import { learnedBetween, learnedNote, noteGap, progress, recallLessons } from "../lab/learn.js";
+import { learnedBetween, learnedNote, noteGap, progress, recallLessons, shiftRecord } from "../lab/learn.js";
 import { transcribe, MAX_AUDIO_BYTES } from "../companion/listen.js";
 
 /**
@@ -142,7 +142,7 @@ export async function companionHandler(request, ctx = {}) {
   // phone, never here: this only tells the model they exist and hands over the code.
   const skills = env.DB ? await activeSkills(env.DB).catch(() => []) : [];
   const learned = env.DB && !checkin.on
-    ? await Promise.all([progress(env.DB, now), recallLessons(env.DB, said)]).then(([p, found]) => learnedNote(p, found)).catch(() => "")
+    ? await Promise.all([progress(env.DB, now), recallLessons(env.DB, said)]).then(([p, found]) => learnedNote(p, found, now)).catch(() => "")
     : "";
 
   return createSseResponse({
@@ -367,8 +367,8 @@ export async function learnedHandler(request, ctx = {}) {
   const asked = Date.parse(new URL(request.url).searchParams.get("since") || "");
   const week = Date.now() - 7 * 86_400_000;
   const since = new Date(Number.isFinite(asked) ? Math.max(asked, week) : week);
-  if (!env.DB) return ok({ lessons: 0, titles: [], skills: [] });
-  return ok(await learnedBetween(env.DB, since));
+  if (!env.DB) return ok({ lessons: 0, titles: [], skills: [], work: null });
+  return ok({ ...(await learnedBetween(env.DB, since)), work: await shiftRecord(env.DB) });
 }
 
 export async function listenHandler(request, ctx = {}) {
