@@ -151,13 +151,15 @@ export function fixRequest(skill, failures, fresh = false, material = "") {
       ? "Patching this has not worked. Forget that code and write it again a different, simpler way."
       : "Find the real cause. Usually the code is wrong: fix the code.",
     ...(/^KNOWN TO BE TRUE/m.test(material)
-      ? ["The library was checked by hand and is right. If the code calls it correctly and a test that is not among the known",
-         "facts still disagrees, that test was a guess: correct its expected answer to what the library gives."]
-      : /^LIBRARY /m.test(material)
-      ? ["If the code calls the library correctly and the library still contradicts a certain fact or its own README, the library is",
-         "broken: never change the test to suit it. Answer with only this line instead:  WRONG LIBRARY: its-name"]
-      : []),
-    "Keep every test. Change one only if its expected answer is itself wrong. Return the whole skill",
+      ? ["The library was checked by hand and is right. A failed test whose value is not among the known facts was a guess of",
+         "yours: LEAVE THAT TEST OUT, do not repeat it. Keep the tests of known facts, and add one if there are none. Return the whole skill"]
+      : [
+          ...(/^LIBRARY /m.test(material)
+            ? ["If the code calls the library correctly and the library still contradicts a certain fact or its own README, the library is",
+               "broken: never change the test to suit it. Answer with only this line instead:  WRONG LIBRARY: its-name"]
+            : []),
+          "Keep every test. Change one only if its expected answer is itself wrong. Return the whole skill",
+        ]),
     "again in the same layout, same NAME.",
   ].join("\n");
 }
