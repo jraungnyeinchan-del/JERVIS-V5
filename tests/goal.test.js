@@ -9,7 +9,8 @@ import { foresee, makeLink, news, rates, weather } from "../src/companion/live.j
 import { parseApp, serveApp } from "../src/lab/apps.js";
 import { goalNote, listWants, noteWant, parseWantPlan, untestedWants, wantDue, workWant } from "../src/lab/goal.js";
 import { listCourses, runLearnShift } from "../src/lab/learn.js";
-import { cannotStandAlone, fromModule, isFree, libraryCode, readOpen, takeLibrary } from "../src/lab/open.js";
+import { cannotStandAlone, fromModule, isFree, libraryCode, markWrong, readOpen, takeLibrary } from "../src/lab/open.js";
+import { fixRequest } from "../src/lab/skills.js";
 import { resetCompanionRateLimits } from "../src/routes/companion.js";
 import { readEvents } from "../public/companion/talk.js";
 import { createWork } from "../public/companion/work.js";
@@ -65,7 +66,11 @@ test("goal: a library checked by hand comes before any search, with facts to tes
   const { skill } = await workWant(ctx, { text: "မြန်မာပြက္ခဒိန် ပြောင်းပေး" });
   assert.equal(skill.libs[0].name, "@winmetta/myanmar-calendar");
   assert.ok(!ctx.ai.asked.some((a) => a.kind === "pick"));
-  assert.match(ctx.ai.asked.at(-1).prompt, /KNOWN TO BE TRUE[^]*ပြာသို/);
+  const { prompt } = ctx.ai.asked.at(-1);
+  assert.match(prompt, /KNOWN TO BE TRUE[^]*ပြာသို/);
+  assert.match(fixRequest(skill, [], false, prompt), /that test was a guess/);
+  await markWrong(ctx.db, skill.libs[0].name);
+  assert.ok((await takeLibrary(ctx, skill.libs[0].name)).lib, "checked by hand, so not blamed for a guess");
 });
 
 test("open: what is not free, not itself, or needs more than a browser is refused, with the reason", async () => {

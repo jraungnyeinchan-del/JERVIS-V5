@@ -129,6 +129,7 @@ export const labFixHandler = inside(
       libs: previous.libs,
       previous,
       temperature: body.fresh === true ? 0.8 : 0.2,
+      hard: body.fresh === true,
     });
   },
   { ai: true, slow: true }

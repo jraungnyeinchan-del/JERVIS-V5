@@ -220,7 +220,7 @@ export function createWork({ api, unlocked, storage, repair, tryOut, putNote, on
         learn: `“${said}” ကို သင်ခန်းစာတွေ ခွဲပြီး စလေ့လာနေပြီ။`,
         build: "လိုတဲ့ open source တွေ ရှာပြီး ဆောက်နေပြီ။",
       }[kind];
-      return busy ? "ရတယ်၊ အခုဟာ ပြီးရင် ဒါကို ဆက်လုပ်မယ်။" : `${start} ${kind === "build" ? "သုံးလေးမိနစ်" : "တစ်မိနစ် နှစ်မိနစ်"}လောက် ကြာမယ်။ ပြီးရင် ပြောမယ်၊ စကား ဆက်ပြောလို့ရတယ်။`;
+      return busy ? "ရတယ်၊ အခုဟာ ပြီးရင် ဒါကို ဆက်လုပ်မယ်။" : `${start} တစ်မိနစ် နှစ်မိနစ်လောက် ကြာမယ်။ ပြီးရင် ပြောမယ်၊ စကား ဆက်ပြောလို့ရတယ်။`;
     },
     /** The next few lessons of a subject right now, instead of tomorrow. */
     more(job) {

@@ -350,7 +350,7 @@ function repair(job) {
 
 /** @param {{text: string} | {id: number}} order something new, or a line of the goal's list */
 const build = async (keepAsking, signal, order) => {
-  step("လိုတဲ့ open source တွေ ရှာပြီး ရေးနေတယ်။ သုံးလေးမိနစ် ကြာနိုင်တယ်");
+  step("လိုတဲ့ open source တွေ ရှာပြီး ရေးနေတယ်။ တစ်မိနစ် နှစ်မိနစ် ကြာနိုင်တယ်");
   const { want, skill, app: made } = await keepAsking(() => api("/want", { body: order }));
   if (skill) {
     if (skill.libs.length) step(`ယူသုံးတဲ့ open source: ${skill.libs.map((l) => `${l.name} (${l.licence})`).join("၊ ")}`);
