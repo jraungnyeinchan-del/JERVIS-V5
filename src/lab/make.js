@@ -12,7 +12,7 @@ import { SKILL_RULES, listSkills, parseDraft, saveSkill, wrongLibrary } from "./
 export async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false, long = false }) {
   const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature, thinking, long });
   // A long Burmese report takes longer than a chat turn; retrying would only double it.
-  const patient = { ...env, AI_TIMEOUT_MS: thinking || long ? "170000" : "90000", AI_RETRIES: "0" };
+  const patient = { ...env, AI_TIMEOUT_MS: thinking || long ? "240000" : "90000", AI_RETRIES: "0" };
   const tries = chain(patient);
   for (const [i, one] of tries.entries()) {
     try {
@@ -28,7 +28,7 @@ export async function ask({ env, options, signal }, { system, prompt, maxTokens,
 export async function draftSkill(ctx, { prompt, temperature = 0.3, previous = null }) {
   const answer = await ask(ctx, {
     // Thinking first is what gets the expected answers in the tests right.
-    system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking: true,
+    system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking: !ctx.quick,
   });
   const wrong = previous?.libs.length ? wrongLibrary(answer) : "";
   return wrong ? { wrong, problem: `the library ${wrong} gives wrong answers` } : parseDraft(answer);

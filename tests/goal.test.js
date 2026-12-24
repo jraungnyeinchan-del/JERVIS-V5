@@ -59,6 +59,15 @@ test("open: a library is taken once, at one version, checked, and runs alone", a
   assert.equal(ctx.options.seen.length, reads + 1, "only the version is asked for again");
 });
 
+test("goal: a library checked by hand comes before any search, with facts to test against", async () => {
+  const ctx = workshop({ plan: "PAGE: yes\nKIND: skill\nDO: Gregorian to Myanmar calendar date\nFIND: burmese-calendar\nDATA: NONE\nWHY: x", skill: SKILL.replaceAll("moon\"]", "@winmetta/myanmar-calendar\"]") });
+  ctx.options = shop({ "/index.js": MODULE, "/day.js": DAY }, { name: "@winmetta/myanmar-calendar" });
+  const { skill } = await workWant(ctx, { text: "မြန်မာပြက္ခဒိန် ပြောင်းပေး" });
+  assert.equal(skill.libs[0].name, "@winmetta/myanmar-calendar");
+  assert.ok(!ctx.ai.asked.some((a) => a.kind === "pick"));
+  assert.match(ctx.ai.asked.at(-1).prompt, /KNOWN TO BE TRUE[^]*ပြာသို/);
+});
+
 test("open: what is not free, not itself, or needs more than a browser is refused, with the reason", async () => {
   const take = async (files, how) => (await takeLibrary({ db: memoryD1(), options: shop(files, how) }, how?.ask || "moon")).problem;
   const plain = { "/index.js": "module.exports = 1;" };
@@ -94,7 +103,7 @@ test("open: only listed hosts are ever read, also after a redirect", async () =>
 
 // --- the goal -----------------------------------------------------------------------------
 
-const PLAN = "KIND: skill\nDO: Turn a day number into a moon day, 3 gives 4.\nFIND: moon phase\nDATA: NONE\nWHY: လရက်ကို တွက်ပေးမယ်။";
+const PLAN = "KIND: skill\nDO: Turn a day number into a moon day, 3 gives 4.\nFIND: tide tables\nDATA: NONE\nWHY: လရက်ကို တွက်ပေးမယ်။";
 const SKILL = 'NAME: moon-day\nTITLE: လရက်\nCODE:\nfunction run(input) { return String(LIB["moon"].default(input)); }\nTESTS:\n[{"input":"3","expect":"4"},{"input":"5","expect":"6"}]';
 const PAGE = '<!doctype html><html lang="my"><head><title>မြွေ</title></head><body><button>စမယ်</button><script>let a=1</script></body></html>';
 function planner(change = {}) {
@@ -171,6 +180,7 @@ test("goal: what no page can do is said, not promised; a plan that cannot be rea
   assert.equal(ctx.ai.asked.length, 1);
   assert.equal(parseWantPlan("hmm").kind, "skill");
   assert.equal(parseWantPlan("PAGE: no, the phone is off\nKIND: skill").kind, "blocked");
+  assert.equal(parseWantPlan("app\nDO: a snake game").kind, "app", "the label left out");
   assert.equal(parseWantPlan("PAGE: yes, notes are kept\nKIND: app").kind, "app");
   assert.deepEqual(parseWantPlan("**KIND:** App\nDATA: api.open-meteo.com, evil.example").hosts, ["api.open-meteo.com"]);
 });
@@ -251,7 +261,7 @@ test("app: only a whole file that loads from nowhere else is kept, and it is ser
   assert.match(parseApp(PAGE.replace("<body>", '<body><script src="https://evil.example/x.js"></script>')).problem, /evil\.example/);
   assert.match(serveApp(PAGE), /<head><script>\(\(\)=>\{[^]*<title>/);
 
-  const ctx = workshop({ plan: PLAN.replace("skill", "app").replace("moon phase", "NONE") });
+  const ctx = workshop({ plan: PLAN.replace("skill", "app").replace("tide tables", "NONE") });
   const { app } = await workWant(ctx, { text: "မြွေဂိမ်း" });
   const { res, text } = await callWorker(`/app?s=${app.slug}`, { env: { DB: ctx.db } });
   assert.match(res.headers.get("content-security-policy"), /^sandbox allow-scripts(?![^;]*same-origin)[^;]*; default-src 'none'/);

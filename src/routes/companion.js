@@ -428,7 +428,7 @@ export async function companionSelftestHandler(request, ctx = {}) {
   };
   const want = params.get("want");
   if (Object.hasOwn(WANTS, want)) {
-    const lab = { env, db: env.DB, options, signal: request.signal };
+    const lab = { env, db: env.DB, options, signal: request.signal, quick: params.has("quick") };
     return report(async () => ({ asked: WANTS[want], ...(params.has("plan") ? { plan: await planWant(lab, WANTS[want]) } : await tryWant(lab, WANTS[want])) }));
   }
   // Draws a fixed picture, then looks at it: both halves of seeing in one answer.

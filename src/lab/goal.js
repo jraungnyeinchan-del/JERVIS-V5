@@ -2,7 +2,7 @@ import { AiErrorCode } from "../ai/errors.js";
 import { ask, makeSkill, draftSkill } from "./make.js";
 import { draftApp, makeApp } from "./apps.js";
 import { ensureSchema as ensureSkills } from "./skills.js";
-import { DATA, markWrong, materialNote, searchLibraries, takeLibrary } from "./open.js";
+import { DATA, PROVEN, markWrong, materialNote, searchLibraries, takeLibrary } from "./open.js";
 
 /**
  * THE MAIN GOAL — "what I cannot do yet, I learn to do".
@@ -154,7 +154,8 @@ const KINDS = new Set(["skill", "app", "learn", "have", "blocked"]);
 
 export function parseWantPlan(answer) {
   const of = (name) => new RegExp(`^\\W*${name}\\W*[:：]\\s*(.+)$`, "im").exec(String(answer || ""))?.[1].replace(/[*\`]/g, "").trim() || "";
-  const kind = of("KIND").toLowerCase().match(/[a-z]+/)?.[0];
+  // A small model often leaves the label out and writes the word alone on its line.
+  const kind = of("KIND").toLowerCase().match(/[a-z]+/)?.[0] || /^\W*(skill|app|learn|have|blocked)\W*$/im.exec(String(answer || ""))?.[1].toLowerCase();
   const find = of("FIND");
   return {
     kind: /^no\b/i.test(of("PAGE")) && kind !== "have" ? "blocked" : KINDS.has(kind) ? kind : "skill",
@@ -162,6 +163,7 @@ export function parseWantPlan(answer) {
     find: /^none\b/i.test(find) ? "" : clean(find.replace(/[^\w\s-]/g, " "), 60),
     hosts: Object.keys(DATA).filter((h) => of("DATA").includes(h)),
     why: clean(of("WHY"), 300),
+    said: clean(answer, 600),
   };
 }
 
@@ -175,6 +177,10 @@ const PICK_RULES = [
 
 /** One library that fits, really taken, or nothing: a skill without one is still a skill. */
 export async function chooseLibrary(ctx, { task, find }) {
+  for (const { name } of PROVEN.filter((p) => p.for.test(`${find} ${task}`))) {
+    const { lib } = await takeLibrary(ctx, name);
+    if (lib) return lib;
+  }
   if (!find) return null;
   const found = await searchLibraries(find, ctx.options);
   if (!found.length) return null;
