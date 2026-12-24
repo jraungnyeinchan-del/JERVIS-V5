@@ -30,7 +30,12 @@
   </button>
   <p id="status" role="status">နားနေတယ်</p>
   <p id="heard"></p>
-  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ “နားမယ်” လို့ ပြောတဲ့အထိ နားထောင်နေမယ်။ ခိုင်းလို့လည်း ရတယ်၊ ဥပမာ “ကော်ဖီအကြောင်း သုတေသနလုပ်ပေး”၊ “programming အကြောင်း အကုန်လေ့လာထား”။</p>
+  <p id="said">အောက်က ခလုတ်ကို နှိပ်ပြီး စကားစပြောလို့ရပြီ။ “နားမယ်” လို့ ပြောတဲ့အထိ နားထောင်နေမယ်။ ခိုင်းလို့လည်း ရတယ်၊ ဥပမာ “မနက်ဖြန် မိုးရွာမလား”၊ “ကလေးအတွက် ဂိမ်းလေး လုပ်ပေး”။ မလုပ်တတ်သေးတာ ခိုင်းရင် တတ်အောင် ကိုယ်တိုင် ဆောက်မယ်။</p>
+  <a class="main" id="link" target="_blank" rel="noopener noreferrer" hidden></a>
+  <figure id="picture" hidden>
+    <img id="pictureImg" alt="အခု ပြောနေတဲ့ ပုံ">
+    <figcaption><a class="quiet" id="pictureSave">ပုံ သိမ်းမယ်</a> <button type="button" class="quiet" id="pictureAway">ပုံ ဖယ်မယ်</button></figcaption>
+  </figure>
   <button type="button" class="main" id="retry" hidden>ထပ်ကြိုးစားမယ်</button>
 
   <section id="voiceOffer" hidden>
@@ -47,6 +52,7 @@
   <button type="button" class="main" id="toggle">စကားပြောမယ်</button>
   <form id="typed">
     <input id="text" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="စာနဲ့ ပြောမယ်" aria-label="စာနဲ့ ပြောရန်">
+    <label class="photo">ပုံ<input type="file" id="photo" accept="image/*" aria-label="ပုံပြပြီး မေးရန်"></label>
     <button type="submit" class="quiet">ပို့</button>
   </form>
 </footer>
@@ -54,7 +60,7 @@
 <dialog id="door" aria-labelledby="doorTitle">
   <form id="doorForm">
     <h2 id="doorTitle">Main စကားဝှက်</h2>
-    <p>သုတေသန၊ လေ့လာတာ၊ စွမ်းရည်ဆောက်တာနဲ့ သိုလှောင်ခန်းကို ဖွင့်ဖို့ပါ။ ဒီ tab ပိတ်တဲ့အထိ တစ်ခါပဲ ရိုက်ရမယ်။</p>
+    <p>သုတေသန၊ လေ့လာတာ၊ အသစ်ဆောက်တာနဲ့ သိုလှောင်ခန်းကို ဖွင့်ဖို့ပါ။ ဒီ tab ပိတ်တဲ့အထိ တစ်ခါပဲ ရိုက်ရမယ်။</p>
     <input type="password" id="pass" autocomplete="current-password" aria-label="Main စကားဝှက်" required>
     <p id="doorNote" class="note" role="alert"></p>
     <div class="row">

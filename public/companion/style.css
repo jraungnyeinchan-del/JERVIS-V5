@@ -68,6 +68,19 @@ body:not([data-phase="resting"]) #toggle { background: var(--raise); color: var(
 input, select { min-width: 0; width: 100%; min-height: 46px; padding: 4px 14px; border: 1px solid color-mix(in srgb, var(--soft) 55%, transparent); border-radius: 12px; background: var(--raise); }
 ::placeholder { color: var(--soft); opacity: 1; }
 
+.photo { position: relative; display: grid; place-items: center; min-height: 44px; padding: 4px 12px; border-radius: 12px; color: var(--soft); cursor: pointer; }
+.photo:hover { color: var(--ink); }
+.photo input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.photo:has(:focus-visible) { outline: 3px solid var(--flame); outline-offset: 2px; }
+a.main, a.quiet { display: inline-grid; place-items: center; min-height: 44px; padding: 4px 16px; border-radius: 12px; text-decoration: none; }
+#link { max-width: 100%; margin-bottom: 8px; overflow-wrap: anywhere; }
+#picture { max-width: 100%; margin: 0; }
+#picture img { display: block; max-width: 100%; max-height: 24dvh; margin: 0 auto; border-radius: 16px; }
+[data-picture] #flame { width: min(16vw, 8dvh); }
+[data-picture] #said { max-height: 18dvh; }
+/* An app being tried out. On the screen but unseen: a browser stops animations in a frame that is off it. */
+.trying { position: fixed; inset: 0; width: min(100vw, 430px); height: 100dvh; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
+
 dialog { width: min(100% - 24px, 30rem); max-height: 92dvh; margin: auto; padding: 20px; border: 0; border-radius: 20px; background: var(--room); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog form { display: grid; gap: 14px; }

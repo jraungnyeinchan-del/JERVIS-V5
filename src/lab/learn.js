@@ -2,8 +2,9 @@ import { AiErrorCode } from "../ai/errors.js";
 import { clues, score } from "../../public/lab/find.js";
 import { workLine } from "../../public/lab/alive.js";
 import { createShield } from "../security/shield.js";
-import { activeSkills, getSkill } from "./skills.js";
+import { MAX_ACTIVE, activeSkills, getSkill } from "./skills.js";
 import { ask, makeSkill, thinkOfSkill } from "./make.js";
+import { retryWant, wantDue, workWant } from "./goal.js";
 import { KEYWORD_RULES, checkReport, cleanKeywords, gatherSources, reportRequest } from "./study.js";
 
 /**
@@ -378,7 +379,7 @@ async function buildOwn(ctx, now) {
   const { db } = ctx;
   const last = await db.prepare("SELECT skill, at FROM learn_own_skills ORDER BY at DESC LIMIT 1").first();
   if (last && last.at > new Date(now.getTime() - 7 * 86_400_000).toISOString() && !(await getSkill(db, last.skill))?.active) return null;
-  if ((await activeSkills(db)).length >= 12) return null;
+  if ((await activeSkills(db)).length >= MAX_ACTIVE) return null;
   const wish = await thinkOfSkill(ctx);
   if (wish.length < 4) return null;
   const { skill } = await makeSkill(ctx, { prompt: `Write a skill that does this: ${wish}`, wish });
@@ -423,10 +424,15 @@ export async function runLearnShift({ env, now = new Date(), build = false, opti
     if (last) await db.prepare("DELETE FROM learn_shifts WHERE id < ?").bind(meta.last_row_id - 200).run();
     return did;
   };
-  if (!build && learned && now - Date.parse(learned.at) < REST_MS) return end("rest");
+  // Something it was asked for and could not do comes before its own subjects, even in a rest.
+  const wanted = await wantDue(db, now);
+  const resting = !build && learned && now - Date.parse(learned.at) < REST_MS;
+  if (resting && !wanted) return end("rest");
 
   const shield = createShield(env);
-  const jobs = [() => learnNext(ctx, { now }), build ? () => buildOwn(ctx, now) : () => learnNext(ctx, { now })];
+  const lesson = () => learnNext(ctx, { now });
+  const second = wanted ? () => reach(ctx, now) : build ? () => buildOwn(ctx, now) : lesson;
+  const jobs = resting ? [second] : [lesson, second];
   if (!begun) jobs.unshift(() => begin(ctx, meta.last_row_id, now));
   let tried = 0;
   for (const job of jobs) {
@@ -437,6 +443,7 @@ export async function runLearnShift({ env, now = new Date(), build = false, opti
     try {
       const result = await job();
       if (result?.name) did.skill = result.name;
+      if (result?.want) did.want = result.want.state;
       if (result?.lesson) tried += 1;
       if (result?.lesson?.state === "done") did.lessons.push(result.lesson.title);
     } catch (error) {
@@ -444,7 +451,17 @@ export async function runLearnShift({ env, now = new Date(), build = false, opti
       if (error.code === AiErrorCode.RATE_LIMITED) break;
     }
   }
-  return end(did.stopped || (tried || did.skill ? "" : "nothing"));
+  return end(did.stopped || (did.want && !did.lessons.length ? "want" : tried || did.skill ? "" : "nothing"));
+}
+
+/** One thing it could not do. When that turns out to be a subject to study, it becomes one. */
+async function reach(ctx, now) {
+  const result = await workWant(ctx, { alone: true, now });
+  if (result.want?.state === "learn") {
+    const { course } = await startCourse(ctx, result.want.text.slice(0, 160), now).catch(() => ({}));
+    if (!course) await retryWant(ctx.db, result.want.id, now);
+  }
+  return result;
 }
 
 /** Once, ever: with no subject named yet it begins by itself. Deleting that one does not bring it back. */

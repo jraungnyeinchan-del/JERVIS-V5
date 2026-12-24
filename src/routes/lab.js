@@ -1,10 +1,14 @@
 import { readJsonBody } from "../http/body.js";
 import { ok, fail } from "../http/response.js";
+import { slowly } from "../http/slow.js";
 import { isAiError } from "../ai/errors.js";
 import { spendGate } from "./companion.js";
 import { changeMain, doorStatus, enter, isInside, leave, setMain, validKey, validSalt } from "../lab/door.js";
 import { deleteSkill, fixRequest, getSkill, listSkills, markPassed, switchSkill } from "../lab/skills.js";
 import { ask, makeSkill, thinkOfSkill } from "../lab/make.js";
+import { deleteApp, getApp, listApps, makeApp } from "../lab/apps.js";
+import { appTried, listWants, mainGoal, removeWant, setMainGoal, untestedWants, withoutLibrary, workWant } from "../lab/goal.js";
+import { hostsIn, materialNote } from "../lab/open.js";
 import {
   MAX_COURSES, getLesson, learnNext, learnedBetween, listCourses, removeCourse, setCourseState, shiftRecord, startCourse, untestedOwn,
 } from "../lab/learn.js";
@@ -33,8 +37,11 @@ const read = (request) => readJsonBody(request, { maxBytes: 32_000 }).catch(() =
 const rowId = (value) => (Number.isInteger(value) && value > 0 ? value : null);
 const words = (value, max) => String(typeof value === "string" ? value : "").replace(/\s+/g, " ").trim().slice(0, max);
 
-/** Wraps a handler: signed in, body parsed, and (for AI work) budget charged. */
-function inside(handler, { ai = false } = {}) {
+/**
+ * Wraps a handler: signed in, body parsed, and (for AI work) budget charged. `slow` work
+ * keeps the line open while it goes on (src/http/slow.js).
+ */
+function inside(handler, { ai = false, slow = false } = {}) {
   return async (request, ctx = {}) => {
     const { env = {} } = ctx;
     if (!env.DB) return NO_DB();
@@ -44,12 +51,15 @@ function inside(handler, { ai = false } = {}) {
       if (blocked) return blocked;
     }
     const body = request.method === "GET" ? {} : await read(request);
-    try {
-      return await handler(body, { env, db: env.DB, options: ctx.options || {}, signal: request.signal });
-    } catch (error) {
-      if (!isAiError(error)) throw error;
-      return fail("The AI did not answer.", { status: 502, code: error.code });
-    }
+    const run = async (signal) => {
+      try {
+        return await handler(body, { env, db: env.DB, options: ctx.options || {}, signal });
+      } catch (error) {
+        if (!isAiError(error)) throw error;
+        return fail("The AI did not answer.", { status: 502, code: error.code });
+      }
+    };
+    return slow ? slowly(run) : run(request.signal);
   };
 }
 
@@ -95,7 +105,8 @@ export async function labLeaveHandler(request, { env = {} } = {}) {
 export const labSkillsHandler = inside(async (_, { db }) => ok({ skills: await listSkills(db) }));
 
 async function writeSkill(ctx, order) {
-  const { skill, problem } = await makeSkill(ctx, order);
+  let { skill, problem, wrong } = await makeSkill(ctx, order);
+  if (wrong) ({ skill, problem } = await withoutLibrary(ctx, order.previous, wrong));
   return skill ? ok({ skill }) : fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
 }
 
@@ -113,14 +124,57 @@ export const labFixHandler = inside(
     const previous = rowId(body.id) && (await getSkill(ctx.db, body.id));
     if (!previous) return fail("No such skill.", { status: 404, code: "not_found" });
     return writeSkill(ctx, {
-      prompt: fixRequest(previous, body.failures, body.fresh === true),
+      prompt: fixRequest(previous, body.failures, body.fresh === true, await materialNote(ctx.db, { libs: previous.libs, hosts: hostsIn(previous.code) })),
       wish: previous.wish,
+      libs: previous.libs,
       previous,
       temperature: body.fresh === true ? 0.8 : 0.2,
     });
   },
-  { ai: true }
+  { ai: true, slow: true }
 );
+
+// --- the main goal: what it cannot do yet, it learns to do ------------------------------------
+
+export const labGoalHandler = inside(async (_, { db }) => ok({ goal: await mainGoal(db), wants: await listWants(db), apps: await listApps(db) }));
+export const labGoalSetHandler = inside(async (body, { db }) => ok({ goal: await setMainGoal(db, words(body.goal, 600)) }));
+
+/** One thing it cannot do, worked on now: a new order in `text`, or a line of the list by `id`. */
+export const labWantHandler = inside(
+  async (body, ctx) => {
+    const id = rowId(body.id);
+    const text = words(body.text, 400);
+    if (!id && text.length < 4) return BAD("Say what it should be able to do.");
+    const { want, skill, app, plan, problem } = await workWant(ctx, id ? { id } : { text });
+    if (problem) return fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
+    return want ? ok({ want, skill, app, task: plan.task }) : fail("It is being worked on already.", { status: 409, code: "busy" });
+  },
+  { ai: true, slow: true }
+);
+
+export const labWantDeleteHandler = inside(async (body, { db }) => {
+  const id = rowId(body.id);
+  return id ? ok({ removed: await removeWant(db, id) }) : BAD("Name the line.");
+});
+
+export const labAppFixHandler = inside(
+  async (body, ctx) => {
+    const previous = rowId(body.id) && (await getApp(ctx.db, { id: body.id }));
+    if (!previous) return fail("No such app.", { status: 404, code: "not_found" });
+    const errors = (Array.isArray(body.errors) ? body.errors : []).map((e) => words(e, 300)).filter(Boolean);
+    if (!errors.length) return BAD("Say what is wrong.");
+    const { app, problem } = await makeApp(ctx, { wish: previous.wish, previous, errors });
+    return app ? ok({ app }) : fail(`The draft was unusable: ${problem}.`, { status: 502, code: "bad_draft", details: { problem } });
+  },
+  { ai: true, slow: true }
+);
+
+export const labAppTriedHandler = inside(async (body, { db }) => (await appTried(db, words(body.slug, 40)), ok()));
+
+export const labAppDeleteHandler = inside(async (body, { db }) => {
+  const id = rowId(body.id);
+  return id ? ok({ removed: await deleteApp(db, id) }) : BAD("Name the app.");
+});
 
 /** JERVIS decides for itself what to learn next. The owner still has the last word. */
 export const labIdeaHandler = inside(
@@ -187,7 +241,7 @@ export const labReportDeleteHandler = inside(async (body, { db }) => {
 
 export const labLearnListHandler = inside(async (_, { db }) => {
   const week = new Date(Date.now() - 7 * 86_400_000);
-  return ok({ courses: await listCourses(db), week: await learnedBetween(db, week), untested: await untestedOwn(db), work: await shiftRecord(db) });
+  return ok({ courses: await listCourses(db), week: await learnedBetween(db, week), untested: [...(await untestedOwn(db)), ...(await untestedWants(db))], work: await shiftRecord(db) });
 });
 
 export const labLearnHandler = inside(

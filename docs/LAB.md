@@ -107,3 +107,43 @@ An opened box is read directly, without copying it back.
 - The companion looks here only when told to ("သိုလှောင်ခန်း", "သိမ်းထား") and only with the lab
   unlocked in that tab. It then sends the AI at most three pieces of 600 characters.
   Told to ("ဒါကို သိမ်းထားပေး"), it also puts notes here. Adding needs no password; looking does.
+
+## The main goal: what it cannot do yet, it learns to do
+
+`src/lab/goal.js`. Every time the companion has to say it cannot do something, that becomes a line
+on a list. Each line is planned (skill, app, a subject to learn, already possible, or impossible for
+a web page), open source and open data are looked for, it is built, and a phone tests it. With the
+lab unlocked this happens at once; otherwise the hourly shifts do it, one line at a time, also during
+a rest. A failed draft is tried again after 1, 4, 16 hours and so on, never dropped. The owner can
+change the goal, see how far each line really is, and remove one, in the lab's **ပန်းတိုင်** room.
+
+- **A new skill is never switched on by itself.** The owner is asked.
+- At most 12 waiting lines come from talk, since anyone with the companion's link can talk to it.
+- "Blocked" is an answer, not a failure: the reason and the nearest possible thing are given.
+
+### Where it takes things from (`src/lab/open.js`)
+
+| What | From | Rule |
+| --- | --- | --- |
+| Libraries | npm, through jsDelivr | free licence only, one fixed version, each file checked against its published SHA-256, kept in D1 (`open_libs`) |
+| Live data | the hosts listed in `DATA`, all without keys | a skill names addresses in `need(input)`; the Worker reads listed hosts only |
+| Searching | GitHub, npm, Hugging Face | names, licences and links, for the companion's `opensource` tool |
+
+A library runs in the same sealed frame as the skill, never in the Worker. **Popular is not the same
+as right:** `mycal` 2.2.0 (MIT) is two days off its own README. So the first test of a skill must be
+a known answer, and a repair that finds the library at fault marks it and takes another one.
+
+Hugging Face models are found and linked, not run: this Worker has no place to run them.
+
+### Apps (`src/lab/apps.js`)
+
+One HTML file, served from `/app?s=` with a `sandbox` header: no origin, no network except libraries
+from jsDelivr. The phone opens it unseen, collects errors and has it repaired until it opens cleanly
+(`public/lab/app-check.js`). That proves it opens without errors, not that every button is right.
+Anyone with the link can open an app. The newest 60 are kept.
+
+### Checking it live
+
+`/api/companion/selftest?want=calendar|equation|quake|snake|alarm` does one fixed request whole and
+shows the result (`&plan` for the plan only). `ask=weather|rates|news|game|cannot|link|open|picture`
+shows single answers. These use the daily AI allowance.

@@ -1,4 +1,5 @@
 import { parseAction } from "../tools/agent.js";
+import { LIVE, makeLink } from "./live.js";
 
 const OPEN = "[[ACTION]]";
 const CLOSE = "[[/ACTION]]";
@@ -7,8 +8,8 @@ const ANY_CLOSE = /\[{1,2}\s*\/\s*ACTION\s*\]{1,2}|\[\[ACTION\]\]/i;
 const FENCE_START = /`{1,3}\w{0,10}\s*$/;
 
 /** Work the page does with the owner's key: the server only hands the order over. */
-const ORDERS = ["research", "build", "store", "learn"];
-const SAME = { study: "learn", teach: "learn", save: "store", search_wikipedia: "knowledge", wikipedia: "knowledge" };
+const ORDERS = ["research", "build", "store", "learn", "cannot"];
+const SAME = { study: "learn", teach: "learn", save: "store", search_wikipedia: "knowledge", wikipedia: "knowledge", rate: "rates", currency: "rates", image: "draw", picture: "draw", make: "build", open: "link" };
 
 /** What a block asks for, also when its JSON is a little broken: that must not lose the order. */
 function readBlock(json) {
@@ -44,10 +45,18 @@ export function createActionFilter({ skills = [], orders = true } = {}) {
   /** An order, a gap, or a lab skill: {"tool":"skill","input":"NAME: what to give it"}, known names only. */
   function take(json) {
     const block = readBlock(json);
+    if (block && !block.input && Object.hasOwn(LIVE, block.tool)) block.input = "now"; // "the news" needs no more
     if (!block?.input) return;
     const { tool, input } = block;
     if (ORDERS.includes(tool)) {
       if (orders) actions.push({ tool, input: input.slice(0, 600), order: true });
+    } else if (tool === "draw") {
+      if (orders) actions.push({ tool, input: input.slice(0, 1_000), order: true });
+    } else if (tool === "link") {
+      const link = orders && makeLink(input);
+      if (link) actions.push({ tool, input: input.slice(0, 300), link, order: true });
+    } else if (Object.hasOwn(LIVE, tool) || tool === "opensource") {
+      actions.push({ tool, input: input.slice(0, 120), live: true });
     } else if (tool === "gap") {
       if (orders) actions.push({ tool, input: input.slice(0, 120), gap: true });
     } else if (tool === "skill") {

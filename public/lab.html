@@ -28,6 +28,7 @@
   <div id="rooms" hidden>
     <nav aria-label="အခန်းများ">
       <button type="button" data-room="build" aria-current="page">ဓာတ်ခွဲခန်း</button>
+      <button type="button" data-room="goal">ပန်းတိုင်</button>
       <button type="button" data-room="study">သုတေသနခန်း</button>
       <button type="button" data-room="learn">သင်ယူခန်း</button>
       <button type="button" data-room="store">သိုလှောင်ခန်း</button>
@@ -36,10 +37,10 @@
 
     <section id="build">
       <h1>ဓာတ်ခွဲခန်း</h1>
-      <p>JERVIS က စွမ်းရည်အသစ်ကို ကိုယ်တိုင်ရေး၊ ကိုယ်တိုင်စမ်း၊ မှားရင် မှန်တဲ့အထိ ကိုယ်တိုင်ပြင်တယ်။ မင်း ဖွင့်ပေးတဲ့ စွမ်းရည်ကို အဖော်က စကားပြောရင်း သုံးမယ်။</p>
+      <p>JERVIS က လိုတဲ့ open source ကို ရှာပြီး စွမ်းရည်၊ app၊ ဂိမ်းအသစ်တွေကို ကိုယ်တိုင်ရေး၊ ကိုယ်တိုင်စမ်း၊ မှားရင် မှန်တဲ့အထိ ကိုယ်တိုင်ပြင်တယ်။ မင်း ဖွင့်ပေးတဲ့ စွမ်းရည်ကို အဖော်က စကားပြောရင်း သုံးမယ်။</p>
       <form id="buildForm">
         <label for="wish">ဘာလုပ်တတ်စေချင်လဲ</label>
-        <textarea id="wish" maxlength="600" rows="3" placeholder="ဥပမာ - ကျပ်သားကို ကီလိုဂရမ် ပြောင်းပေးတတ်စေချင်တယ်"></textarea>
+        <textarea id="wish" maxlength="600" rows="3" placeholder="ဥပမာ - ကျပ်သားကို ကီလိုဂရမ် ပြောင်းပေးတတ်စေချင်တယ်၊ မြွေဂိမ်း လုပ်ပေး"></textarea>
         <div class="row">
           <button type="submit" class="main" id="buildGo">ဆောက်ခိုင်းမယ်</button>
           <button type="button" class="quiet" id="ideaGo">JERVIS ကိုယ်တိုင် ရွေးပြီး ဆောက်မယ်</button>
@@ -49,6 +50,22 @@
       <button type="button" class="quiet" id="stop" hidden>ရပ်မယ်</button>
       <h2>စွမ်းရည်များ</h2>
       <div id="skills"></div>
+    </section>
+
+    <section id="goal" hidden>
+      <h1>Main goal</h1>
+      <form id="goalForm">
+        <label for="goalText">JERVIS အမြဲ လိုက်နာမယ့် ပန်းတိုင်</label>
+        <textarea id="goalText" maxlength="600" rows="5"></textarea>
+        <button type="submit" class="main" id="goalGo">သိမ်းမယ်</button>
+      </form>
+      <p id="goalNote" role="status"></p>
+      <h2>မလုပ်နိုင်သေးတာများ</h2>
+      <p>မလုပ်နိုင်တာ မေးမိတိုင်း ဒီမှာ မှတ်တယ်။ GitHub၊ npm၊ Hugging Face က open source တွေနဲ့ အခမဲ့ ဒေတာတွေကို ရှာယူပြီး ကိုယ်တိုင် ဆောက်၊ ကိုယ်တိုင် စမ်းတယ်။ မင်း မရှိတဲ့အချိန်မှာလည်း တစ်ခုချင်း ဆက်လုပ်တယ်။ ရလာတဲ့ စွမ်းရည်ကို မင်း ခွင့်ပြုမှ ဖွင့်တယ်။</p>
+      <div id="wants"></div>
+      <h2>ဆောက်ထားတဲ့ app များ</h2>
+      <p class="note">Link ရတဲ့သူတိုင်း ဖွင့်လို့ ရတယ်။ app ထဲက ဘာကိုမှ JERVIS က မမြင်ဘူး၊ app ကလည်း JERVIS ကို မမြင်ဘူး။</p>
+      <div id="apps"></div>
     </section>
 
     <section id="study" hidden>

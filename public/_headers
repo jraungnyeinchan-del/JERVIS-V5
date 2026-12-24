@@ -1,5 +1,5 @@
 /companion*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   X-Content-Type-Options: nosniff
@@ -11,7 +11,7 @@
   Referrer-Policy: no-referrer
 
 /skill-sandbox*
-  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'sha256-vNfOqcK7aUdmO+/RGRLplFXCzPEjmG4NlaxQsy6EzEc=' blob:; worker-src blob:
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'sha256-JMD6x2RPK6UTK+MKOXt3qTWiwCpNEma/vKRDLoHxegA=' blob:; worker-src blob:
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: cross-origin
   X-Content-Type-Options: nosniff

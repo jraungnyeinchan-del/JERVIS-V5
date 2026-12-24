@@ -7,6 +7,7 @@ import { runSkill, testSkill } from "./skill-runner.js";
 import { ASK, agrees, dropsIt, readOrder } from "./orders.js";
 import { WHY, createWork } from "./work.js";
 import { addJob, dropJob, jobList, repairAll } from "../lab/repair.js";
+import { checkApp } from "../lab/app-check.js";
 import { putNote, recall } from "../lab/store.js";
 import { labApi, oneAtATime, session } from "../lab/api.js";
 import { stretch } from "../lab/key.js";
@@ -175,6 +176,7 @@ const work = createWork({
   storage: localStorage,
   putNote,
   repair: repairUntilGood,
+  tryOut: (app, { signal, onStep }) => checkApp({ api: labApi, app, signal, onStep }),
   onChange: () => drawWork(),
   onNews(text) {
     me.seenAt = new Date().toISOString(); // told now, so not again next time
@@ -234,7 +236,7 @@ async function repairUntilGood(id, { signal, onStep }) {
   }
 }
 
-const KINDS = { research: "သုတေသန", learn: "လေ့လာမှု", build: "စွမ်းရည်" };
+const KINDS = { research: "သုတေသန", learn: "လေ့လာမှု", build: "ဆောက်တာ" };
 const STATES = { locked: "စကားဝှက် စောင့်နေတယ်", waiting: "အလှည့်စောင့်နေတယ်", working: "လုပ်နေတယ်", offer: "စမ်းသပ်ချက် အောင်ပြီ၊ မဖွင့်ရသေးဘူး", done: "ပြီးပြီ", failed: "မရလိုက်ဘူး" };
 
 function drawWork() {
@@ -243,14 +245,15 @@ function drawWork() {
     b.onclick = act;
     return b;
   };
-  $("work").replaceChildren(...work.jobs.filter((j) => j.state !== "done" || j.result).slice(-2).reverse().map((job) => {
+  $("work").replaceChildren(...work.jobs.filter((j) => j.state !== "done" || j.result || j.app).slice(-2).reverse().map((job) => {
     const line = document.createElement("li");
-    const title = Object.assign(document.createElement("b"), { textContent: `${KINDS[job.kind]}: ${job.skill?.title || job.text}` });
+    const title = Object.assign(document.createElement("b"), { textContent: `${KINDS[job.kind]}: ${job.app?.title || job.skill?.title || job.text}` });
     const state = Object.assign(document.createElement("span"), { textContent: (job.state === "working" && job.note) || (job.state === "failed" && `${STATES.failed}။ ${job.why || ""}`) || STATES[job.state] });
     const act = {
       locked: () => [button("စကားဝှက် ထည့်မယ်", () => needKey(), true)],
       offer: () => [button("ဖွင့်မယ်", () => openSkill(job), true)],
       done: () => [
+        ...(job.app ? [Object.assign(document.createElement("a"), { className: "main", href: `/app?s=${job.app.slug}`, target: "_blank", rel: "noopener", textContent: "ဖွင့်မယ်" })] : []),
         ...(job.result ? [button("ဖတ်မယ်", () => readReport(job), true)] : []),
         ...(job.more ? [button("ဆက်လေ့လာ", () => work.more(job))] : []),
       ],
@@ -356,6 +359,8 @@ async function answer(mode, { again = false } = {}) {
   let trouble = "";
   let skill = null;
   let order = null;
+  let drawing = null;
+  showLink(null);
   const speakReady = (final) => {
     const { ready, rest: left } = takeSentences(pending, final);
     pending = left;
@@ -372,7 +377,7 @@ async function answer(mode, { again = false } = {}) {
       method: "POST",
       headers: { "content-type": "application/json" },
       signal: request.signal,
-      body: JSON.stringify({ mode, stored, work: workNow(), messages: me.history, profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
+      body: JSON.stringify({ mode, stored, work: workNow(), photo: mode === "chat" && photo ? photo : undefined, messages: me.history, profile: profile(), tzOffset: -new Date().getTimezoneOffset() }),
     });
     if (!res.ok) trouble = (await res.json().catch(() => ({}))).code || "other";
     else {
@@ -385,11 +390,13 @@ async function answer(mode, { again = false } = {}) {
           speakReady(false);
         } else if (event === "skill") skill = data;
         else if (event === "order") order = data;
+        else if (event === "draw") drawing = data;
+        else if (event === "link") showLink(data);
         else if (event === "error") trouble = data.code || "other";
       }
       // A skill it built in the lab: the answer comes from the code, not the model.
       if (skill) {
-        const [result] = await runSkill(skill.code, [skill.input]);
+        const [result] = await runSkill(skill, [skill.input]);
         if (mine !== turnId) return;
         const text = ` ${result.output || (result.phone ? "ဖုန်းက ဒါကို အခု မတွက်နိုင်သေးဘူး။ ခဏနေ ထပ်မေးပါ။" : repairSoon(skill, result))}`;
         full += text;
@@ -397,8 +404,15 @@ async function answer(mode, { again = false } = {}) {
         show(stripForSpeech(full).trim());
       }
       // An order the model understood: the page starts it, and says what is really happening.
-      if (order) {
-        const text = ` ${(await work.add(order.kind, order.text)) || "ဒါလုပ်ဖို့ Main စကားဝှက် လိုတယ်။"}`;
+      const extra = order
+        ? order.wished && !session.token
+          ? order.saved ? "လုပ်နိုင်အောင် လုပ်ရမယ့် စာရင်းထဲ ထည့်ထားပြီ။ အလှည့်ကျရင် ငါ့ဘာသာ ဆောက်မယ်။ ဓာတ်ခွဲခန်း စကားဝှက် ဖွင့်ပေးရင် အခုပဲ စမယ်။" : ""
+          : (await work.add(order.kind, order.text)) || "ဒါလုပ်ဖို့ Main စကားဝှက် လိုတယ်။"
+        : drawing ? "ပုံ ဆွဲနေပြီ။ ခဏလေး စောင့်ပါ။"
+          : link && !full.trim() ? "အောက်က ခလုတ်ကို နှိပ်လိုက်ပါ။" : "";
+      if (drawing) draw(drawing.prompt);
+      if (extra) {
+        const text = ` ${extra}`;
         if (mine !== turnId) return;
         full += text;
         pending += text;
@@ -428,10 +442,76 @@ async function answer(mode, { again = false } = {}) {
     }
     if (trouble === "daily_budget_exhausted") running = false;
   }
-  if (order && !session.token && work.jobs.some((j) => j.state === "locked")) $("door").showModal();
+  if (order && !order.wished && !session.token && work.jobs.some((j) => j.state === "locked")) $("door").showModal();
   await mouth.finished();
   if (mine === turnId) listen();
 }
+
+// --- pictures and links ------------------------------------------------------------
+
+let link = null;
+/** A button that opens another app. It takes the owner's tap, always. */
+function showLink(next) {
+  link = next;
+  $("link").hidden = !link;
+  if (link) Object.assign($("link"), { href: link.url, textContent: link.label });
+}
+
+let photo = null; // the photo being talked about, sent along until it is put away
+let picture = "";
+function showPicture(blob, name) {
+  URL.revokeObjectURL(picture);
+  picture = blob ? URL.createObjectURL(blob) : "";
+  $("picture").hidden = !blob;
+  if (blob) $("pictureImg").src = $("pictureSave").href = picture;
+  $("pictureSave").hidden = !name;
+  $("pictureSave").download = name || "";
+  document.body.toggleAttribute("data-picture", Boolean(blob));
+}
+$("pictureAway").onclick = () => {
+  photo = null;
+  showPicture(null);
+};
+
+async function draw(prompt) {
+  const trouble = (code) => news.push(code === "rate_limited" ? TROUBLE.rate_limited : /limited|budget/.test(code) ? TROUBLE.daily_budget_exhausted : "ပုံ မဆွဲနိုင်လိုက်ဘူး။ နောက်တစ်ခါ ထပ်ခိုင်းကြည့်ပါ။");
+  try {
+    const res = await fetch("/api/companion/draw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt }) });
+    const { image, code } = await res.json();
+    if (!image) return trouble(code), tellNews();
+    photo = null;
+    showPicture(new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], { type: "image/jpeg" }), "jervis.jpg");
+    news.push("ပုံ ဆွဲပြီးပြီ။ ကြည့်ပါဦး။");
+  } catch {
+    trouble("offline");
+  }
+  tellNews();
+}
+
+/** Made small on the phone first: 1,024 pixels is enough to read a page, and quick to send. */
+$("photo").onchange = async () => {
+  const [file] = $("photo").files;
+  $("photo").value = "";
+  if (!file) return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1_024 / Math.max(bitmap.width, bitmap.height));
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 8_192) binary += String.fromCharCode(...bytes.subarray(i, i + 8_192));
+    photo = { type: "image/jpeg", data: btoa(binary) };
+    showPicture(blob, "");
+  } catch {
+    return show("ဒီပုံကို ဖွင့်လို့ မရဘူး။ JPG ဒါမှမဟုတ် PNG ပုံ ရွေးကြည့်ပါ။");
+  }
+  const said = $("text").value.trim();
+  $("text").value = "";
+  mouth.wake();
+  hear(said || "ဒီပုံထဲမှာ ဘာပါလဲ ပြောပြပါ။");
+};
 
 /** The last few jobs, with a report's text while it is fresh, so it can be talked about. */
 const workNow = () =>

@@ -80,3 +80,13 @@ The report is text, to paste to whoever is fixing things.
 
 `npm run rehearse` runs the page locally with SCRIPTED replies. It tests the
 conversation loop, never the quality of the AI.
+
+## Now, pictures, links and new abilities
+
+- **Weather, exchange rates, headlines** come from Open-Meteo, open.er-api.com and BBC RSS
+  (`src/companion/live.js`). A plain question is recognised before the model is asked, so it takes one
+  answer instead of two. The kyat rate is a published reference rate, not the money changers' rate.
+- **ပုံ** sends a photo the owner picks, made smaller on the phone first. It goes to Workers AI with
+  each question until it is put away, and is not stored. Drawing uses FLUX on Workers AI.
+- **Links** open YouTube, a map, Google, a call, a message or mail, always with the owner's own tap.
+- **What it cannot do** goes to the main goal, see `docs/LAB.md`.

@@ -125,9 +125,7 @@ test("companion: a claim to be working with nothing started is corrected; ordina
 
 test("prompt: it knows what it can and cannot do, and how its work stands", () => {
   const prompt = buildCompanionPrompt({ profile: { name: "ဂျာဗစ်", tone: "friend" } });
-  for (const word of ["WHAT YOU CAN DO", "WHAT YOU CANNOT DO", "today's news", "research —", "build —", "store —"]) assert.ok(prompt.includes(word), word);
-  const searching = buildCompanionPrompt({ profile: { name: "x", tone: "friend" }, canSearch: true });
-  assert.ok(!searching.includes("see today's news"));
+  for (const word of ["WHAT YOU CAN DO", "WHAT NO WEB PAGE CAN DO", "never stop at", "cannot —", "weather —", "opensource —", "research —", "build —", "store —"]) assert.ok(prompt.includes(word), word);
   assert.match(workNote([{ kind: "research", text: "ကော်ဖီ", state: "done", result: "R".repeat(5_000) }]), /"ကော်ဖီ": finished\. Report: R{1600}$/);
   assert.equal(workNote([{ kind: "rm", state: "done" }, null]), "");
   assert.equal(workNote("x"), "");

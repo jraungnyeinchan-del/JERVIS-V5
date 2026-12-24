@@ -56,6 +56,10 @@ import {
   listenHandler,
   voiceModelHandler,
   companionSelftestHandler,
+  appHandler,
+  dataHandler,
+  drawHandler,
+  libHandler,
   learnedHandler,
   reminderSeenHandler,
 } from "./routes/companion.js";
@@ -194,6 +198,10 @@ function buildRouter() {
   router.get("/api/companion/selftest", companionSelftestHandler);
   router.get("/api/companion/learned", learnedHandler);
   router.post("/api/companion/reminder-seen", reminderSeenHandler);
+  router.post("/api/companion/draw", drawHandler);
+  router.post("/api/companion/data", dataHandler);
+  router.get("/api/companion/lib", libHandler);
+  router.get("/app", appHandler);
 
   // THE LAB — JERVIS builds, tests and repairs its own skills, and researches
   // questions, behind the owner's Main password. See docs/LAB.md.
@@ -208,6 +216,13 @@ function buildRouter() {
   router.post("/api/lab/build", lab.labBuildHandler);
   router.post("/api/lab/fix", lab.labFixHandler);
   router.post("/api/lab/idea", lab.labIdeaHandler);
+  router.get("/api/lab/goal", lab.labGoalHandler);
+  router.post("/api/lab/goal", lab.labGoalSetHandler);
+  router.post("/api/lab/want", lab.labWantHandler);
+  router.delete("/api/lab/want", lab.labWantDeleteHandler);
+  router.post("/api/lab/app/fix", lab.labAppFixHandler);
+  router.post("/api/lab/app/tried", lab.labAppTriedHandler);
+  router.delete("/api/lab/app", lab.labAppDeleteHandler);
   router.get("/api/lab/reports", lab.labReportsHandler);
   router.delete("/api/lab/reports", lab.labReportDeleteHandler);
   router.post("/api/lab/research", lab.labResearchHandler);

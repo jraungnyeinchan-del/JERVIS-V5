@@ -1,7 +1,7 @@
 import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiErrorCode } from "../ai/errors.js";
 import { codeChain, talkChain } from "../companion/models.js";
-import { SKILL_RULES, listSkills, parseDraft, saveSkill } from "./skills.js";
+import { SKILL_RULES, listSkills, parseDraft, saveSkill, wrongLibrary } from "./skills.js";
 
 /**
  * What JERVIS makes with an AI, for whoever asks: the owner in the lab (src/routes/lab.js)
@@ -9,10 +9,10 @@ import { SKILL_RULES, listSkills, parseDraft, saveSkill } from "./skills.js";
  */
 
 /** One whole answer, from the first model in `chain` that gives one. */
-export async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false }) {
-  const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature, thinking });
+export async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false, long = false }) {
+  const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature, thinking, long });
   // A long Burmese report takes longer than a chat turn; retrying would only double it.
-  const patient = { ...env, AI_TIMEOUT_MS: thinking ? "150000" : "90000", AI_RETRIES: "0" };
+  const patient = { ...env, AI_TIMEOUT_MS: thinking || long ? "170000" : "90000", AI_RETRIES: "0" };
   const tries = chain(patient);
   for (const [i, one] of tries.entries()) {
     try {
@@ -24,14 +24,24 @@ export async function ask({ env, options, signal }, { system, prompt, maxTokens,
   }
 }
 
-/** Writes one skill, or the next version of `previous`. @returns {{skill} | {problem}} */
-export async function makeSkill(ctx, { prompt, wish, previous = null, temperature = 0.3 }) {
+/** One skill, written but not kept. @returns {{draft} | {problem}} */
+export async function draftSkill(ctx, { prompt, temperature = 0.3, previous = null }) {
   const answer = await ask(ctx, {
     // Thinking first is what gets the expected answers in the tests right.
     system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking: true,
   });
-  const { draft, problem } = parseDraft(answer);
-  if (problem) return { problem };
+  const wrong = previous?.libs.length ? wrongLibrary(answer) : "";
+  return wrong ? { wrong, problem: `the library ${wrong} gives wrong answers` } : parseDraft(answer);
+}
+
+/**
+ * Writes one skill, or the next version of `previous`. `libs` are open-source libraries it
+ * was given (./open.js). `wrong` names a library a repair found broken.
+ * @returns {{skill} | {problem, wrong?}}
+ */
+export async function makeSkill(ctx, { prompt, wish, libs = [], previous = null, temperature = 0.3 }) {
+  const { draft, problem, wrong } = await draftSkill(ctx, { prompt, temperature, previous });
+  if (problem) return { problem, wrong };
   // An attempt that never worked is no version to go back to, so the chain skips it. The
   // page deletes it once it has written down the new id (public/lab/repair.js): done here,
   // a page closed mid-request would be left holding an id that no longer exists.
@@ -41,6 +51,8 @@ export async function makeSkill(ctx, { prompt, wish, previous = null, temperatur
     ...draft,
     name: previous?.name || draft.name,
     wish,
+    // What it does not use, the phone need not load.
+    libs: libs.filter((l) => draft.code.includes(l.name)).map(({ id, name, version, licence }) => ({ id, name, version, licence })),
     replaces: (dead ? previous.replaces : previous?.id) ?? null,
     testsChanged: Boolean(previous && (previous.tests_changed || !previous.tests.every(kept))),
   });

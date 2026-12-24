@@ -26,7 +26,34 @@ const TYPES = {
 let repairs = 0;
 function scriptedReply(messages) {
   const system = messages[0]?.content || "";
-  const said = messages.at(-1)?.content || "";
+  const last = messages.at(-1)?.content || "";
+  if (Array.isArray(last)) return "ပုံကို မြင်တယ်။ ဒါက စမ်းသပ်ဖို့ ရေးထားတဲ့ အဖြေမို့ ပုံထဲက အကြောင်း မဟုတ်သေးဘူး။";
+  const said = last;
+  if (/deciding how to become able/.test(system)) {
+    const plan = (kind, find, data, why) => `KIND: ${kind}\nDO: rehearsal\nFIND: ${find}\nDATA: ${data}\nWHY: ${why}`;
+    if (/နှိုး/.test(said)) return plan("blocked", "NONE", "NONE", "ပိတ်ထားတဲ့ ဖုန်းကို စာမျက်နှာက မနှိုးနိုင်ဘူး။ ဖုန်းရဲ့ နာရီ app က နှိုးစက်ကို သုံးပါ။");
+    if (/ဂိမ်း/.test(said)) return plan("app", "NONE", "NONE", "ဂိမ်း ဆောက်ပေးမယ်။");
+    if (/ပြက္ခဒိန်/.test(said)) return plan("skill", "myanmar calendar", "NONE", "ပြက္ခဒိန် တွက်ပေးမယ်။");
+    if (/ငလျင်/.test(said)) return plan("skill", "NONE", "earthquake.usgs.gov", "ငလျင် စာရင်း ကြည့်ပေးမယ်။");
+    return plan("skill", "NONE", "NONE", "ဆောက်ပေးမယ်။");
+  }
+  if (/Choose the open-source library/.test(system)) return "mycal, @winmetta/myanmar-calendar";
+  if (/ONE complete HTML file/.test(system)) {
+    // Broken the first time, so that opening it finds something to repair.
+    const start = /You wrote:/.test(said) ? "start" : "strat";
+    return `<!doctype html><html lang="my"><head><meta name="viewport" content="width=device-width"><title>နှိပ်ဂိမ်း</title><style>body{font:18px sans-serif;text-align:center;padding:24px}button{min-height:64px;padding:0 32px;font-size:20px}</style></head><body><h1>နှိပ်ဂိမ်း</h1><p id="score">၀ မှတ်</p><button id="hit">နှိပ်</button><script>let n=0;function start(){document.getElementById("hit").onclick=()=>{n++;document.getElementById("score").textContent=n+" မှတ်"}};requestAnimationFrame(()=>${start}())</script></body></html>`;
+  }
+  if (/writing a new skill/.test(system) && /earthquake\.usgs\.gov/.test(said)) {
+    return `NAME: quakes\nTITLE: ငလျင်စာရင်း\nCODE:\nfunction need(input) { return ["https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=21&longitude=96&maxradiuskm=1000&minmagnitude=4&limit=3&orderby=time"]; }\nfunction run(input, data) {\n  if (!data[0]) return "ငလျင်စာရင်း မရသေးဘူး။";\n  return "ငလျင်: " + JSON.parse(data[0]).features.map((f) => f.properties.mag + " " + f.properties.place).join("၊ ");\n}\nTESTS:\n[{"input":"ငလျင်","expect":"ငလျင်"},{"input":"","expect":"ငလျင်"}]`;
+  }
+  if (/writing a new skill/.test(system) && /LIB\["@winmetta/.test(said)) {
+    return `NAME: myanmar-date\nTITLE: မြန်မာပြက္ခဒိန်\nCODE:\nfunction run(input) {\n  const m = input.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/);\n  if (!m) return "ရက်စွဲကို 2026-04-17 လို ပြောပေးပါ။";\n  const d = LIB["@winmetta/myanmar-calendar"].fromGregorian(Number(m[1]), Number(m[2]), Number(m[3]));\n  return "မြန်မာသက္ကရာဇ် " + d.myanmarYear + " ခုနှစ်၊ " + d.month + " " + d.moonPhase + " " + d.fortnightDay + " ရက်";\n}\nTESTS:\n[{"input":"1948-01-04","expect":"waning 9"},{"input":"1948-01-04","expect":"1309"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
+  }
+  // This library is really wrong by two days, which its own README shows (seen 2026-12-24).
+  if (/writing a new skill/.test(system) && /LIB\["mycal"\]/.test(said) && /failures/.test(said)) return "WRONG LIBRARY: mycal";
+  if (/writing a new skill/.test(system) && /LIB\["mycal"\]/.test(said)) {
+    return `NAME: myanmar-date\nTITLE: မြန်မာပြက္ခဒိန်\nCODE:\nfunction run(input) {\n  const m = input.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/);\n  if (!m) return "ရက်စွဲကို 2026-04-17 လို ပြောပေးပါ။";\n  const d = new (LIB["mycal"].Mycal)(m[1] + "-" + m[2] + "-" + m[3]);\n  return "မြန်မာသက္ကရာဇ် " + d.year.my + " ခုနှစ် " + d.month.my + "လ " + d.day.fd.my + " ရက်";\n}\nTESTS:\n[{"input":"1948-01-04","expect":"၁၃၀၉"},{"input":"1948-01-04","expect":"၉ ရက်"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
+  }
   if (/search keywords/.test(system)) return "sleep loss memory";
   if (/planning how to teach yourself/.test(system)) {
     return ["ကိန်းရှင်", "ကွင်းဆက်", "ဖန်ရှင်", "စာရင်း", "ဖိုင်", "အမှားရှာတာ", "ဒေတာဘေ့စ်", "ကွန်ရက်"].map((t, i) => `${t} | Rehearsal topic ${i + 1}${/Already studied/.test(said) ? " again" : ""}`).join("\n");
@@ -48,6 +75,12 @@ function scriptedReply(messages) {
     return `NAME: viss-to-tical\nTITLE: ပိဿာကို ကျပ်သား ပြောင်းတာ\nCODE:\nfunction run(input) {\n  const m = input${digits}.match(/[0-9]+/);${limit}\n  if (!m) return "ပိဿာ ဘယ်လောက်လဲ ပြောပေးပါ။";\n  return m[0] + " ပိဿာက ကျပ်သား " + Number(m[0]) * 100 + " ရှိတယ်။";\n}\nTESTS:\n[{"input":"2 ပိဿာ","expect":"200"},{"input":"၅ ပိဿာ","expect":"500"},{"input":"ဟေး","expect":"ပြောပေးပါ"}]`;
   }
   if (/viss-to-tical/.test(system) && /ပိဿာ/.test(said)) return `[[ACTION]]{"tool":"skill","input":"viss-to-tical: ${said}"}[[/ACTION]]`;
+  const now = /RESULT of \w+, looked up just now[^:]*: ([^\n]*)/.exec(system);
+  if (now) return `ရှာကြည့်ပြီးပြီ။ ${now[1].slice(0, 200)}`;
+  if (/ပြက္ခဒိန်/.test(said)) return 'မြန်မာပြက္ခဒိန် မတွက်တတ်သေးဘူး။ [[ACTION]]{"tool":"cannot","input":"ခရစ်နှစ်ကို မြန်မာပြက္ခဒိန် ပြောင်းတာ"}[[/ACTION]]';
+  if (/ဂိမ်း/.test(said)) return '[[ACTION]]{"tool":"build","input":"နှိပ်ပြီး အမှတ်ယူတဲ့ ဂိမ်း"}[[/ACTION]]';
+  if (/ပုံဆွဲ/.test(said)) return '[[ACTION]]{"tool":"draw","input":"a cat"}[[/ACTION]]';
+  if (/သီချင်း/.test(said)) return 'အောက်က ခလုတ်ကို နှိပ်လိုက်။ [[ACTION]]{"tool":"link","input":"youtube | မာမာအေး သီချင်း"}[[/ACTION]]';
   const kept = /storeroom was searched[^]*?\n1\. (.*)/.exec(system);
   if (kept) return `သိုလှောင်ခန်းမှာ တွေ့တယ်။ ${kept[1].slice(0, 160)}`;
   if (/storeroom was searched/.test(system)) return "သိုလှောင်ခန်းမှာ ရှာပြီးပြီ၊ မတွေ့ဘူး။";
@@ -64,6 +97,7 @@ function scriptedReply(messages) {
 
 const AI = {
   async run(model, input) {
+    if (/flux/.test(model)) return { image: (await readFile(new URL("companion/rehearsal.jpg", PUBLIC)).catch(() => Buffer.alloc(1_200))).toString("base64") };
     if (model === LISTEN_MODEL) return { text: "ဒီနေ့ ရာသီဥတု သာယာတယ်။" };
     const words = scriptedReply(input.messages).match(/.{1,6}/gsu);
     if (!input.stream) return { choices: [{ message: { content: words.join("") } }] };
