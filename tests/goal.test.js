@@ -68,7 +68,7 @@ test("goal: a library checked by hand comes before any search, with facts to tes
   assert.ok(!ctx.ai.asked.some((a) => a.kind === "pick"));
   const { prompt } = ctx.ai.asked.at(-1);
   assert.match(prompt, /KNOWN TO BE TRUE[^]*ပြာသို/);
-  assert.match(fixRequest(skill, [], false, prompt), /that test was a guess/);
+  assert.match(fixRequest(skill, [], false, prompt), /LEAVE THAT TEST OUT/);
   await markWrong(ctx.db, skill.libs[0].name);
   assert.ok((await takeLibrary(ctx, skill.libs[0].name)).lib, "checked by hand, so not blamed for a guess");
 });
@@ -79,7 +79,7 @@ test("selftest: the fixed repair asks for a correction and keeps nothing", async
   const DB = memoryD1();
   const { text } = await callWorker("/api/companion/selftest?want=repair", { env: { AI: ai, DB }, options: shop({ "/index.js": MODULE, "/day.js": DAY }, { name: "@winmetta/myanmar-calendar" }) });
   assert.equal(JSON.parse(text).draft.name, "moon-day");
-  assert.match(ai.asked[0].prompt, /KNOWN TO BE TRUE[^]*returned "1388[^]*that test was a guess/);
+  assert.match(ai.asked[0].prompt, /KNOWN TO BE TRUE[^]*returned "1388[^]*LEAVE THAT TEST OUT/);
   assert.equal((await listWants(DB)).length, 0);
 });
 

@@ -378,7 +378,7 @@ export async function libraryCode(db, id) {
 
 const known = (name) => {
   const { facts } = PROVEN.find((p) => p.name === name) || {};
-  return facts ? `\nKNOWN TO BE TRUE, so test these: ${facts}\n` : "";
+  return facts ? `\nKNOWN TO BE TRUE. Test these, a senseless input, and no other values, because any other expected answer would be a guess: ${facts}\n` : "";
 };
 
 /** What a skill was given, written out again for a repair. */
