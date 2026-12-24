@@ -24,7 +24,7 @@ export async function labApi(path, { method = "POST", body = {} } = {}) {
   } catch {
     throw Object.assign(new Error("offline"), { code: "offline" });
   }
-  if (res.ok) return data;
+  if (res.ok && data.ok !== false) return data; // slow work answers 200 first and says how it went inside
   if (data.code === "signed_out") session.keep("");
   throw Object.assign(new Error(data.error), { code: data.code, details: data.details });
 }

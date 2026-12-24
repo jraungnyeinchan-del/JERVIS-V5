@@ -3,6 +3,7 @@ import { dayPart } from "../companion/persona.js";
 import { runSkill, testSkill } from "../companion/skill-runner.js";
 import { labApi, oneAtATime, session } from "./api.js";
 import { newSalt, stretch } from "./key.js";
+import { checkApp } from "./app-check.js";
 import { addJob, dropJob, insist, jobList, repairAll } from "./repair.js";
 import { setUpStoreroom } from "./storeroom.js";
 
@@ -23,7 +24,8 @@ const TROUBLE = {
   daily_budget_exhausted: "ဒီနေ့အတွက် AI သုံးခွင့် ကုန်သွားပြီ။ မနက် ၆ နာရီခွဲမှာ ပြန်ရမယ်။",
   bad_draft: "AI ပြန်ပေးတဲ့ အဖြေ မပြည့်စုံဘူး။ ထပ်နှိပ်ကြည့်ပါ။",
   no_sources: "ဒီအကြောင်း ရင်းမြစ် မတွေ့ဘူး။ မေးခွန်းကို တခြားစကားလုံးနဲ့ ပြောင်းမေးကြည့်ပါ။",
-  too_many: "စွမ်းရည် ၁၂ ခု ဖွင့်ထားပြီးပြီ။ တစ်ခု အရင်ပိတ်ပါ။",
+  busy: "ဒါကို တခြားနေရာမှာ ဆောက်နေတုန်းပဲ။",
+  too_many: "စွမ်းရည် ၂၄ ခု ဖွင့်ထားပြီးပြီ။ တစ်ခု အရင်ပိတ်ပါ။",
   too_many_courses: "ဘာသာရပ် ၆ ခု လေ့လာနေပြီးသားပါ။ တစ်ခု အရင်ရပ်ပါ။",
   not_passed: "စမ်းသပ်မှု မအောင်သေးလို့ ဖွင့်လို့ မရဘူး။",
   ai_rate_limited: "AI သုံးခွင့် ကုန်သွားတာ ဒါမှမဟုတ် အလုပ်များနေတာ ဖြစ်နိုင်တယ်။ နောက်မှ ထပ်နှိပ်ပါ။",
@@ -153,6 +155,7 @@ function goInside() {
   loadSkills().catch(() => {});
   loadReports().catch(() => {});
   loadCourses().catch(() => {});
+  loadGoal().catch(() => {});
   work(); // whatever was left broken, here or while talking to the companion
 }
 const tabs = [...document.querySelectorAll("nav button")];
@@ -211,7 +214,7 @@ function skillCard(skill) {
   const tryIt = el("form", { className: "try" }, input, el("button", { type: "submit", className: "quiet", textContent: "စမ်းမယ်" }), out);
   tryIt.onsubmit = async (event) => {
     event.preventDefault();
-    const [result] = await runSkill(skill.code, [input.value]);
+    const [result] = await runSkill(skill, [input.value]);
     out.textContent = result.output ?? `အမှား: ${result.error}`;
     probe = { input: input.value, wrong: result.output ?? null };
     wrong.hidden = Boolean(result.phone);
@@ -260,6 +263,7 @@ function skillCard(skill) {
       el("p", { textContent: `ခိုင်းထားတာ: ${skill.wish}` }),
       skill.tests_changed ? el("p", { textContent: "သတိ: ပြင်တဲ့အခါ စမ်းသပ်ချက်ကိုပါ ပြောင်းထားတယ်။ အောက်က အဖြေတွေ မှန်မမှန် ကိုယ်တိုင် ကြည့်ပါ။" }) : "",
       el("ul", { className: "sources" }, ...skill.tests.map((t) => el("li", { textContent: `“${t.input}” ပေးရင် “${t.expect}” ပါရမယ်` }))),
+      ...skill.libs.map((l) => el("p", {}, "ယူသုံးထားတဲ့ open source: ", el("a", { href: `https://www.npmjs.com/package/${l.name}/v/${l.version}`, target: "_blank", rel: "noopener noreferrer", textContent: `${l.name} ${l.version}` }), ` (${l.licence})`)),
       el("pre", { textContent: skill.code })
     )
   );
@@ -314,7 +318,11 @@ async function work(begin) {
   const { signal } = control;
   try {
     const ran = await oneAtATime(async () => {
-      if (begin) addJob(localStorage, { id: (await begin((call) => insist(call, { signal, onWait: (error, seconds) => say("wait", { error, seconds }) }))).id });
+      if (begin) {
+        // A skill has tests to pass; anything else was finished on the way.
+        const skill = await begin((call) => insist(call, { signal, onWait: (error, seconds) => say("wait", { error, seconds }) }), signal);
+        if (skill) addJob(localStorage, { id: skill.id });
+      }
       else step("မှားနေတာကို ပြင်နေတယ်");
       await repairAll({ api, test: testSkill, storage: localStorage, say, signal });
     });
@@ -328,7 +336,7 @@ async function work(begin) {
     working = null;
     for (const id of ["buildGo", "ideaGo"]) $(id).disabled = false;
     $("stop").hidden = true;
-    await loadSkills().catch(() => {});
+    await Promise.all([loadSkills(), loadGoal()]).catch(() => {});
   }
 }
 $("stop").onclick = () => working?.abort();
@@ -340,24 +348,96 @@ function repair(job) {
   else work();
 }
 
-const build = async (keepAsking, wish) => {
-  step("ကုဒ်နဲ့ စမ်းသပ်ချက် ရေးနေတယ်");
-  return (await keepAsking(() => api("/build", { body: { wish } }))).skill;
+/** @param {{text: string} | {id: number}} order something new, or a line of the goal's list */
+const build = async (keepAsking, signal, order) => {
+  step("လိုတဲ့ open source တွေ ရှာပြီး ရေးနေတယ်။ သုံးလေးမိနစ် ကြာနိုင်တယ်");
+  const { want, skill, app: made } = await keepAsking(() => api("/want", { body: order }));
+  if (skill) {
+    if (skill.libs.length) step(`ယူသုံးတဲ့ open source: ${skill.libs.map((l) => `${l.name} (${l.licence})`).join("၊ ")}`);
+    return skill;
+  }
+  if (made) {
+    const { app } = await checkApp({ api, app: made, signal, onStep: step });
+    step(`“${app.title}” ရပြီ။ `);
+    $("steps").lastChild.append(openApp(app));
+  } else if (want.state === "learn") {
+    await keepAsking(() => api("/learn", { body: { topic: want.text.slice(0, 160) } }));
+    step("ဒါက လေ့လာရမယ့် ဘာသာရပ်ပါ။ သင်ယူခန်းမှာ သင်ခန်းစာတွေ စီစဉ်ပြီးပြီ၊ နေ့တိုင်း ဆက်လေ့လာမယ်။");
+    loadCourses().catch(() => {});
+  } else step(want.note || "ဒါကို လုပ်လို့ မရသေးဘူး။");
+  return null;
 };
+const openApp = (app) => el("a", { href: `/app?s=${app.slug}`, target: "_blank", rel: "noopener", textContent: "ဖွင့်မယ်" });
 $("buildForm").onsubmit = (event) => {
   event.preventDefault();
   const wish = $("wish").value.trim();
   if (wish.length < 4) return $("wish").focus();
-  work((keepAsking) => build(keepAsking, wish));
+  work((keepAsking, signal) => build(keepAsking, signal, { text: wish }));
 };
 $("ideaGo").onclick = () =>
-  work(async (keepAsking) => {
+  work(async (keepAsking, signal) => {
     step("ဘာဆောက်ရင် ကောင်းမလဲ စဉ်းစားနေတယ်");
     const { wish } = await keepAsking(() => api("/idea"));
     $("wish").value = wish;
     step(`ရွေးလိုက်တာ: ${wish}`);
-    return build(keepAsking, wish);
+    return build(keepAsking, signal, { text: wish });
   });
+
+// --- the main goal ----------------------------------------------------------------------
+
+const WANT = {
+  waiting: "ဆောက်ဖို့ စောင့်နေတယ်", testing: "ဆောက်ပြီးပြီ၊ မစမ်းရသေးဘူး", offer: "စမ်းသပ်မှု အောင်ပြီ၊ ဓာတ်ခွဲခန်းမှာ ဖွင့်ပေးပါ", done: "လုပ်နိုင်သွားပြီ",
+  blocked: "ဖုန်းပေါ်က စာမျက်နှာနဲ့ မရဘူး", have: "လုပ်နိုင်ပြီးသားပါ", learn: "လေ့လာရမယ့် ဘာသာရပ်ပါ", gone: "ဆောက်ခဲ့ပေမဲ့ ဖျက်လိုက်ပြီ",
+};
+
+function wantCard(want) {
+  const tries = want.state === "waiting" && want.tries ? `၊ ${want.tries} ခါ ကြိုးစားပြီးပြီ၊ ဆက်ကြိုးစားမယ်` : "";
+  const again = el("button", { type: "button", className: "quiet", textContent: "အခု ဆောက်မယ်" });
+  again.hidden = !["waiting", "gone", "blocked"].includes(want.state);
+  again.onclick = () => {
+    if (working) return step("အခုဟာ ပြီးမှ ထပ်နှိပ်ပါ။");
+    tabs.find((t) => t.dataset.room === "build").click();
+    work((keepAsking, signal) => build(keepAsking, signal, { id: want.id }));
+  };
+  return el(
+    "article",
+    { className: "item" },
+    el("h3", { textContent: want.text }),
+    el("p", { className: `state${want.state === "done" ? " on" : ""}`, textContent: `${WANT[want.state]}${tries}` }),
+    ["blocked", "have"].includes(want.state) && want.note ? el("p", { textContent: want.note }) : "",
+    want.uses.length ? el("p", { className: "note", textContent: `ယူသုံးတာ: ${want.uses.map((u) => (u.licence ? `${u.name} (${u.licence})` : u.name)).join("၊ ")}` }) : "",
+    el("div", { className: "row" }, again, deleteButton(async () => {
+      await api("/want", { method: "DELETE", body: { id: want.id } });
+      await loadGoal();
+    }, "စာရင်းက ဖယ်မယ်"))
+  );
+}
+
+async function loadGoal() {
+  const { goal, wants, apps } = await api("/goal", { method: "GET" });
+  if (document.activeElement !== $("goalText")) $("goalText").value = goal;
+  $("wants").replaceChildren(...(wants.length ? wants.map(wantCard) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။" })]));
+  $("apps").replaceChildren(...(apps.length ? apps.map((app) => el(
+    "article",
+    { className: "item" },
+    el("h3", { textContent: app.title }),
+    el("p", { className: "state", textContent: app.wish.split("\n")[0] }),
+    el("div", { className: "row" }, Object.assign(openApp(app), { className: "main" }), deleteButton(async () => {
+      await api("/app", { method: "DELETE", body: { id: app.id } });
+      await loadGoal();
+    }))
+  )) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။ အဖော်ကို “ဂိမ်းလေး လုပ်ပေး” လို့ ခိုင်းကြည့်ပါ။" })]));
+}
+
+$("goalForm").onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    $("goalText").value = (await api("/goal", { body: { goal: $("goalText").value } })).goal;
+    $("goalNote").textContent = "သိမ်းပြီးပြီ။ အဖော်က အခုကစပြီး ဒါကို လိုက်နာမယ်။";
+  } catch (error) {
+    $("goalNote").textContent = why(error);
+  }
+};
 
 // --- the research room ------------------------------------------------------------------
 

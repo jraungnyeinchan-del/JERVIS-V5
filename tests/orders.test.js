@@ -104,7 +104,7 @@ test("work: a new skill is offered after it passes, and only a yes switches it o
   const posts = [];
   const api = async (path, { method = "POST", body } = {}) => {
     posts.push([method, path, body]);
-    if (path === "/build") return { skill };
+    if (path === "/want") return { want: { state: "built" }, skill };
     return { skills: [skill, { ...skill, id: 4, passed: false }, { ...skill, id: 3, tests_changed: true }] };
   };
   const { work, news } = setup({ api });

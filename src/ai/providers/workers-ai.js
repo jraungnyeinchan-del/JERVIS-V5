@@ -1,5 +1,5 @@
 import { AiError, AiErrorCode } from "../errors.js";
-import { toOpenAIMessages } from "../contract.js";
+import { hasImages, messageToText, toOpenAIMessages } from "../contract.js";
 
 /**
  * Cloudflare Workers AI adapter — the no-key provider.
@@ -29,14 +29,15 @@ import { toOpenAIMessages } from "../contract.js";
  * `data: {"response":"..."}`. Some models emit a bare JSON object instead of a
  * stream (notably when they ignore `stream`), so both shapes are handled.
  *
- * NO VISION, DECLARED HONESTLY
- * The text models bound here are text-only. Declaring `vision: false` is what
- * makes the router refuse an image instead of silently dropping it — the exact
- * failure mode guarded in src/ai/router.js. An image request therefore still
- * requires Gemini, and says so clearly.
+ * VISION, DECLARED HONESTLY
+ * Gemma 4 reads images; the other text models bound here do not. Declaring
+ * `vision: false` for those is what makes the router refuse an image instead of
+ * silently dropping it — the exact failure mode guarded in src/ai/router.js.
  */
 
 export const WORKERS_AI_DEFAULT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+
+const SEES = /\/gemma-4-/;
 
 export function createWorkersAiProvider(options = {}) {
   const {
@@ -51,9 +52,9 @@ export function createWorkersAiProvider(options = {}) {
     model,
     generate: true,
     stream: true,
-    // Text-only model. See file header: this flag is a safety constraint, not a
-    // detail — it is what stops an image being answered from its caption.
-    vision: false,
+    // See file header: this flag is a safety constraint, not a detail — it is what
+    // stops an image being answered from its caption.
+    vision: SEES.test(model),
     classify: true,
     summarize: true,
   };
@@ -78,8 +79,9 @@ export function createWorkersAiProvider(options = {}) {
    * have.
    */
   function buildInputs(request, { stream = false } = {}) {
-    const messages = toOpenAIMessages(request.messages);
+    const messages = SEES.test(model) && hasImages(request.messages) ? withImages(request.messages) : toOpenAIMessages(request.messages);
     const flattened = messages.map((message) => {
+      if (SEES.test(model) && Array.isArray(message.content)) return message;
       if (typeof message.content !== "string") {
         throw new AiError(
           AiErrorCode.UNSUPPORTED,
@@ -96,7 +98,7 @@ export function createWorkersAiProvider(options = {}) {
 
     const inputs = {
       messages: flattened,
-      max_tokens: Math.min(request.maxTokens || 1024, 4096),
+      max_tokens: Math.min(request.maxTokens || 1024, request.long ? 12_000 : 4096),
       temperature: request.temperature === undefined ? 0.7 : request.temperature,
     };
     if (request.topP !== undefined) inputs.top_p = request.topP;
@@ -328,7 +330,8 @@ export function createWorkersAiProvider(options = {}) {
     }
   }
 
-  async function vision() {
+  async function vision(request, ctx = {}) {
+    if (capabilities.vision) return generate(request, ctx);
     throw new AiError(AiErrorCode.UNSUPPORTED, "Workers AI text models do not support image input", {
       provider: "workers-ai",
       model,
@@ -395,6 +398,15 @@ export function createWorkersAiProvider(options = {}) {
     summarize,
     health,
   };
+}
+
+/** OpenAI's shape for pictures, which Gemma 4 takes as a data address. */
+function withImages(messages) {
+  return messages.map((m) => ({
+    role: m.role,
+    content: typeof m.content === "string" || !hasImages([m]) ? messageToText(m) : m.content.map((p) =>
+      p.type === "image" ? { type: "image_url", image_url: { url: `data:${p.mimeType};base64,${p.data}` } } : { type: "text", text: p.text }),
+  }));
 }
 
 /** Pulls text out of either response shape the binding can produce. */
