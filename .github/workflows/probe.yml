@@ -312,6 +312,12 @@ jobs:
           '
 
       # ----------------------------------------------------------- the summary
+      - name: Whole builds on the live site (temporary)
+        run: |
+          for w in calendar snake quake equation; do
+            curl -sS --max-time 420 -o "probe/want-$w.json" "https://jervis-v5new.jr-aungnyeinchan.workers.dev/api/companion/selftest?want=$w&v=$GITHUB_RUN_ID" || echo '{"failed":true}' > "probe/want-$w.json"
+          done
+
       - name: Write the report
         run: |
           node .github/scripts/probe-report.mjs

@@ -127,8 +127,9 @@ export async function wantDue(db, now = new Date()) {
 
 const PLAN_RULES = [
   "You are JERVIS, deciding how to become able to do something a person asked for. You live in a web page on a phone.",
-  "Answer in EXACTLY these five lines and nothing else:",
-  "KIND: skill, app, learn, have or blocked",
+  "Answer in EXACTLY these six lines and nothing else:",
+  "PAGE: yes or no, then a short reason: can a web page that is open on a phone really do this?",
+  "KIND: exactly one word: skill, app, learn, have or blocked. When PAGE is no, it is blocked",
   "DO: one precise English sentence: what goes in, what comes out, with an example",
   "FIND: 1 to 3 plain English words to search npm for a library, or NONE",
   "DATA: host names from the list below that it needs, or NONE",
@@ -156,7 +157,7 @@ export function parseWantPlan(answer) {
   const kind = of("KIND").toLowerCase().match(/[a-z]+/)?.[0];
   const find = of("FIND");
   return {
-    kind: KINDS.has(kind) ? kind : "skill",
+    kind: /^no\b/i.test(of("PAGE")) && kind !== "have" ? "blocked" : KINDS.has(kind) ? kind : "skill",
     task: clean(of("DO"), 500),
     find: /^none\b/i.test(find) ? "" : clean(find.replace(/[^\w\s-]/g, " "), 60),
     hosts: Object.keys(DATA).filter((h) => of("DATA").includes(h)),

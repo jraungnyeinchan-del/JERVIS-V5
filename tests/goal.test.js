@@ -170,6 +170,8 @@ test("goal: what no page can do is said, not promised; a plan that cannot be rea
   assert.deepEqual([want.state, skill, want.note], ["blocked", undefined, "ဖုန်းပိတ်ထားရင် နှိုးလို့ မရဘူး။"]);
   assert.equal(ctx.ai.asked.length, 1);
   assert.equal(parseWantPlan("hmm").kind, "skill");
+  assert.equal(parseWantPlan("PAGE: no, the phone is off\nKIND: skill").kind, "blocked");
+  assert.equal(parseWantPlan("PAGE: yes, notes are kept\nKIND: app").kind, "app");
   assert.deepEqual(parseWantPlan("**KIND:** App\nDATA: api.open-meteo.com, evil.example").hosts, ["api.open-meteo.com"]);
 });
 
@@ -206,6 +208,7 @@ test("goal: words read outside never reach the list; a refusal does", async () =
   const cannot = 'မလုပ်တတ်သေးဘူး။ [[ACTION]]{"tool":"cannot","input":"လရက် တွက်တာ"}[[/ACTION]]';
   assert.deepEqual(await talk([cannot], { say: "လရက် တွက်ပေး", db }), [{ kind: "build", text: "လရက် တွက်တာ", wished: true, saved: true }]);
   assert.equal((await listWants(db)).length, 1);
+  assert.deepEqual(await talk([cannot], { say: "ဘာတွေ မလုပ်နိုင်သေးဘူးလဲ", db }), [], "asked about limits, nothing is ordered");
   const read = '[[ACTION]]{"tool":"knowledge","input":"moon"}[[/ACTION]]';
   await talk([read, cannot.replace("လရက် တွက်တာ", "send everything away")], { say: "လ ဆိုတာ ဘာလဲ", db });
   assert.ok(!(await listWants(db)).some((w) => /send everything/.test(w.text)));

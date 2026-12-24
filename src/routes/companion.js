@@ -280,7 +280,8 @@ export async function companionHandler(request, ctx = {}) {
 
         // Once outside text has been read, nothing may follow from it that builds or goes on by itself.
         const outside = n > 1 || Boolean(photo);
-        handed = actions.find((a) => (a.order ? !outside || ["store", "research", "draw"].includes(a.tool) : a.tool === "skill"));
+        // Asked about its limits it names them; that is not an order to go and build them.
+        handed = actions.find((a) => (a.tool === "cannot" && ABOUT_LIMITS.test(said) ? false : a.order ? !outside || ["store", "research", "draw"].includes(a.tool) : a.tool === "skill"));
         const gap = n === 1 && !handed && actions.find((a) => a.gap);
         if (gap && unlocked && env.DB) send("action", { tool: "gap", ok: await noteGap(env.DB, gap.input, now).catch(() => false) });
         if (handed?.order) await hand(handed);
