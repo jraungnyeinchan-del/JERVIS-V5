@@ -21,7 +21,7 @@ import { parseSpokenReminder, wantsReminder } from "../companion/spoken-reminder
 import { SKILL_RULES, activeSkills } from "../lab/skills.js";
 import { learnedBetween, learnedNote, noteGap, progress, recallLessons, shiftRecord } from "../lab/learn.js";
 import { LIVE, foresee } from "../companion/live.js";
-import { goalCount, goalNote, noteWant, planWant, tryWant } from "../lab/goal.js";
+import { goalCount, goalNote, noteWant, planWant, tryRepair, tryWant } from "../lab/goal.js";
 import { APP_HEADERS, getApp, serveApp } from "../lab/apps.js";
 import { libraryCode, readOpen, searchOpen } from "../lab/open.js";
 import { transcribe, MAX_AUDIO_BYTES } from "../companion/listen.js";
@@ -431,6 +431,7 @@ export async function companionSelftestHandler(request, ctx = {}) {
     const lab = { env, db: env.DB, options, signal: request.signal };
     return report(async () => ({ asked: WANTS[want], ...(params.has("plan") ? { plan: await planWant(lab, WANTS[want]) } : await tryWant(lab, WANTS[want])) }));
   }
+  if (want === "repair") return report(() => tryRepair({ env, db: env.DB, options, signal: request.signal }));
   // Draws a fixed picture, then looks at it: both halves of seeing in one answer.
   if (params.get("ask") === "picture") {
     return report(async () => {

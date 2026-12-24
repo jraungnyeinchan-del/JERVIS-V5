@@ -1,7 +1,7 @@
 import { AiErrorCode } from "../ai/errors.js";
 import { ask, makeSkill, draftSkill } from "./make.js";
 import { draftApp, makeApp } from "./apps.js";
-import { ensureSchema as ensureSkills } from "./skills.js";
+import { ensureSchema as ensureSkills, fixRequest } from "./skills.js";
 import { DATA, PROVEN, markWrong, materialNote, searchLibraries, takeLibrary } from "./open.js";
 
 /**
@@ -226,6 +226,24 @@ export async function tryWant(ctx, text) {
   if (plan.kind !== "skill" && plan.kind !== "app") return { plan };
   const order = await orderFor(ctx, text, plan);
   return { plan, libs: order.libs, ...(await (plan.kind === "app" ? draftApp : draftSkill)(ctx, order)) };
+}
+
+/** A draft the real AI wrote on 2026-12-25 and what running it gave: a wrong guess, and digits that stayed 0-9. */
+const BROKEN = {
+  name: "myanmar-date", title: "မြန်မာရက်စွဲ ပြောင်းတာ", wish: "ခရစ်နှစ် ရက်စွဲကို မြန်မာပြက္ခဒိန် ရက်စွဲ ပြောင်းပေးတာ၊ ဥပမာ 2026-04-17",
+  code: 'function run(input) {\n  const lib = LIB["@winmetta/myanmar-calendar"];\n  const m = input.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/);\n  if (!m) return "ရက်စွဲ ပြောပေးပါဦး။";\n  const d = lib.fromGregorian(Number(m[1]), Number(m[2]), Number(m[3]));\n  return d.myanmarYear + " ခုနှစ်၊ " + lib.monthNameOf(d, "my") + "၊ " + lib.fortnightLabel(d, "my");\n}',
+  tests: [{ input: "2026-04-17", expect: "တန်ခူး၊ လဆန်း ၁ ရက်" }, { input: "1948-01-04", expect: "၁၃၀၉ ခုနှစ်၊ ပြာသို၊ လဆုတ် ၉ ရက်" }, { input: "ဟေး", expect: "ပြောပေးပါ" }],
+};
+/** One fixed repair by the real AI, nothing kept: also for the selftest. */
+export async function tryRepair(ctx) {
+  const { lib, problem } = await takeLibrary(ctx, "@winmetta/myanmar-calendar");
+  if (!lib) return { problem };
+  const failures = [
+    { ...BROKEN.tests[0], output: "1388 ခုနှစ်၊ ကဆုန်၊ လဆန်း ၂ ရက်" },
+    { ...BROKEN.tests[1], output: "1309 ခုနှစ်၊ ပြာသို၊ လဆုတ် ၉ ရက်" },
+  ];
+  const previous = { ...BROKEN, libs: [lib] };
+  return draftSkill(ctx, { prompt: fixRequest(previous, failures, false, await materialNote(ctx.db, { libs: [lib] })), temperature: 0.2, previous });
 }
 
 const NOT_ITS_FAULT = new Set([AiErrorCode.RATE_LIMITED, AiErrorCode.TIMEOUT, AiErrorCode.NETWORK, AiErrorCode.NOT_CONFIGURED, AiErrorCode.ALL_FAILED]);
