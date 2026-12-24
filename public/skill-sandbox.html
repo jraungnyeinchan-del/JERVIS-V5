@@ -21,6 +21,7 @@ addEventListener("message", ({ data, source }) => {
   const { id, code, inputs, answers = [], libs = [], asking = false } = data;
   const reply = (body) => { clearTimeout(timer); worker?.terminate(); URL.revokeObjectURL(url); parent.postMessage({ id, ...body }, "*"); };
   const harness = `const LIB = {};\n${libs.map(load).join("\n")}
+const require = (name) => { if (name in LIB) return LIB[name]; throw new Error("there is no library " + name); };
 const skill = (() => { "use strict";\n${code}\n;return { run, need: typeof need === "function" ? need : null }; })();
 self.onmessage = async ({ data: { inputs, answers, asking } }) => {
     const results = [];

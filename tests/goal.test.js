@@ -73,6 +73,16 @@ test("goal: a library checked by hand comes before any search, with facts to tes
   assert.ok((await takeLibrary(ctx, skill.libs[0].name)).lib, "checked by hand, so not blamed for a guess");
 });
 
+test("selftest: the fixed repair asks for a correction and keeps nothing", async () => {
+  resetCompanionRateLimits();
+  const ai = planner({ skill: SKILL });
+  const DB = memoryD1();
+  const { text } = await callWorker("/api/companion/selftest?want=repair", { env: { AI: ai, DB }, options: shop({ "/index.js": MODULE, "/day.js": DAY }, { name: "@winmetta/myanmar-calendar" }) });
+  assert.equal(JSON.parse(text).draft.name, "moon-day");
+  assert.match(ai.asked[0].prompt, /KNOWN TO BE TRUE[^]*returned "1388[^]*that test was a guess/);
+  assert.equal((await listWants(DB)).length, 0);
+});
+
 test("open: what is not free, not itself, or needs more than a browser is refused, with the reason", async () => {
   const take = async (files, how) => (await takeLibrary({ db: memoryD1(), options: shop(files, how) }, how?.ask || "moon")).problem;
   const plain = { "/index.js": "module.exports = 1;" };

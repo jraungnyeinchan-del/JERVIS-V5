@@ -145,7 +145,7 @@ Anyone with the link can open an app. The newest 60 are kept.
 
 ### Checking it live
 
-`/api/companion/selftest?want=calendar|equation|quake|snake|alarm` does one fixed request whole and
+`/api/companion/selftest?want=calendar|equation|quake|snake|alarm|repair` does one fixed request whole and
 shows the result (`&plan` for the plan only). Measured 2026-12-25: a skill about 12 s, a game 46 s,
 a skill that needs thinking first about 160 s. `ask=weather|rates|news|game|cannot|link|open|picture`
 shows single answers. These use the daily AI allowance.

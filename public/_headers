@@ -11,7 +11,7 @@
   Referrer-Policy: no-referrer
 
 /skill-sandbox*
-  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'sha256-JMD6x2RPK6UTK+MKOXt3qTWiwCpNEma/vKRDLoHxegA=' blob:; worker-src blob:
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'sha256-BNkfOFEun04fN/GKCUrCisCoZPUCc8CZkMBSpnmS8b8=' blob:; worker-src blob:
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: cross-origin
   X-Content-Type-Options: nosniff
