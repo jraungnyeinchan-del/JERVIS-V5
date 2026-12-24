@@ -25,12 +25,13 @@ export async function ask({ env, options, signal }, { system, prompt, maxTokens,
 }
 
 /** One skill, written but not kept. @returns {{draft} | {problem}} */
-export async function draftSkill(ctx, { prompt, temperature = 0.3, previous = null }) {
-  const answer = await ask(ctx, {
-    // Thinking first is what gets the expected answers in the tests right.
-    system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking: !ctx.quick,
-  });
+export async function draftSkill(ctx, { prompt, temperature = 0.3, previous = null, hard = false }) {
+  const write = (thinking) => ask(ctx, { system: SKILL_RULES, prompt, maxTokens: 8_000, temperature, chain: codeChain, thinking });
+  // Straight away takes about 12 seconds, thinking first about 160 (measured 2026-12-25). The
+  // phone tests every draft anyway, so thinking is kept for what did not come right without it.
+  let answer = await write(hard);
   const wrong = previous?.libs.length ? wrongLibrary(answer) : "";
+  if (!hard && !wrong && parseDraft(answer).problem) answer = await write(true);
   return wrong ? { wrong, problem: `the library ${wrong} gives wrong answers` } : parseDraft(answer);
 }
 
@@ -39,8 +40,8 @@ export async function draftSkill(ctx, { prompt, temperature = 0.3, previous = nu
  * was given (./open.js). `wrong` names a library a repair found broken.
  * @returns {{skill} | {problem, wrong?}}
  */
-export async function makeSkill(ctx, { prompt, wish, libs = [], previous = null, temperature = 0.3 }) {
-  const { draft, problem, wrong } = await draftSkill(ctx, { prompt, temperature, previous });
+export async function makeSkill(ctx, { prompt, wish, libs = [], previous = null, temperature = 0.3, hard = false }) {
+  const { draft, problem, wrong } = await draftSkill(ctx, { prompt, temperature, previous, hard });
   if (problem) return { problem, wrong };
   // An attempt that never worked is no version to go back to, so the chain skips it. The
   // page deletes it once it has written down the new id (public/lab/repair.js): done here,

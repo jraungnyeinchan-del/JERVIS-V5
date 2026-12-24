@@ -131,7 +131,8 @@ change the goal, see how far each line really is, and remove one, in the lab's *
 
 A library runs in the same sealed frame as the skill, never in the Worker. **Popular is not the same
 as right:** `mycal` 2.2.0 (MIT) is two days off its own README. So the first test of a skill must be
-a known answer, and a repair that finds the library at fault marks it and takes another one.
+a known answer, and a repair that finds the library at fault marks it and takes another one. `PROVEN` lists the few checked by hand, with facts to test
+against; they are tried before any search and cannot be marked wrong.
 
 Hugging Face models are found and linked, not run: this Worker has no place to run them.
 
@@ -145,5 +146,6 @@ Anyone with the link can open an app. The newest 60 are kept.
 ### Checking it live
 
 `/api/companion/selftest?want=calendar|equation|quake|snake|alarm` does one fixed request whole and
-shows the result (`&plan` for the plan only). `ask=weather|rates|news|game|cannot|link|open|picture`
+shows the result (`&plan` for the plan only). Measured 2026-12-25: a skill about 12 s, a game 46 s,
+a skill that needs thinking first about 160 s. `ask=weather|rates|news|game|cannot|link|open|picture`
 shows single answers. These use the daily AI allowance.

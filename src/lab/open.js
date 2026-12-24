@@ -367,6 +367,7 @@ export function usage(readme) {
 /** Popular is not the same as right: one that failed on known answers is not taken again at that version. */
 export async function markWrong(db, name) {
   await ensureSchema(db);
+  if (PROVEN.some((p) => p.name === name)) return;
   await db.prepare("UPDATE open_libs SET bad = 1 WHERE name = ?").bind(name).run();
 }
 
