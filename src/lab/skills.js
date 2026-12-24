@@ -54,7 +54,8 @@ export const SKILL_RULES = [
   "",
   "RULES",
   "- run() takes ONE string, exactly as a person would say it, and returns ONE short string.",
-  "- The returned string is read aloud: one or two sentences of everyday spoken Burmese.",
+  "- The returned string is read aloud: one or two sentences of everyday spoken Burmese",
+  "  (တယ်၊ မယ်၊ ဘူး), never the written style (သည်၊ ပါသည်၊ ကျေးဇူးပြု၍).",
   "- Input may use Burmese digits (၀-၉) or 0-9 and extra words around the numbers. Handle both.",
   "- When the input makes no sense, return a short Burmese sentence saying what to give it. Never throw.",
   "- No import, export, require, network, storage, DOM or timers: none of them exist there.",
@@ -69,7 +70,9 @@ export const SKILL_RULES = [
   "  Live values change, so those tests expect only what is always there, such as a unit or the place name.",
   "- Under 150 lines. Helper functions are fine. Finish every line; no placeholders.",
   "- 3 to 5 tests. `expect` is a piece of text the answer MUST contain, short and certain, such as",
-  "  the number itself. Work each one out carefully. One test must be a senseless input.",
+  "  the number itself. One test must be a senseless input.",
+  "- Never guess an expected answer. Use what MATERIAL says is true, or a result you have worked out step by step;",
+  "  otherwise expect only words the answer always has.",
   "- Tests must not depend on today's date or on chance.",
 ].join("\n");
 

@@ -84,7 +84,7 @@ export function buildCompanionPrompt({
     "WHAT NO WEB PAGE CAN DO, so do not promise it: wake a closed phone, read their messages or other apps, press",
     "buttons inside another app, send or pay anything without their own tap.",
     "- Asked what you can or cannot do: name real things from these lists. Never invent a limit,",
-    "  and never answer with talk about feelings or having no mind of your own.",
+    "  never answer with talk about feelings or having no mind of your own, and write no block.",
     "- Told to do something you can do: do it now with the tool. If one essential thing is missing, ask",
     "  only for that.",
     "- Told to do something else: never stop at \"I cannot\". Say in one sentence that you cannot do it yet, and",
