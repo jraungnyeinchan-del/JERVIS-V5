@@ -172,3 +172,30 @@ before keeping, old versions kept alongside. Configuration faults are reported, 
 A repair that fails only on a guessed expected answer no longer loops: when a hand-checked
 library is in use and a known-fact test passes, `withoutGuesses` (`src/lab/make.js`) removes
 the guessed tests in code, flags the new version `tests_changed`, and spends no AI call.
+
+### Projects: whole jobs, planned milestone by milestone (`src/lab/project.js`)
+
+A skill is one pure function and an app is one page; neither is an AI brain. When the ask is
+a whole system ("AI brain တစ်ခု ဆောက်မယ်"), the lab plans it as a **project** instead:
+a goal, the questions to answer first, the stack (grounded in this repo's own shape —
+provider router with failover, Workers AI plus the free pools, D1 memory, `node --test`
+with fakes, VS Code devcontainer) and a milestone checklist. When no model answers, a
+template plan for the detected domain (brain/voice/memory/game/app) is used, and labelled
+as a template in everything it produces.
+
+Projects live in `lab_projects` (D1), one per ask. **Nothing advances without the owner's
+yes**: each milestone is approved in the lab ("ခွင့်ပြုမယ်") before the next becomes
+current, exactly like switching a skill on. The companion routes a whole-system build
+order to the same builder and reports the plan back by voice.
+
+The deliverable is a **handoff pack** (`POST /api/lab/project/pack`, one text bundle):
+split it at the `### path` headings into `README.md`, `docs/PLAN.md` (milestones ticked
+as approved), `docs/DECISIONS.md` (stack choices and risks), and a starter module whose
+pure logic is real and whose embedded tests pass (`node --test` — the pack says so and
+the lab tests it). The pack's run instructions are this repo's own: open in VS Code or
+the devcontainer, then `npm run check`, `npm test`, `npm run deploy:dry`.
+
+The honest boundary, written in the pack itself: JERVIS runs in a Worker with no shell,
+git or filesystem, and must never push or deploy code by itself. So a project is planned,
+decided and packed by JERVIS, and the last step — opening the pack in VS Code and landing
+the changes — is the owner's (or a coding session's). No secret belongs in a pack.

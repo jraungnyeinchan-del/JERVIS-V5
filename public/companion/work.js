@@ -31,6 +31,9 @@ export const WHY = {
   other: "အကြောင်းရင်း အတိအကျ မသိရဘူး။",
 };
 const why = (error) => WHY[error?.code] || WHY.other;
+// A whole project ("AI brain တစ်ခု ဆောက်မယ်") is not one skill: it goes to the
+// lab's project builder, which plans it milestone by milestone (src/lab/project.js).
+const PROJECT = /(brain|chatbot|backend|server|ဦးနှောက်|ချက်ဘော့|ဉာဏ်တု)/iu;
 const ONCE_MORE = new Set(["offline", "ai_timeout", "bad_draft", "ai_network_error", "ai_upstream_error", "ai_empty_response", "ai_all_providers_failed"]);
 
 /** The first part of a report, without its source marks: short enough to say aloud. */
@@ -127,6 +130,16 @@ export function createWork({ api, unlocked, storage, repair, tryOut, putNote, ru
   async function build(job, signal) {
     if (!job.skill && !job.app) {
       set(job, { note: "လိုတာတွေ ရှာပြီး ဆောက်နေတယ်" });
+      if (PROJECT.test(job.text)) {
+        const { project } = await patiently(job, () => api("/project", { body: { text: job.text } }));
+        if (signal.aborted) return;
+        const plan = project.plan || {};
+        return news(
+          job,
+          `“${plan.title || project.title}” စီမံကိန်း အစီအစဉ် ချပြီးပြီ။ ရည်မှန်း: ${plan.goal || job.text} မေးခွန်းများ: ${(plan.questions || []).join(" ")} stack: ${(plan.stack || []).join(" ")} ဓာတ်ခွဲခန်းမှာ milestone တစ်ခုချင်း ခွင့်ပြုပေး၊ ပြီးရင် handoff pack ကို VS Code မှာ ဖွင့်ပြီး ဆက်လုပ်မယ်။`,
+          { state: "done", project }
+        );
+      }
       const { want, skill, app } = await patiently(job, () => api("/want", { body: { text: job.text } }));
       if (signal.aborted) return;
       if (want.state === "learn") return set(job, { kind: "learn" }), learn(job, signal);

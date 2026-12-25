@@ -443,10 +443,71 @@ function wantCard(want) {
   );
 }
 
+function projectCard(project) {
+  const plan = project.plan || {};
+  const milestones = Array.isArray(plan.milestones) ? plan.milestones : [];
+  const approve = el("button", { type: "button", className: "main", textContent: project.current ? `ခွင့်ပြုမယ်: ${project.current.title}` : "အားလုံး ပြီးပြီ" });
+  approve.hidden = project.state === "done";
+  approve.onclick = () =>
+    busy(approve, "ခွင့်ပြုနေတယ်", async () => {
+      try {
+        await api("/project/approve", { body: { id: project.id } });
+        await loadGoal();
+      } catch (error) {
+        $("projectNote").textContent = why(error);
+      }
+    });
+  const pack = el("button", { type: "button", className: "quiet", textContent: "Handoff pack ဒေါင်းမယ်" });
+  pack.onclick = () =>
+    busy(pack, "ထုတ်နေတယ်", async () => {
+      try {
+        const { pack: bundle } = await api("/project/pack", { body: { id: project.id } });
+        const url = URL.createObjectURL(new Blob([bundle], { type: "text/markdown" }));
+        const link = el("a", { href: url, download: `jervis-project-${project.id}.md` });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      } catch (error) {
+        $("projectNote").textContent = why(error);
+      }
+    });
+  const list = (items) =>
+    (items || []).length ? el("ul", {}, ...(items || []).map((x) => el("li", { textContent: x }))) : "";
+  return el(
+    "article",
+    { className: "item" },
+    el("h3", { textContent: plan.title || project.title || project.text }),
+    el("p", { className: "state", textContent: plan.goal || project.text }),
+    project.note ? el("p", { className: "note", textContent: project.note }) : "",
+    plan.questions?.length ? el("p", {}, el("strong", { textContent: "အရင်ဖြေရမှာ: " }), plan.questions.join(" · ")) : "",
+    list(plan.stack),
+    el("ul", {}, ...milestones.map((m, i) => el("li", { textContent: `${i < project.approved ? "☑" : "☐"} ${m.title} — ${m.detail}` }))),
+    el("div", { className: "row" }, approve, pack)
+  );
+}
+
+$("projectForm").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("projectText").value.trim();
+  if (text.length < 4) return $("projectText").focus();
+  busy($("projectGo"), "အစီအစဉ် ချတယ်", async () => {
+    try {
+      $("projectNote").textContent = "ရည်မှန်း၊ မေးခွန်း၊ stack၊ milestone တွေ စဉ်းစားနေတယ်…";
+      const { project } = await api("/project", { body: { text } });
+      $("projectNote").textContent = `“${project.plan?.title || project.title}” အစီအစဉ် ရပြီ။ အဆင့်တစ်ခုချင်း ခွင့်ပြုပေးပါ။`;
+      await loadGoal();
+    } catch (error) {
+      $("projectNote").textContent = why(error);
+    }
+  });
+};
+
 async function loadGoal() {
-  const { goal, wants, apps } = await api("/goal", { method: "GET" });
+  const { goal, wants, apps, projects = [] } = await api("/goal", { method: "GET" });
   if (document.activeElement !== $("goalText")) $("goalText").value = goal;
   $("wants").replaceChildren(...(wants.length ? wants.map(wantCard) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။" })]));
+  $("projects")?.replaceChildren(...(projects.length ? projects.map(projectCard) : [el("p", { className: "note", textContent: "စီမံကိန်းကြီး မရှိသေးဘူး။ “AI brain တစ်ခု ဆောက်မယ်” လို့ ရိုက်ကြည့်ပါ။" })]));
   $("apps").replaceChildren(...(apps.length ? apps.map((app) => el(
     "article",
     { className: "item" },

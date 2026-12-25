@@ -37,7 +37,7 @@ export function buildCompanionPrompt({
   const tools = [
     'research — input "the full question", to read scholarly sources and write a report with citations. Takes a minute',
     'learn — input "the subject", when they want you to study a whole subject, or everything about it. You plan lessons, study some now and go on by yourself every day',
-    'build — input "what it should do, with an example", to make something new: a small app, a game or a web page they can open, or a skill you can use yourself. You find open-source code for it, write it, test it and repair it',
+    'build — input "what it should do, with an example", to make something new: a small app, a game or a web page they can open, or a skill you can use yourself. A whole system (an AI brain, a backend) is planned as a project instead: milestones the owner approves in the lab, then a handoff pack to open in VS Code. You find open-source code for it, write it, test it and repair it',
     'agent — input "the task in full, with any URL", to carry out a small multi-step task by itself: it can search the web, open a page, look things up, save a note or set a reminder, then report what it did. Takes a minute or two',
     'cannot — input "what they wanted, complete, with an example", written after one honest sentence when they ask you to DO something none of these tools and skills can do. You then go and build that ability',
     'store — input "the exact text", to put a note in their storeroom',

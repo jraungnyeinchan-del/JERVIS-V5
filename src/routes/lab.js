@@ -8,6 +8,7 @@ import { deleteSkill, fixRequest, getSkill, listSkills, markPassed, switchSkill 
 import { ask, makeSkill, thinkOfSkill, withoutGuesses } from "../lab/make.js";
 import { deleteApp, getApp, listApps, makeApp } from "../lab/apps.js";
 import { appTried, listWants, mainGoal, removeWant, setMainGoal, untestedWants, withoutLibrary, workWant } from "../lab/goal.js";
+import { approveProject, getProject, listProjects, renderProjectPack, workProject } from "../lab/project.js";
 import { hostsIn, materialNote } from "../lab/open.js";
 import { applyScanFixes, scanJervis } from "../lab/scan.js";
 import {
@@ -143,7 +144,7 @@ export const labFixHandler = inside(
 
 // --- the main goal: what it cannot do yet, it learns to do ------------------------------------
 
-export const labGoalHandler = inside(async (_, { db }) => ok({ goal: await mainGoal(db), wants: await listWants(db), apps: await listApps(db) }));
+export const labGoalHandler = inside(async (_, { db }) => ok({ goal: await mainGoal(db), wants: await listWants(db), apps: await listApps(db), projects: await listProjects(db) }));
 
 /** The engine scan, voice included: brains, ears, mouth, veins, hands, goal, learning. */
 export const labScanHandler = inside(async (_, ctx) =>
@@ -172,6 +173,37 @@ export const labWantHandler = inside(
 export const labWantDeleteHandler = inside(async (body, { db }) => {
   const id = rowId(body.id);
   return id ? ok({ removed: await removeWant(db, id) }) : BAD("Name the line.");
+});
+
+// --- projects: the whole-job builder (src/lab/project.js) -------------------------------
+
+export const labProjectsHandler = inside(async (_, { db }) => ok({ projects: await listProjects(db) }));
+
+/** Plan a whole project from one ask. Planning only — nothing is built or deployed here. */
+export const labProjectHandler = inside(
+  async (body, ctx) => {
+    const text = words(body.text, 400);
+    if (text.length < 4) return BAD("Say what the project is.");
+    const { project } = await workProject(ctx, { text });
+    return ok({ project });
+  },
+  { ai: true, slow: true }
+);
+
+/** The owner's yes on the current milestone. Nothing advances without it. */
+export const labProjectApproveHandler = inside(async (body, { db }) => {
+  const id = rowId(body.id);
+  if (!id) return BAD("Name the project.");
+  const project = await approveProject(db, id);
+  return project ? ok({ project }) : fail("No such project.", { status: 404, code: "not_found" });
+});
+
+/** The handoff pack as one text bundle, for the owner to open in VS Code. */
+export const labProjectPackHandler = inside(async (body, { db }) => {
+  const id = rowId(body.id);
+  if (!id) return BAD("Name the project.");
+  const project = await getProject(db, id);
+  return project ? ok({ pack: renderProjectPack(project), project }) : fail("No such project.", { status: 404, code: "not_found" });
 });
 
 export const labAppFixHandler = inside(
