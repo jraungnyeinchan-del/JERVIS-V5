@@ -90,7 +90,7 @@ export function parsePlan(text, known = []) {
 
 async function planLessons(ctx, topic, known = []) {
   const done = known.length ? `\nAlready studied, go one step deeper than these and repeat none: ${known.join(", ").slice(0, 2_000)}` : "";
-  return parsePlan(await ask(ctx, { system: PLAN_RULES, prompt: `SUBJECT: ${topic}${done}`, maxTokens: 700, temperature: 0.4 }), known);
+  return parsePlan(await ask(ctx, { system: PLAN_RULES, prompt: `SUBJECT: ${topic}${done}`, maxTokens: 700, temperature: 0.4, learning: true }), known);
 }
 
 async function addLessons(db, course, lessons) {
@@ -224,7 +224,7 @@ async function articleText(title, { fetchImpl } = {}) {
 async function study(ctx, lesson, topic) {
   // A second try with the same article would only fail again, so it looks for other words.
   const keywords = (!lesson.tries && lesson.keywords) || cleanKeywords(
-    /[\u1000-\u109f]/.test(lesson.title) ? await ask(ctx, { system: KEYWORD_RULES, prompt: topic ? `${lesson.title} (${topic})` : lesson.title, maxTokens: 60, temperature: 0 }) : lesson.title
+    /[\u1000-\u109f]/.test(lesson.title) ? await ask(ctx, { system: KEYWORD_RULES, prompt: topic ? `${lesson.title} (${topic})` : lesson.title, maxTokens: 60, temperature: 0, learning: true }) : lesson.title
   ) || lesson.keywords;
   if (!keywords) return null;
   const { sources } = await gatherSources(keywords, ctx.options);
@@ -233,7 +233,7 @@ async function study(ctx, lesson, topic) {
   if (!sources.some((s) => s.text)) return null;
 
   const about = `${lesson.title} (${keywords})${topic ? `, a lesson in: ${topic}` : ""}`;
-  const answer = await ask(ctx, { system: LESSON_RULES, prompt: reportRequest(about, sources), maxTokens: 2_000 });
+  const answer = await ask(ctx, { system: LESSON_RULES, prompt: reportRequest(about, sources), maxTokens: 2_000, learning: true });
   const { report, cited } = checkReport(answer, about, sources);
   const gist = unnumbered(part(report, "အဓိကအချက်")).slice(0, 400);
   if (!gist || !cited.length) return null;

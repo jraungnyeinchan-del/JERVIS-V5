@@ -22,6 +22,23 @@ export function talkChain(env) {
 export const codeChain = (env) => [talkChain(env)[0], env];
 
 /**
+ * Learning spends free pools first, Workers AI neurons only as the fallback.
+ *
+ * The first env drops the AI binding, so the Workers AI provider reports
+ * itself unconfigured and the router answers from the keyed free pools
+ * (OpenRouter, Groq — see src/ai/pool.js). Only KEYED pools count here: the
+ * anonymous LLM7 tier stays a last resort in the normal chain. Its model is
+ * weak in Burmese, and a lesson that came back in poor Burmese would not be a
+ * failure the chain can see — it would just be a worse lesson. With no key
+ * configured this is exactly codeChain, so nothing changes until the owner
+ * adds a free key in the dashboard.
+ */
+export function learnChain(env) {
+  if (!env.OPENROUTER_API_KEY && !env.GROQ_API_KEY) return codeChain(env);
+  return [{ ...env, AI: undefined }, ...codeChain(env)];
+}
+
+/**
  * The on-device Burmese voice file (Meta MMS-TTS, facebook/mms-tts-mya, q8 ONNX,
  * CC BY-NC 4.0 — personal use, not commercial). One pinned revision; the page
  * verifies its SHA-256 before using it. Served same-origin by /api/companion/voice-model.

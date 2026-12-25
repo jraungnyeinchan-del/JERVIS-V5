@@ -315,14 +315,16 @@ test("GET /api/ai/providers lists capabilities without secrets", async () => {
   // even when both keyed providers fail; Groq is last.
   //
   // This is a real behaviour change, not a test fix: the length assertion was
-  // correct when the chain had two members and is wrong now.
+  // correct when the chain had two members and is wrong now. The chain grew
+  // again with the free pool (OpenRouter, configured only with its key), so
+  // the listing now names it too — unconfigured, and never with its key.
   fresh();
   const { res, body } = await callWorker("/api/ai/providers", { env: ENV });
   assert.equal(res.status, 200);
   assert.deepEqual(
     body.providers.map((p) => p.name),
-    ["gemini", "workers-ai", "groq"],
-    "keyed primary first, keyless provider second, keyed fallback last"
+    ["gemini", "workers-ai", "groq", "openrouter"],
+    "keyed primary first, keyless provider second, keyed fallbacks last"
   );
   assert.equal(body.providers[1].capabilities.vision, false, "Workers AI text models are text-only");
   assert.equal(body.providers[2].capabilities.vision, false);

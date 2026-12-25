@@ -42,7 +42,9 @@ TAVILY_API_KEY=
 #
 # ALLOWED_ORIGINS=http://localhost:8787
 # GEMINI_MODEL=gemini-3.8-flash
-# GROQ_MODEL=llama-3.3-70b-versatile
+# GROQ_MODEL=qwen/qwen3.8-27b
+# OPENROUTER_API_KEY=            (free signup, no card; 50 free requests/day)
+# OPENROUTER_MODEL=google/gemma-4-26b-a4b-it:free
 # AI_TIMEOUT_MS=30000
 # AI_RETRIES=1
 # AI_RATE_LIMIT=30
