@@ -63,6 +63,33 @@ async function busy(button, label, work) {
 
 // --- the door ---------------------------------------------------------------------
 
+// The lock at the top of the lab: 🔒 takes you to the password, 🔓 locks when
+// pressed twice. Unlocking is remembered on this device until then.
+let lockArmed = null;
+function showLockState(inside) {
+  if (lockArmed) clearTimeout(lockArmed);
+  lockArmed = null;
+  $("lockToggle").textContent = inside ? "🔓 သော့ပိတ်မယ်" : "🔒 သော့ဖွင့်မယ်";
+}
+$("lockToggle").onclick = async () => {
+  if (!session.token) {
+    await openDoor();
+    $("pass").focus();
+    return;
+  }
+  if (!lockArmed) {
+    $("lockToggle").textContent = "🔓 သေချာလား — သော့ပိတ်ဖို့ ထပ်နှိပ်ပါ";
+    lockArmed = setTimeout(() => showLockState(true), 3_000);
+    return;
+  }
+  clearTimeout(lockArmed);
+  lockArmed = null;
+  await api("/leave").catch(() => {});
+  keep("");
+  showLockState(false);
+  openDoor();
+};
+
 async function openDoor() {
   $("rooms").hidden = true;
   $("doorNote").textContent = "";
@@ -70,6 +97,7 @@ async function openDoor() {
   try {
     status = await api("", { method: "GET" });
   } catch (error) {
+    showLockState(false);
     $("door").hidden = false;
     $("doorForm").hidden = true;
     $("doorTitle").textContent = "ဓာတ်ခွဲခန်း";
@@ -83,12 +111,13 @@ async function openDoor() {
   $("doorTitle").textContent = fresh ? "Main စကားဝှက် သတ်မှတ်ပါ" : "ဓာတ်ခွဲခန်း";
   $("doorText").textContent = fresh
     ? `ဒီစကားဝှက်က ဓာတ်ခွဲခန်းနဲ့ သုတေသနခန်းကို ဖွင့်မယ့် သော့ပါ။ အနည်းဆုံး ${MIN_PASSWORD} လုံး ထားပါ။ မေ့သွားရင် ပြန်ပြပေးလို့ မရလို့ စာအုပ်ထဲ ရေးထားပါ။`
-    : "ဝင်ဖို့ မင်း သတ်မှတ်ထားတဲ့ Main စကားဝှက် ရိုက်ပါ။";
+    : "ဝင်ဖို့ မင်း သတ်မှတ်ထားတဲ့ Main စကားဝှက် ရိုက်ပါ။ ဝင်ပြီးရင် အပေါ်က သော့ခလုတ်နဲ့ ပိတ်တဲ့အထိ ဒီဖုန်းမှာ ဖွင့်ထားပါလိမ့်မယ်။";
   $("againRow").hidden = !fresh;
   $("again").required = fresh;
   $("pass").autocomplete = fresh ? "new-password" : "current-password";
   $("doorGo").textContent = fresh ? "သတ်မှတ်ပြီး ဝင်မယ်" : "ဝင်မယ်";
   $("door").hidden = false;
+  showLockState(false);
 }
 
 const weak = (password, again) =>
@@ -152,6 +181,7 @@ $("leave").onclick = async () => {
 function goInside() {
   $("door").hidden = true;
   $("rooms").hidden = false;
+  showLockState(true);
   loadSkills().catch(() => {});
   loadReports().catch(() => {});
   loadCourses().catch(() => {});

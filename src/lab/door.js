@@ -16,6 +16,10 @@ import { clientKey, timingSafeEqual } from "../http/auth.js";
  * account: run `DELETE FROM lab_main` in the D1 console. See docs/LAB.md.
  */
 
+// A session lives 12 hours from its last use: the lab stays unlocked while the
+// owner is working in it and locks itself after half a day idle. Unlocking is
+// remembered on the device (public/lab/api.js) until the owner presses lock,
+// which deletes the session here — the button, not the clock, ends it.
 const SESSION_MS = 12 * 3_600_000;
 const WINDOW_MS = 15 * 60_000;
 export const MAX_TRIES = 5;
@@ -94,11 +98,15 @@ export async function isInside(db, request, now = Date.now()) {
   const token = request.headers.get("x-lab-session") || "";
   if (!KEY_SHAPE.test(token)) return false;
   await ensureSchema(db);
-  const row = await db
-    .prepare("SELECT expires_at FROM lab_sessions WHERE token_hash = ?")
-    .bind(await sha256(token))
-    .first();
-  return Boolean(row && row.expires_at > now);
+  const hash = await sha256(token);
+  const row = await db.prepare("SELECT expires_at FROM lab_sessions WHERE token_hash = ?").bind(hash).first();
+  if (!row || row.expires_at <= now) return false;
+  // Sliding renewal, once per half-life at most: an active owner stays unlocked
+  // until they press lock; an idle token still dies on its own.
+  if (row.expires_at - now < SESSION_MS / 2) {
+    await db.prepare("UPDATE lab_sessions SET expires_at = ? WHERE token_hash = ?").bind(now + SESSION_MS, hash).run().catch(() => {});
+  }
+  return true;
 }
 
 /** Sets the first password. Null when one already exists: this can never replace it. */

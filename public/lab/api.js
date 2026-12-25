@@ -1,13 +1,31 @@
 /** The signed-in session and the lab's API, shared by the lab and the companion. */
 
-// Kept for this tab only, so closing it locks the lab again.
+// Kept on this device until the owner presses the lock button at the top of
+// the lab: unlocking needs the Main password once, staying unlocked needs
+// nothing. The server session slides while it is used (src/lab/door.js) and
+// the lock button deletes it there as well as here.
+const KEY = "lab";
+const read = (store) => {
+  try {
+    return globalThis[store]?.getItem(KEY) || "";
+  } catch {
+    return "";
+  }
+};
+const write = (store, value) => {
+  try {
+    if (value) globalThis[store]?.setItem(KEY, value);
+    else globalThis[store]?.removeItem(KEY);
+  } catch { /* private mode or no storage: the session just does not stick */ }
+};
+
 export const session = {
   get token() {
-    return sessionStorage.getItem("lab") || "";
+    return read("sessionStorage") || read("localStorage");
   },
   keep(token) {
-    if (token) sessionStorage.setItem("lab", token);
-    else sessionStorage.removeItem("lab");
+    write("sessionStorage", token);
+    write("localStorage", token);
   },
 };
 
