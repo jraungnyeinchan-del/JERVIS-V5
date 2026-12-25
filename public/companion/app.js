@@ -54,7 +54,7 @@ const TROUBLE = {
 // May come right by itself in a second. The rest needs time, or a person.
 const PASSING = new Set(["offline", "ai_empty_response", "ai_network_error", "ai_upstream_error", "ai_truncated", "ai_all_providers_failed", "other"]);
 
-const defaults = { name: PERSONA.name, callMe: "", tone: "friend", checkin: "often", rate: 1, lang: "my", textOnly: false, history: [] };
+const defaults = { name: PERSONA.name, callMe: "", tone: "friend", checkin: "often", rate: 1, voiceProfile: "balanced", lang: "my", textOnly: false, history: [] };
 let me = { ...defaults };
 try {
   me = { ...defaults, ...JSON.parse(localStorage.getItem(STORE) || "{}") };
@@ -524,6 +524,7 @@ const workNow = () =>
 async function start() {
   mouth.wake();
   mouth.setRate(Number(me.rate) || 1);
+  mouth.setProfile(me.voiceProfile);
   ears.setLanguage(me.lang);
   const status = await mouth.burmeseStatus();
   if (status === "missing" && !me.textOnly) {
@@ -675,7 +676,7 @@ $("lang").onclick = () => {
 
 const form = $("settings").querySelector("form");
 $("openSettings").onclick = () => {
-  for (const key of ["name", "callMe", "tone", "checkin", "rate"]) form.elements[key].value = String(me[key]);
+  for (const key of ["name", "callMe", "tone", "checkin", "rate", "voiceProfile"]) if (form.elements[key]) form.elements[key].value = String(me[key] ?? (key === "voiceProfile" ? "balanced" : ""));
   mouth.burmeseStatus().then((status) => { $("wantVoice").hidden = status !== "missing"; });
   $("settings").showModal();
 };
@@ -690,8 +691,10 @@ form.onsubmit = () => {
   for (const key of ["callMe", "tone", "checkin"]) me[key] = form.elements[key].value;
   me.name = form.elements.name.value;
   me.rate = Number(form.elements.rate.value);
+  if (form.elements.voiceProfile) me.voiceProfile = form.elements.voiceProfile.value;
   Object.assign(me, profile());
   mouth.setRate(me.rate);
+  mouth.setProfile(me.voiceProfile);
   save();
   drawProfile();
 };

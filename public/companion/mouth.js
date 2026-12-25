@@ -1,4 +1,5 @@
 import { splitLanguages } from "./speech-text.js";
+import { VOICE_PROFILES, athenaRate, normalizeVoiceProfile, pickVoice } from "./voice-profile.js";
 
 /**
  * The voice. Two sources of Burmese, best first:
@@ -11,10 +12,9 @@ const synth = window.speechSynthesis || null;
 const CACHE = "companion-voice-1";
 const MODEL_URL = "/api/companion/voice-model";
 
-function deviceVoice(lang) {
-  const voices = synth ? synth.getVoices() : [];
-  const match = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith(lang));
-  return match.find((v) => /natural|neural/i.test(v.name)) || match[0] || null;
+function deviceVoice(lang, profileName = "balanced") {
+  // Athena: a feminine, natural device voice first (Nilar on Edge, Ava/Jenny in English).
+  return pickVoice(synth ? synth.getVoices() : [], lang, profileName);
 }
 
 /** Chrome fills the voice list late, so the first question waits for it. */
@@ -35,6 +35,8 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
   let stopCurrent = () => {};
   let nextId = 1;
   let rate = 1;
+  let profile = "balanced";
+  const mood = () => VOICE_PROFILES[profile];
   const waiting = new Map();
 
   /** Browsers only allow sound after a tap; call this from the tap. */
@@ -96,7 +98,7 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
   /** "device" | "ready" | "cached" | "missing" */
   async function burmeseStatus() {
     await voicesReady;
-    if (deviceVoice("my")) return "device";
+    if (deviceVoice("my", profile)) return "device";
     if (loaded) return "ready";
     try {
       return (await (await caches.open(CACHE)).match(MODEL_URL)) ? "cached" : "missing";
@@ -121,7 +123,7 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
       buffer.copyToChannel(pcm, 0);
       const source = audio.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = rate;
+      source.playbackRate.value = athenaRate(rate, profile);
       source.connect(analyser);
       const samples = new Uint8Array(analyser.fftSize);
       let frame = 0;
@@ -152,7 +154,8 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
       const u = new SpeechSynthesisUtterance(text);
       if (voice) u.voice = voice;
       u.lang = voice ? voice.lang : lang;
-      u.rate = rate;
+      u.rate = athenaRate(rate, profile);
+      u.pitch = mood().pitch;
       // No access to this audio, so the mouth follows a plain rhythm instead.
       let t = 0;
       const move = setInterval(() => onLevel(0.25 + 0.45 * Math.abs(Math.sin((t += 0.9)))), 90);
@@ -191,7 +194,7 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
   function say(sentence) {
     const mine = run;
     for (const { lang, text } of splitLanguages(sentence)) {
-      const voice = deviceVoice(lang);
+      const voice = deviceVoice(lang, profile);
       // Synthesis starts now, playback waits its turn: that is what hides the gaps.
       const clip = lang === "my" && !voice ? synthesize(text) : null;
       chain = chain.then(async () => {
@@ -222,5 +225,7 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
     burmeseStatus,
     finished: () => chain,
     setRate: (value) => { rate = value; },
+    setProfile: (value) => { profile = normalizeVoiceProfile(value); },
+    voiceProfile: () => profile,
   };
 }

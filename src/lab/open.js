@@ -132,7 +132,7 @@ export async function searchOpen(words, options = {}) {
 export const PROVEN = [
   {
     name: "@winmetta/myanmar-calendar", for: /(?:myanmar|burmese|burma)[\w\s-]*(?:calendar|date|month|year)|thingyan/i,
-    facts: 'const d = fromGregorian(1948, 1, 4) has toMyanmarDigits(d.myanmarYear) "၁၃၀၉", monthNameOf(d, "my") "ပြာသို" and fortnightLabel(d, "my") "လဆုတ် ၉ ရက်". fromGregorian(1947, 7, 19) is ၁၃၀၉, ဝါခေါင်, လဆန်း ၂ ရက်. fromGregorian(2025, 10, 6) is the full moon of သီတင်းကျွတ် ၁၃၈၇. thingyan(1388).newYearDay is {year: 2026, month: 4, day: 17}. Build the answer from those functions. Years 1900 to 2100 only.',
+    facts: 'const d = fromGregorian(1948, 1, 4) has toMyanmarDigits(d.myanmarYear) "၁၃၀၉", monthNameOf(d, "my") "ပြာသို" and fortnightLabel(d, "my") "လဆုတ် ၉ ရက်". fromGregorian(1947, 7, 19) is ၁၃၀၉, ဝါခေါင်, လဆန်း ၂ ရက်. fromGregorian(2025, 10, 6) is the full moon of သီတင်းကျွတ် ၁၃၈၇. fromGregorian(2026, 4, 17) is ၁၃၈၈, ကဆုန်, လဆန်း ၂ ရက် (not တန်ခူး). thingyan(1388).newYearDay is {year: 2026, month: 4, day: 17}. Only toMyanmarDigits converts digits; there is no hasMyanmarDigits or hasToMyanmarDigits function. Build the answer from those functions. Years 1900 to 2100 only.',
   },
   { name: "mathjs", for: /\bmath|arithmetic|calculator|(?:unit|measurement)s? conver/i, facts: 'evaluate("sqrt(144) + 3^2 * (5 - 2)") is 39. evaluate("5 feet to cm").toString() is "152.4 cm". Turn Burmese digits into 0-9 first and take only the expression out of the sentence.' },
   { name: "rabbit-node", for: /zawgyi/i, facts: 'zg2uni("ျမန္မာ") is "မြန်မာ" and uni2zg("မြန်မာ") is "ျမန္မာ".' },
@@ -374,6 +374,26 @@ export async function markWrong(db, name) {
 export async function libraryCode(db, id) {
   await ensureSchema(db);
   return db.prepare("SELECT name, code, hash FROM open_libs WHERE id = ?").bind(id).first();
+}
+
+const numbersOf = (text) =>
+  (String(text || "").replace(/[၀-၉]/g, (c) => String(c.charCodeAt(0) - 0x1040)).match(/\d+/g) || []).map((n) => String(parseInt(n, 10)));
+
+/**
+ * Is this input one of the values a hand-checked library's facts already settle?
+ * Every number in the input must appear in that library's facts, for a library the
+ * skill really uses. Used to tell a guessed test (worth removing when it fails)
+ * from a test of a known fact (worth keeping, and fixing the code for).
+ */
+export function isKnownFact(libs = [], input = "") {
+  const given = numbersOf(input);
+  if (!given.length) return false;
+  return (libs || []).some((l) => {
+    const { facts } = PROVEN.find((p) => p.name === l?.name) || {};
+    if (!facts) return false;
+    const settled = numbersOf(facts);
+    return given.every((n) => settled.includes(n));
+  });
 }
 
 const known = (name) => {
