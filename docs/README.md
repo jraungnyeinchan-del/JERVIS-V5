@@ -19,6 +19,7 @@ it is — they do not override the current guides.
 | Probe / seeing production from CI | `PROBE-SETUP.md` |
 | Builder and teach loop | `BUILDER.md`, `TEACH-LOOP.md` |
 | Owner rules and honesty checks | `OWNER-NOTE.md`, `STAGE-8.3-HONESTY-SELF-CHECK.md`, `STAGE-8-LANGUAGE-STYLE-STUDY.md` |
+| Editor / IDE setup (VS Code, JetBrains, CI) | `IDE-SETUP.md` |
 
 ## Historical reports (kept, not current instructions)
 
@@ -29,10 +30,14 @@ and the live endpoints before acting on them.
 
 ## Editor setup
 
-The repository is set up for VS Code: `.vscode/settings.json`,
-`.vscode/extensions.json`, `.vscode/tasks.json`, `.vscode/launch.json`, and
-`.editorconfig` at the root. Opening the folder in VS Code gives consistent
+The repository is set up for VS Code (`.vscode/`, `.devcontainer/`, and
+`.editorconfig` at the root) and for JetBrains IDEs (`.editorconfig`,
+`.idea/codeStyles/`, `.run/`). Opening the folder in VS Code gives consistent
 2-space indentation, LF endings, and one-click tasks (`check: syntax`,
 `test: all`, `test: voice settings`, `rehearse: local companion`,
-`deploy: dry run`). No formatter runs on save by design — this codebase is
-hand-formatted, and a surprise reformat would bury real changes.
+`deploy: dry run`); the devcontainer/Codespaces path provisions Node 22 and
+runs `npm ci` automatically. No formatter runs on save by design — this
+codebase is hand-formatted, and a surprise reformat would bury real changes.
+GitHub Actions (`.github/workflows/verify.yml`) runs the same
+check/test/dry-run gate on every pull request. See `IDE-SETUP.md` for the
+full picture, including why Visual Studio is not used for this stack.

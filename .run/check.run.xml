@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="check: syntax" type="Shell Script" factoryName="Shell Script">
+    <option name="SCRIPT_TEXT" value="npm run check" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INTERPRETER_PATH" value="/bin/bash" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="ENVIRONMENT_VARIABLES" value="" />
+    <method v="2" />
+  </configuration>
+</component>

@@ -1,0 +1,31 @@
+{
+  "name": "JERVIS V5",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installZsh": false,
+      "username": "vscode"
+    },
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "postCreateCommand": "npm ci",
+  "forwardPorts": [8787, 8788],
+  "portsAttributes": {
+    "8787": { "label": "Wrangler dev" },
+    "8788": { "label": "Companion rehearsal" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "Cloudflare.wrangler",
+        "EditorConfig.EditorConfig",
+        "GitHub.vscode-pull-request-github"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  },
+  "remoteUser": "vscode"
+}

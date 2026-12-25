@@ -112,7 +112,10 @@ npm run verify    # check + test + dry-run build, in one command
 
 In VS Code, the same commands are one click: Terminal → Run Task →
 `check: syntax`, `test: all`, `test: voice settings`, `rehearse: local companion`,
-`deploy: dry run` (`.vscode/tasks.json`).
+`deploy: dry run` (`.vscode/tasks.json`). Opening the folder in a dev container
+(`.devcontainer/`) or with JetBrains (`.idea/codeStyles/`, `.run/`) works the
+same way, and GitHub Actions re-runs the gate on every pull request
+(`.github/workflows/verify.yml`). See `docs/IDE-SETUP.md`.
 
 ⚠️ **Local calls need authentication too.** A fresh `.dev.vars` has no
 `JERVIS_API_TOKEN`, and the AI endpoints are **fail-closed** by default — they
