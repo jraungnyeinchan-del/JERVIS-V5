@@ -5,6 +5,14 @@ friendly, confident. Burmese clear and naturally paced; English clear neutral US
 `balanced` (warm, natural), `bright` (a little faster and higher), `calm` (a little slower
 and lower). The owner picks the mood in the companion's Settings; it is kept on that device.
 
+The Settings panel's voice section (`public/companion/settings.js` owns the persisted
+values; `public/companion/mouth.js` owns playback) shows, in words, which path this
+device will take — device voice, downloaded model ready, model cached on the phone, or
+no Burmese voice yet — and an **အသံ စမ်းမယ်** (test voice) button speaks one sample line
+with the mood and speed currently picked, before anything is saved. Speed is a slider
+(0.70×–1.40×, snapped to 0.05 steps) with its value shown beside it; older stored
+speeds (0.85 / 1 / 1.15) snap onto the same steps, so nothing resets on update.
+
 ## What this honestly is
 
 This is a voice **design brief**, not a trained proprietary voice model, and no real person's
@@ -33,6 +41,7 @@ there, behind its own auth — never exposed as-is on the public internet.
 
 ## Checking it
 
+Settings’ **အသံ စမ်းမယ်** button is the quick check (does a voice come out at all?).
 `/companion/check` (the mirror) speaks three Burmese lines with the voice and hears them
 back with the ears, scoring how alike they are. The lab's engine scan
 (`/api/companion/selftest?scan=1`, and the lab's **ပန်းတိုင်** room) reports whether the

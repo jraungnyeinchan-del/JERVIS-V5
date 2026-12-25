@@ -88,7 +88,10 @@ src/
   ai/usage.js           token/request accounting
   ai/index.js           env → provider wiring
   ai/providers/         gemini.js, groq.js
-tests/                  node:test suites (85 tests, no network)
+tests/                  node:test suites (offline, no network)
+.vscode/                VS Code workspace: settings, tasks, launch, recommended extensions
+.editorconfig           indentation/line-ending rules for every editor
+docs/README.md          documentation map: current guides vs historical reports
 docs/AUDIT.md           stage-5 audit report
 docs/PROBE-SETUP.md     how the agent sees production (GitHub Actions probe)
 .github/workflows/probe.yml   runs on push, writes probe/latest.md to probe-report
@@ -106,6 +109,10 @@ npm run check     # syntax check all source
 npm run deploy:dry  # verify the bundle builds
 npm run verify    # check + test + dry-run build, in one command
 ```
+
+In VS Code, the same commands are one click: Terminal → Run Task →
+`check: syntax`, `test: all`, `test: voice settings`, `rehearse: local companion`,
+`deploy: dry run` (`.vscode/tasks.json`).
 
 ⚠️ **Local calls need authentication too.** A fresh `.dev.vars` has no
 `JERVIS_API_TOKEN`, and the AI endpoints are **fail-closed** by default — they

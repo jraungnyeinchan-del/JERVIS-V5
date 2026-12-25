@@ -11,6 +11,8 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
 | Orders: what is read as one | `public/companion/orders.js` |
 | Orders: doing them | `public/companion/work.js` |
 | Page | `public/companion.html`, `public/companion/*.js` |
+| Settings kept on the phone (defaults, repair, voice status text) | `public/companion/settings.js` |
+| Voice playback (device voice first, then the on-device model) | `public/companion/mouth.js`, `public/companion/voice-profile.js` |
 | Model | `COMPANION_MODEL` in `wrangler.jsonc` (production AND staging) |
 
 - **Brain:** Gemma 4 26B on Workers AI, then SEA-LION v4, then the normal provider chain; the
@@ -70,6 +72,16 @@ itself, then names the reason and shows a retry button.
 One answer from the real model with the real prompt, to a fixed question: `?ask=` `limits`,
 `order`, `learn`, `english`, `unknown`, `lookup`, `explain`, `research` or `code`; `&model=backup` asks the second model. It takes no
 caller text and is charged like a normal turn. `/api/ai/selftest` does not test this model.
+
+## Settings
+
+The settings dialog is grouped: profile (name, how to address the owner), speaking style
+(tone, how often it speaks first in a silence), **voice** (Athena mood, speed slider,
+which voice path this device has, a one-tap test line, and the model download when one is
+needed), and privacy/data (what leaves the phone, plus clearing the conversation history).
+All of it is stored only on that phone; `settings.js` repairs damaged or old stored values
+into the defaults instead of trusting them, and the lab's mirror page
+(`/companion/check`) remains the deeper voice+ears test.
 
 ## The mirror (/companion/check)
 

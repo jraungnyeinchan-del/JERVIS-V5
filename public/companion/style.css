@@ -86,6 +86,11 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog form { display: grid; gap: 14px; }
 dialog h2 { font-size: 1.25rem; }
 dialog label { display: grid; gap: 4px; }
+.settings-group { display: grid; gap: 14px; margin: 0; padding: 14px 16px 16px; border: 1px solid color-mix(in srgb, var(--soft) 35%, transparent); border-radius: 16px; }
+.settings-group legend { padding: 0 6px; font-weight: 700; }
+.rate-row { display: flex; align-items: center; gap: 12px; }
+.rate-row input[type="range"] { flex: 1; min-height: 32px; padding: 0; border: 0; background: transparent; accent-color: var(--flame); }
+.rate-row output { min-width: 3.5em; color: var(--soft); font-variant-numeric: tabular-nums; text-align: right; }
 .note { font-size: .9375rem; color: var(--soft); }
 #reportText { margin: 12px 0; white-space: pre-line; overflow-wrap: anywhere; }
 #reportSources { padding-left: 1.6em; margin-bottom: 16px; font-size: .9375rem; overflow-wrap: anywhere; }

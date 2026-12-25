@@ -1,0 +1,40 @@
+{
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  "editor.detectIndentation": false,
+  "editor.formatOnSave": false,
+  "editor.defaultFormatter": "vscode.typescript-language-features",
+  "editor.codeActionsOnSave": {},
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "files.exclude": {
+    "**/.git": true,
+    "**/node_modules": true,
+    "**/.wrangler": true,
+    "**/.wrangler-dryrun": true,
+    "**/dist": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/.wrangler": true,
+    "**/.wrangler-dryrun": true,
+    "**/package-lock.json": true
+  },
+  "files.associations": {
+    "*.jsonc": "jsonc",
+    "*.mjs": "javascript"
+  },
+  "javascript.preferences.quoteStyle": "double",
+  "terminal.integrated.env.linux": {
+    "NODE_NO_WARNINGS": "1"
+  },
+  "workbench.startupEditor": "none",
+  "explorer.sortOrder": "type",
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "package.json": "package-lock.json",
+    "wrangler.jsonc": ".dev.vars.example"
+  }
+}
