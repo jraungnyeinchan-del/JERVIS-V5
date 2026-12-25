@@ -12,6 +12,16 @@ import { putNote, recall } from "../lab/store.js";
 import { labApi, oneAtATime, session } from "../lab/api.js";
 import { stretch } from "../lab/key.js";
 import { stripForSpeech, takeSentences } from "./speech-text.js";
+import {
+  SETTINGS_STORE_KEY,
+  loadCompanionSettings,
+  normalizeCompanionSettings,
+  normalizeRate,
+  rateValueText,
+  saveCompanionSettings,
+  voiceStatusText,
+  voiceTestLine,
+} from "./settings.js";
 
 /**
  * One loop: listen -> think -> speak -> listen, until the person rests.
@@ -26,7 +36,6 @@ import { stripForSpeech, takeSentences } from "./speech-text.js";
  */
 
 const $ = (id) => document.getElementById(id);
-const STORE = "companion";
 const STATUS = {
   resting: "နားနေတယ်",
   listening: "နားထောင်နေတယ်",
@@ -54,14 +63,17 @@ const TROUBLE = {
 // May come right by itself in a second. The rest needs time, or a person.
 const PASSING = new Set(["offline", "ai_empty_response", "ai_network_error", "ai_upstream_error", "ai_truncated", "ai_all_providers_failed", "other"]);
 
-const defaults = { name: PERSONA.name, callMe: "", tone: "friend", checkin: "often", rate: 1, voiceProfile: "balanced", lang: "my", textOnly: false, history: [] };
-let me = { ...defaults };
+// Settings live in settings.js: one place defines the defaults and repairs
+// whatever a previous version (or a damaged phone) left in storage.
+let me;
 try {
-  me = { ...defaults, ...JSON.parse(localStorage.getItem(STORE) || "{}") };
-} catch { /* damaged or blocked storage: start fresh */ }
-if (!Array.isArray(me.history)) me.history = [];
+  me = loadCompanionSettings(globalThis.localStorage, SETTINGS_STORE_KEY);
+} catch { /* blocked storage: start fresh, in memory only */ }
+me ||= normalizeCompanionSettings();
 const save = () => {
-  try { localStorage.setItem(STORE, JSON.stringify(me)); } catch { /* private mode */ }
+  try {
+    saveCompanionSettings(globalThis.localStorage, me, SETTINGS_STORE_KEY);
+  } catch { /* private mode: the session still works, it just is not kept */ }
 };
 const profile = () => normalizeProfile(me);
 
@@ -523,7 +535,7 @@ const workNow = () =>
 
 async function start() {
   mouth.wake();
-  mouth.setRate(Number(me.rate) || 1);
+  mouth.setRate(normalizeRate(me.rate));
   mouth.setProfile(me.voiceProfile);
   ears.setLanguage(me.lang);
   const status = await mouth.burmeseStatus();
@@ -677,8 +689,49 @@ $("lang").onclick = () => {
 const form = $("settings").querySelector("form");
 $("openSettings").onclick = () => {
   for (const key of ["name", "callMe", "tone", "checkin", "rate", "voiceProfile"]) if (form.elements[key]) form.elements[key].value = String(me[key] ?? (key === "voiceProfile" ? "balanced" : ""));
-  mouth.burmeseStatus().then((status) => { $("wantVoice").hidden = status !== "missing"; });
+  $("rateValue").textContent = rateValueText(me.rate);
+  $("voiceStatus").textContent = "မြန်မာအသံ အခြေအနေ စစ်နေတယ်…";
+  mouth.burmeseStatus().then((status) => {
+    $("voiceStatus").textContent = voiceStatusText(status);
+    $("wantVoice").hidden = status !== "missing";
+  }).catch(() => {
+    $("voiceStatus").textContent = voiceStatusText("missing");
+    $("wantVoice").hidden = false;
+  });
   $("settings").showModal();
+};
+// The slider shows its value as it moves, so the speed is never a mystery number.
+form.elements.rate?.addEventListener("input", () => {
+  $("rateValue").textContent = rateValueText(form.elements.rate.value);
+});
+// Hear the mood and speed currently picked, before saving anything.
+$("testVoice").onclick = async () => {
+  const button = $("testVoice");
+  button.disabled = true;
+  try {
+    mouth.wake();
+    mouth.setRate(normalizeRate(form.elements.rate.value));
+    mouth.setProfile(form.elements.voiceProfile?.value);
+    const status = await mouth.burmeseStatus();
+    $("voiceStatus").textContent = voiceStatusText(status);
+    $("wantVoice").hidden = status !== "missing";
+    if (me.lang === "my" && status === "missing") {
+      $("voiceStatus").textContent = `${voiceStatusText(status)} အရင် “မြန်မာအသံ ဒေါင်းမယ်” ကို နှိပ်ပါ။`;
+      return;
+    }
+    if (me.lang === "my" && status === "cached" && !(await mouth.loadBurmese())) {
+      $("voiceStatus").textContent = "သိမ်းထားတဲ့ မြန်မာအသံဖိုင်ကို ဖွင့်လို့ မရဘူး။ “မြန်မာအသံ ဒေါင်းမယ်” ကနေ ပြန်ဒေါင်းကြည့်ပါ။";
+      return;
+    }
+    mouth.stop();
+    await mouth.say(voiceTestLine(me.lang));
+  } catch {
+    $("voiceStatus").textContent = "အသံ စမ်းလို့ မရဘူး။ ဖုန်းရဲ့ အသံ အဖွင့်အပိတ်နဲ့ အသံအတိုးကို စစ်ပြီး ထပ်နှိပ်ကြည့်ပါ။";
+  } finally {
+    button.disabled = false;
+    mouth.setRate(me.rate);
+    mouth.setProfile(me.voiceProfile);
+  }
 };
 $("wantVoice").onclick = () => {
   stopAll();
@@ -688,11 +741,16 @@ $("wantVoice").onclick = () => {
   $("voiceOffer").hidden = false;
 };
 form.onsubmit = () => {
-  for (const key of ["callMe", "tone", "checkin"]) me[key] = form.elements[key].value;
-  me.name = form.elements.name.value;
-  me.rate = Number(form.elements.rate.value);
-  if (form.elements.voiceProfile) me.voiceProfile = form.elements.voiceProfile.value;
-  Object.assign(me, profile());
+  // One normalization for everything the form can produce, history included.
+  me = normalizeCompanionSettings({
+    ...me,
+    name: form.elements.name.value,
+    callMe: form.elements.callMe.value,
+    tone: form.elements.tone.value,
+    checkin: form.elements.checkin.value,
+    rate: form.elements.rate.value,
+    voiceProfile: form.elements.voiceProfile?.value,
+  });
   mouth.setRate(me.rate);
   mouth.setProfile(me.voiceProfile);
   save();

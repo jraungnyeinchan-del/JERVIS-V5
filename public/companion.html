@@ -81,25 +81,50 @@
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form method="dialog">
     <h2 id="settingsTitle">ပြင်ဆင်ရန်</h2>
-    <label>သူ့နာမည် <input name="name" maxlength="24" autocomplete="off"></label>
-    <label>မင်းကို ဘယ်လိုခေါ်ရမလဲ <input name="callMe" maxlength="24" autocomplete="off" placeholder="နာမည်"></label>
-    <label>ပြောပုံ <select name="tone"></select></label>
-    <label>တိတ်နေရင်
-      <select name="checkin">
-        <option value="often">နားတဲ့အထိ သူက စပြောနေမယ်</option>
-        <option value="sometimes">တစ်ခါတလေပဲ စပြောမယ်</option>
-        <option value="never">နားထောင်ပဲ နေမယ်</option>
-      </select>
-    </label>
-    <label>အသံ အမြန်နှုန်း
-      <select name="rate"><option value="0.85">ဖြည်းဖြည်း</option><option value="1">ပုံမှန်</option><option value="1.15">မြန်မြန်</option></select>
-    </label>
-    <label>Athena အသံ ပုံစံ
-      <select name="voiceProfile"><option value="balanced">Athena — နွေးထွေး သဘာဝ</option><option value="bright">Athena — တက်ကြွ</option><option value="calm">Athena — အေးအေး သိမ်မွေ့</option></select>
-    </label>
-    <p id="alive" class="note"></p>
-    <button type="button" id="wantVoice" class="quiet" hidden>မြန်မာအသံ ဒေါင်းမယ်</button>
-    <p class="note">သူနဲ့ ပြောတဲ့စကားကို Cloudflare ပေါ်က AI ဆီ ပို့ပြီး ဖြေခိုင်းတယ်။ မင်းအသံကို စာပြောင်းဖို့ browser ရဲ့ ဝန်ဆောင်မှုကို သုံးတယ်။ browser မှာ မရှိရင် အသံကို Cloudflare ဆီ ပို့ပြီး ပြောင်းတယ်၊ ငါတို့ဘက်မှာ မသိမ်းဘူး။</p>
+
+    <fieldset class="settings-group">
+      <legend>ကိုယ်ရေးကိုယ်တာ</legend>
+      <label>သူ့နာမည် <input name="name" maxlength="24" autocomplete="off"></label>
+      <label>မင်းကို ဘယ်လိုခေါ်ရမလဲ <input name="callMe" maxlength="24" autocomplete="off" placeholder="နာမည်"></label>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>ပြောပုံ</legend>
+      <label>ပြောပုံ <select name="tone"></select></label>
+      <label>တိတ်နေရင်
+        <select name="checkin">
+          <option value="often">နားတဲ့အထိ သူက စပြောနေမယ်</option>
+          <option value="sometimes">တစ်ခါတလေပဲ စပြောမယ်</option>
+          <option value="never">နားထောင်ပဲ နေမယ်</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>အသံ (Athena)</legend>
+      <label>Athena အသံ ပုံစံ
+        <select name="voiceProfile"><option value="balanced">Athena — နွေးထွေး သဘာဝ</option><option value="bright">Athena — တက်ကြွ</option><option value="calm">Athena — အေးအေး သိမ်မွေ့</option></select>
+      </label>
+      <label>အသံ အမြန်နှုန်း
+        <span class="rate-row">
+          <input type="range" name="rate" min="0.7" max="1.4" step="0.05" value="1" aria-label="အသံ အမြန်နှုန်း">
+          <output id="rateValue" for="rate">1.00×</output>
+        </span>
+      </label>
+      <p id="voiceStatus" class="note" role="status">မြန်မာအသံ အခြေအနေ စစ်နေတယ်…</p>
+      <div class="row">
+        <button type="button" class="main" id="testVoice">အသံ စမ်းမယ်</button>
+        <button type="button" class="quiet" id="wantVoice" hidden>မြန်မာအသံ ဒေါင်းမယ်</button>
+      </div>
+      <p class="note">“အသံ စမ်းမယ်” က အခုရွေးထားတဲ့ ပုံစံနဲ့ အမြန်နှုန်းကို နမူနာစာ တစ်ကြောင်း ပြောပြမယ်။ မင်းအသံနဲ့တကွ အသံကို စမ်းချင်ရင် <a href="/companion/check">“မှန်” စမ်းသပ်မှု</a> ကို သုံးပါ။</p>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>လုံခြုံမှုနဲ့ ဒေတာ</legend>
+      <p id="alive" class="note"></p>
+      <p class="note">သူနဲ့ ပြောတဲ့စကားကို Cloudflare ပေါ်က AI ဆီ ပို့ပြီး ဖြေခိုင်းတယ်။ မင်းအသံကို စာပြောင်းဖို့ browser ရဲ့ ဝန်ဆောင်မှုကို သုံးတယ်။ browser မှာ မရှိရင် အသံကို Cloudflare ဆီ ပို့ပြီး ပြောင်းတယ်၊ ငါတို့ဘက်မှာ မသိမ်းဘူး။ ဒီ settings တွေက ဒီဖုန်းထဲမှာပဲ သိမ်းထားတယ်။</p>
+    </fieldset>
+
     <p class="links"><a href="/companion/check">“မှန်” နဲ့ စမ်းသပ်မယ်</a> <a href="/lab">ဓာတ်ခွဲခန်း</a> <a href="/">JERVIS စာမျက်နှာ</a></p>
     <div class="row">
       <button type="submit" class="main" value="save">သိမ်းမယ်</button>

@@ -1,5 +1,6 @@
 import { splitLanguages } from "./speech-text.js";
 import { VOICE_PROFILES, athenaRate, normalizeVoiceProfile, pickVoice } from "./voice-profile.js";
+import { normalizeRate } from "./settings.js";
 
 /**
  * The voice. Two sources of Burmese, best first:
@@ -224,7 +225,7 @@ export function createMouth({ onLevel = () => {}, onProgress = () => {} } = {}) 
     loadBurmese,
     burmeseStatus,
     finished: () => chain,
-    setRate: (value) => { rate = value; },
+    setRate: (value) => { rate = normalizeRate(value); },
     setProfile: (value) => { profile = normalizeVoiceProfile(value); },
     voiceProfile: () => profile,
   };
