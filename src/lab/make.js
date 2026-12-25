@@ -1,6 +1,7 @@
 import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiErrorCode } from "../ai/errors.js";
-import { codeChain, talkChain } from "../companion/models.js";
+import { codeChain, learnChain, talkChain } from "../companion/models.js";
+import { recordPoolUse } from "../ai/pool.js";
 import { SKILL_RULES, listSkills, parseDraft, saveSkill, wrongLibrary } from "./skills.js";
 import { DATA, isKnownFact } from "./open.js";
 
@@ -10,14 +11,18 @@ import { DATA, isKnownFact } from "./open.js";
  */
 
 /** One whole answer, from the first model in `chain` that gives one. */
-export async function ask({ env, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false, long = false }) {
+export async function ask({ env, db = null, options, signal }, { system, prompt, maxTokens, temperature = 0.3, chain = talkChain, thinking = false, long = false, learning = false }) {
   const request = normalizeRequest({ messages: [{ role: "user", content: prompt }], system, maxTokens, temperature, thinking, long });
   // A long Burmese report takes longer than a chat turn; retrying would only double it.
   const patient = { ...env, AI_TIMEOUT_MS: thinking || long ? "240000" : "90000", AI_RETRIES: "0" };
-  const tries = chain(patient);
+  // Learning spends the free pools first (src/ai/pool.js); Workers AI neurons
+  // are the fallback, so a lesson never dies just because the free pool did.
+  const tries = learning ? learnChain(patient) : chain(patient);
   for (const [i, one] of tries.entries()) {
     try {
-      return (await createAi(one, options).router.generate(request, { signal })).text;
+      const result = await createAi(one, options).router.generate(request, { signal });
+      await recordPoolUse(db, result.provider, result.usage);
+      return result.text;
     } catch (error) {
       // A refusal is an answer: another model is not asked to overrule it.
       if (signal?.aborted || error.code === AiErrorCode.BLOCKED || i === tries.length - 1) throw error;
@@ -105,6 +110,7 @@ export async function thinkOfSkill(ctx) {
       "No private accounts, keys, payments or files. Live values change, so prefer skills whose answer stays right.",
       "Answer with ONE plain Burmese sentence saying what it does, with an example input. Nothing else.",
     ].join("\n"),
+    learning: true,
     prompt: have.length ? `You already have these, choose something different: ${have.join(", ")}` : "You have no skills yet.",
     maxTokens: 200,
     temperature: 0.9,

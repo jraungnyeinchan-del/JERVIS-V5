@@ -7,7 +7,7 @@ import { toOpenAIMessages } from "../contract.js";
  * /chat/completions shape.
  *
  * IMPORTANT HONESTY CONSTRAINT
- * Groq's production model list (llama-3.3-70b-versatile, gpt-oss-120b/20b,
+ * Groq's production model list (gpt-oss-120b/20b, qwen3.8-27b preview,
  * llama-3.1-8b-instant) is text-only. There is no vision model in their
  * production tier, so this adapter declares `vision: false`.
  *
@@ -17,7 +17,10 @@ import { toOpenAIMessages } from "../contract.js";
  * fallback.
  */
 
-export const GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile";
+// llama-3.3-70b-versatile left Groq's free tier on 2026-08-16, so naming it
+// would fail every free call. qwen3.8-27b (preview, Dec 2026) is the current
+// free chat model with the better Burmese; GROQ_MODEL overrides either way.
+export const GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b";
 export const GROQ_DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1";
 
 /**

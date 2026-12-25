@@ -21,6 +21,7 @@ import { MAX_ACTIVE, ensureSchema as ensureSkills, listSkills, switchSkill } fro
 import { PROVEN, takeLibrary } from "./open.js";
 import { listWants } from "./goal.js";
 import { shiftRecord } from "./learn.js";
+import { poolStatus } from "../ai/pool.js";
 
 const HOUR = 3_600_000;
 /** A shift runs hourly outside 02 UTC and rests only about three hours after learning. */
@@ -159,6 +160,20 @@ export async function scanJervis({ env = {}, db = null, options = {}, now = new 
         hours > STALE_SHIFT_MS ? "Learning looks stale: check the cron triggers and the two Workers sharing this database." : ""
       );
     }
+  }
+
+  // --- the free pool: JERVIS's own provider layer over free tiers -------------------------
+  if (db) {
+    const pool = await poolStatus(db, env, now).catch(() => []);
+    const readyPool = pool.filter((p) => p.configured);
+    const near = pool.filter((p) => p.configured && p.state === "warn");
+    add(
+      "brain", "brain-free-pool", readyPool.length && !near.length ? "pass" : "warn",
+      readyPool.length
+        ? `Free pools configured: ${readyPool.map((p) => `${p.label} (${p.requestsToday} request(s) today${p.requestsPerDay ? ` of ${p.requestsPerDay}` : ""})`).join("; ")}. Learning spends these first; Workers AI neurons are the fallback.${near.length ? ` Near a known cap: ${near.map((p) => p.label).join(", ")} — caps are researched, not guaranteed (${pool[0]?.capsNote || ""}).` : ""}`
+        : "No keyed free pool is configured (OpenRouter or Groq), so learning spends Workers AI neurons only. Adding a free OPENROUTER_API_KEY (50 requests/day, no card) or GROQ_API_KEY (1,000/day) in the Cloudflare dashboard turns the free pool on; nothing is sent anywhere until a key exists.",
+      readyPool.length ? "" : "Cloudflare dashboard → jervis-v5new → Settings → Variables and secrets: add OPENROUTER_API_KEY or GROQ_API_KEY (free signup at the provider), then redeploy. Never paste a key into chat."
+    );
   }
 
   const counts = { pass: 0, warn: 0, fail: 0 };

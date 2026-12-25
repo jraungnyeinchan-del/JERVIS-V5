@@ -140,7 +140,9 @@
     "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     // The companion and the lab. See src/companion/models.js for why this one.
     "COMPANION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
-    "GROQ_MODEL": "llama-3.3-70b-versatile",
+    // llama-3.3 left Groq's free tier (2026-08); qwen3.8-27b is the current free model.
+    "GROQ_MODEL": "qwen/qwen3.8-27b",
+    "OPENROUTER_MODEL": "google/gemma-4-26b-a4b-it:free",
     "AI_TIMEOUT_MS": "30000",
     "AI_RETRIES": "1",
     "AI_RATE_LIMIT": "30",
@@ -149,7 +151,7 @@
     // only number that maps to money.
     "DAILY_AI_CAP": "1000",
     // Comma-separated. Change this to change what is studied; nothing else can.
-    "STUDY_TOPICS": "AI news,self-developing AI,general game development,code development",
+    "STUDY_TOPICS": "AI news,self-developing AI,general game development,code development,Cloudflare Workers AI neurons free tier pricing and limits,free AI API providers comparison Groq OpenRouter free tier limits",
 
     // --- Teach loop: the owner's directive is "learn from AIs that need no
     // account". Teachers are Workers AI (a binding, no secret) and — when this
@@ -257,7 +259,8 @@
         "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
         // The companion and the lab. See src/companion/models.js for why this one.
         "COMPANION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
-        "GROQ_MODEL": "llama-3.3-70b-versatile",
+        "GROQ_MODEL": "qwen/qwen3.8-27b",
+        "OPENROUTER_MODEL": "google/gemma-4-26b-a4b-it:free",
 
         // Tighter than production on purpose: surface real failures instead of
         // hiding them behind a retry, and cap spend from a runaway test loop.
@@ -268,7 +271,7 @@
         "DAILY_AI_CAP": "50",
         // Restated because vars are not inherited. No cron runs in staging, so
         // this list is only used if someone triggers a study by hand.
-        "STUDY_TOPICS": "AI news,code development",
+        "STUDY_TOPICS": "AI news,code development,Cloudflare Workers AI neurons free tier pricing and limits,free AI API providers comparison Groq OpenRouter free tier limits",
         // Restated for parity: the teach loop reads the same topic list above.
         "TEACH_LLM7_ENABLED": "true",
 

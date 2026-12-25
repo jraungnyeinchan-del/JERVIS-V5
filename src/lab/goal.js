@@ -167,7 +167,7 @@ export function parseWantPlan(answer) {
   };
 }
 
-export const planWant = async (ctx, text) => parseWantPlan(await ask(ctx, { system: PLAN_RULES, prompt: `THEY ASKED FOR: ${text}`, maxTokens: 400, temperature: 0.2 }));
+export const planWant = async (ctx, text) => parseWantPlan(await ask(ctx, { system: PLAN_RULES, prompt: `THEY ASKED FOR: ${text}`, maxTokens: 400, temperature: 0.2, learning: true }));
 
 const PICK_RULES = [
   "Choose the open-source library that does the hard part of the task and runs alone in a browser with no server, no DOM and no keys.",

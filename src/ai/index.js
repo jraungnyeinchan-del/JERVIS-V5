@@ -2,6 +2,7 @@ import { createGeminiProvider, GEMINI_DEFAULT_MODEL } from "./providers/gemini.j
 import { createGroqProvider, GROQ_DEFAULT_MODEL } from "./providers/groq.js";
 import { createWorkersAiProvider, WORKERS_AI_DEFAULT_MODEL } from "./providers/workers-ai.js";
 import { createLlm7Provider, LLM7_DEFAULT_MODEL } from "./providers/llm7.js";
+import { createOpenRouterProvider, OPENROUTER_DEFAULT_MODEL } from "./providers/openrouter.js";
 import { createAiRouter } from "./router.js";
 import { createUsageTracker } from "./usage.js";
 
@@ -40,6 +41,15 @@ export function getAiConfig(env = {}) {
     // explicit opt-in this provider reports configured:false and the router
     // never picks it, so no conversation leaves the Cloudflare account unless
     // the owner said it may.
+    // Free-pool gateway: only ever configured when the owner added a free
+    // OpenRouter key. Its default model is the free variant of the companion's
+    // own Gemma, so quality does not change when Workers AI neurons run out.
+    openrouter: {
+      apiKey: env.OPENROUTER_API_KEY,
+      model: env.OPENROUTER_MODEL || OPENROUTER_DEFAULT_MODEL,
+      timeoutMs: numberOr(env.AI_TIMEOUT_MS, 30_000),
+      retries: numberOr(env.AI_RETRIES, 1),
+    },
     llm7: {
       enabled: isTruthy(env.LLM7_ENABLED),
       apiToken: env.LLM7_API_TOKEN,
@@ -109,6 +119,7 @@ export function createAi(env = {}, options = {}) {
   const groq = createGroqProvider({ ...config.groq, fetchImpl, sleep, now });
   const workersAi = createWorkersAiProvider({ ...config.workersAi, now });
   const llm7 = createLlm7Provider({ ...config.llm7, fetchImpl, sleep, now });
+  const openrouter = createOpenRouterProvider({ ...config.openrouter, fetchImpl, sleep, now });
 
   /**
    * ORDER DEPENDS ON WHAT IS CONFIGURED, DELIBERATELY.
@@ -130,15 +141,15 @@ export function createAi(env = {}, options = {}) {
   // its job is to answer when everything else is out of quota or unconfigured —
   // which makes it the last resort by definition, not a headliner.
   const chain = config.gemini.apiKey
-    ? [gemini, workersAi, groq]
-    : [workersAi, gemini, groq];
+    ? [gemini, workersAi, groq, openrouter]
+    : [workersAi, gemini, groq, openrouter];
   if (config.llm7.enabled) chain.push(llm7);
 
   const usage = options.usage || getUsageTracker(env, now);
 
   const router = createAiRouter({ providers: chain, usage, logger, now });
 
-  return { router, usage, providers: { gemini, groq, workersAi, llm7 } };
+  return { router, usage, providers: { gemini, groq, workersAi, llm7, openrouter } };
 }
 
 /** Secret-free capability snapshot for /api/health. */
@@ -166,6 +177,14 @@ export function getAiCapabilities(env = {}) {
       configured: Boolean(config.groq.apiKey),
       vision: false,
       stream: true,
+    },
+    openrouter: {
+      provider: "openrouter",
+      model: config.openrouter.model,
+      configured: Boolean(config.openrouter.apiKey),
+      vision: false,
+      stream: true,
+      note: "Free-pool gateway (:free models). Configured only when OPENROUTER_API_KEY is set.",
     },
     zero_signup: {
       provider: "llm7",
