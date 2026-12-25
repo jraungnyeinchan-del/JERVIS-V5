@@ -326,8 +326,8 @@ export function auditStudyNotes(notes = []) {
 export function auditSurfaces(env = {}) {
   const checks = [];
 
-  // The tool set: exactly the reviewed five, and a step budget that is small.
-  const expectedTools = ["search", "knowledge", "remember", "note", "remind"];
+  // The tool set: exactly the reviewed six, and a step budget that is small.
+  const expectedTools = ["search", "knowledge", "open", "remember", "note", "remind"];
   const toolsOk =
     AGENT_TOOLS.length === expectedTools.length && expectedTools.every((t, i) => AGENT_TOOLS[i] === t);
   const stepsOk = Number.isInteger(MAX_AGENT_STEPS) && MAX_AGENT_STEPS >= 1 && MAX_AGENT_STEPS <= 6;

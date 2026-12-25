@@ -184,6 +184,25 @@ function hear(text) {
 
 const work = createWork({
   api: labApi,
+  // An agent job: one bounded turn on the agent route (search / knowledge /
+  // open / note / remind), returning its answer and the steps it really took.
+  // The route's own auth policy decides; a refusal comes back as a coded error
+  // and the job reports it plainly instead of pretending to have worked.
+  runAgent: async (text, { signal } = {}) => {
+    const res = await fetch("/api/agent", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: text }] }),
+      ...(signal && { signal }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(new Error(body.code || "agent failed"), {
+        code: body.code || (res.status === 429 ? "rate_limited" : "other"),
+      });
+    }
+    return body;
+  },
   unlocked: () => Boolean(session.token),
   storage: localStorage,
   putNote,

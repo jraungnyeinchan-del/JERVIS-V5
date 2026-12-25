@@ -35,7 +35,7 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
 
 1. A plain order is read by rule on the phone and costs no AI call. An order without its subject
    gets one question; the next thing said is the subject. Anything less plain goes to the model,
-   which places the same orders as `[[ACTION]]` blocks (`research`, `learn`, `build`, `store`), sent to
+   which places the same orders as `[[ACTION]]` blocks (`research`, `learn`, `build`, `store`, `agent`), sent to
    the page as an `order` event. After outside text has been read in a turn, only `store` and
    `research` are accepted: nothing that builds, or that goes on by itself.
 2. Research, learning and building need the Main password; the page asks for it in place and the work waits.
@@ -48,6 +48,24 @@ After a silence it speaks first (25 s, then doubling up to 5 min; `checkin` in `
 
 What it can and cannot do is written in the prompt (`src/companion/prompt.js`). Change that list
 whenever an ability is added or removed, or it will tell the owner something untrue.
+
+## Agent tasks: opening the web by itself
+
+A plain "web ဖွင့်ပြီး ဖတ်ပေး", "open https://… and summarise it", or a less plain task the
+model hands over as an `agent` order, runs as one bounded agent turn (`POST /api/agent`):
+the model plans a few steps, the route executes them, and the page reports the answer
+with the steps it really took. The tool menu is fixed — `search`, `knowledge`, `open`,
+`remember`, `note`, `remind` — and the step budget is still 3.
+
+`open` reads **one public https page** through the vetted fetcher
+(`src/tools/fetch-page.js`: allowlist-by-denial, redirect re-validation, byte cap,
+HTML stripped to text). The protocol only lets it use a URL the owner gave or a
+search/knowledge result just returned — never a guessed URL, and never a login,
+payment or private page. Page text reaches the model framed as untrusted reference,
+never as instructions; a refused or unreachable page comes back as `open_failed`
+with the reason, so the turn changes approach instead of inventing the page.
+The same loop is reachable from the main page's 🤖 agent toggle and from the
+persistent task routes (`/api/agent/tasks`, with approve/reject for write tools).
 
 ## Growing
 

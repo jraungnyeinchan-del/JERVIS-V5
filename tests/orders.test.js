@@ -28,6 +28,8 @@ test("orders: plain spoken orders are read by rule", () => {
     ["ဒါကို သိမ်းထားပေး", "store", LAST],
     ["သိုလှောင်ခန်းထဲ ဖုန်းနံပါတ် 09123 သိမ်းထားပေး", "store", "ဖုန်းနံပါတ် 09123"],
     ["ဆန် ဝယ်ရန် လို့ မှတ်စု သိမ်းပေး", "store", "ဆန် ဝယ်ရန်"],
+    ["open https://example.com/news and summarise it", "agent", "https://example.com/news and summarise it"],
+    ["web ဖွင့်ပြီး ဖတ်ပေး", "agent", "web ဖွင့်ပြီး ဖတ်ပေး"],
   ]) assert.deepEqual(readOrder(said, { last: LAST }), { kind, text }, said);
 });
 
@@ -198,4 +200,30 @@ test("work: a skill it wrote by itself is tested and offered once, never switche
   const later = setup({ api, storage });
   later.work.adopt(skill);
   assert.equal(later.work.jobs.length, 0);
+});
+
+test("work: an agent job runs through the agent route and reports its steps", async () => {
+  const news = [];
+  const work = createWork({
+    api: async () => { throw new Error("lab api must not be used for an agent job"); },
+    storage: memory(),
+    unlocked: () => true,
+    putNote: async () => ({ isNew: true }),
+    repair: async () => {},
+    runAgent: async (text) => {
+      assert.equal(text, "open https://example.com/news and summarise it");
+      return {
+        answer: "ဒီနေ့ မိုးရွာမယ်လို့ ရေးထားတယ်။",
+        steps: [{ tool: "open", input: "https://example.com/news", result: "OPENED https://example.com/news — News" }],
+      };
+    },
+    onChange() {},
+    onNews: (t) => news.push(t),
+    wait: async () => {},
+  });
+  assert.match(await work.add("agent", "open https://example.com/news and summarise it"), /web ဖွင့်ပြီး လုပ်နေပြီ/);
+  await settle();
+  assert.equal(work.jobs[0].state, "done");
+  assert.match(news[0], /မိုးရွာမယ်/);
+  assert.match(work.jobs[0].result, /OPENED https:\/\/example\.com\/news/);
 });
