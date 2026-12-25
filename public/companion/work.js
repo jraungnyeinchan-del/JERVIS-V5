@@ -40,13 +40,13 @@ export function shortAnswer(report) {
 }
 
 /**
- * @param {{api: Function, unlocked: () => boolean, storage: Storage, repair: Function, putNote: Function,
+ * @param {{api: Function, unlocked: () => boolean, storage: Storage, repair: Function, putNote: Function, runAgent?: Function,
  *          tryOut: Function,
  *          onChange: Function, onNews: (text: string, job: object) => void, wait?: Function}} tools
  *   `tryOut(app, {signal, onStep})` opens an app and repairs it until it works (public/lab/app-check.js).
  *   `repair(id, {signal, onStep})` tests and repairs until the skill passes (public/lab/repair.js).
  */
-export function createWork({ api, unlocked, storage, repair, tryOut, putNote, onChange, onNews, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function createWork({ api, unlocked, storage, repair, tryOut, putNote, runAgent, onChange, onNews, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let jobs = [];
   try {
     const kept = JSON.parse(storage.getItem(KEPT));
@@ -154,6 +154,25 @@ export function createWork({ api, unlocked, storage, repair, tryOut, putNote, on
     });
   }
 
+  /** A small task done by the agent loop itself: it may search, open pages and
+   * use its tools, then answers. The page only hands over the words and reports
+   * the steps it really took — nothing is claimed that the route did not return. */
+  async function agent(job, signal) {
+    if (typeof runAgent !== "function") throw Object.assign(new Error("no agent"), { code: "other" });
+    set(job, { note: "web ဖွင့်ပြီး လုပ်နေတယ်" });
+    const out = await patiently(job, () => runAgent(job.text, { signal }));
+    if (signal.aborted) return;
+    const answer = String(out?.answer || "").trim();
+    if (!answer) throw Object.assign(new Error("no answer"), { code: out?.failed ? "ai_upstream_error" : "other" });
+    const steps = (Array.isArray(out.steps) ? out.steps : [])
+      .map((st) => `${st.tool}: ${String(st.result || "").slice(0, 300)}`)
+      .join("\n");
+    news(job, [`“${job.text}” လုပ်ပြီးပြီ။`, answer].join(" "), {
+      state: "done",
+      result: [answer, steps && `လုပ်ခဲ့တာတွေ:\n${steps}`].filter(Boolean).join("\n\n"),
+    });
+  }
+
   /** One more try for what may come right by itself; not for what cannot. */
   async function patiently(job, call) {
     try {
@@ -177,7 +196,7 @@ export function createWork({ api, unlocked, storage, repair, tryOut, putNote, on
       running = { job, control };
       set(job, { state: "working", note: "" });
       try {
-        await { research, learn, build }[job.kind](job, control.signal);
+        await { research, learn, build, agent }[job.kind](job, control.signal);
       } catch (error) {
         if (error.code === "signed_out") set(job, { state: "locked", note: "" });
         else if (!control.signal.aborted) news(job, `“${job.text}” ကို မလုပ်နိုင်လိုက်ဘူး။ ${why(error)}`, { state: "failed", why: why(error) });
@@ -219,6 +238,7 @@ export function createWork({ api, unlocked, storage, repair, tryOut, putNote, on
         research: `“${said}” အကြောင်း ရင်းမြစ်တွေ ရှာနေပြီ။`,
         learn: `“${said}” ကို သင်ခန်းစာတွေ ခွဲပြီး စလေ့လာနေပြီ။`,
         build: "လိုတဲ့ open source တွေ ရှာပြီး ဆောက်နေပြီ။",
+        agent: `“${said}” အတွက် web ဖွင့်ပြီး လုပ်နေပြီ။`,
       }[kind];
       return busy ? "ရတယ်၊ အခုဟာ ပြီးရင် ဒါကို ဆက်လုပ်မယ်။" : `${start} တစ်မိနစ် နှစ်မိနစ်လောက် ကြာမယ်။ ပြီးရင် ပြောမယ်၊ စကား ဆက်ပြောလို့ရတယ်။`;
     },

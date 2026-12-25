@@ -15,7 +15,7 @@ test("SURF-1: the agent budget tripwire matches the reviewed contract", () => {
   const budget = checks.find((c) => c.id === "agent-budget");
   assert.ok(budget, "the agent-budget check must exist");
   assert.equal(budget.state, "pass", JSON.stringify(budget));
-  assert.deepEqual([...AGENT_TOOLS], ["search", "knowledge", "remember", "note", "remind"]);
+  assert.deepEqual([...AGENT_TOOLS], ["search", "knowledge", "open", "remember", "note", "remind"]);
   assert.equal(MAX_AGENT_STEPS, 3);
 });
 

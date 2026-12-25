@@ -8,7 +8,7 @@ const ANY_CLOSE = /\[{1,2}\s*\/\s*ACTION\s*\]{1,2}|\[\[ACTION\]\]/i;
 const FENCE_START = /`{1,3}\w{0,10}\s*$/;
 
 /** Work the page does with the owner's key: the server only hands the order over. */
-const ORDERS = ["research", "build", "store", "learn", "cannot"];
+const ORDERS = ["research", "build", "store", "learn", "agent", "cannot"];
 const SAME = { study: "learn", teach: "learn", save: "store", search_wikipedia: "knowledge", wikipedia: "knowledge", rate: "rates", currency: "rates", image: "draw", picture: "draw", make: "build", open: "link" };
 
 /** What a block asks for, also when its JSON is a little broken: that must not lose the order. */

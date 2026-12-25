@@ -22,7 +22,7 @@ import {
   parseAction,
   runAgentTurn,
 } from "../src/tools/agent.js";
-import { resetAgentRateLimits } from "../src/routes/agent.js";
+import { resetAgentRateLimits, buildExecutor } from "../src/routes/agent.js";
 import { callWorker, AUTH_TOKEN } from "./helpers.js";
 
 const NOW = new Date("2026-11-27T02:00:00Z");
@@ -53,6 +53,10 @@ test("AG-1: the action protocol parses strictly — bad blocks never become acti
   assert.equal(bad.action, null);
   assert.match(bad.text, /ကျန်တဲ့ စာ/);
 
+  // The web-opening tool parses like the others; the menu is still closed.
+  const opened = parseAction('[[ACTION]]{"tool":"open","input":"https://example.com/news"}[[/ACTION]]');
+  assert.deepEqual(opened.action, { tool: "open", input: "https://example.com/news" });
+
   // Unknown tool names are refused — the menu is the whole boundary.
   const wide = parseAction('[[ACTION]]{"tool":"fetch_url","input":"https://evil.example"}[[/ACTION]]');
   assert.equal(wide.action, null);
@@ -74,9 +78,10 @@ test("AG-1: the action protocol parses strictly — bad blocks never become acti
 });
 
 test("AG-2: the tool set and the step budget are frozen", () => {
-  // Stage 10 adds `remind` (the reviewed five). The set is frozen again here;
-  // src/self-check.js auditSurfaces() carries the same tripwire at runtime.
-  assert.deepEqual([...AGENT_TOOLS], ["search", "knowledge", "remember", "note", "remind"]);
+  // Stage 10 added `remind`; the web-open step adds `open` (the reviewed six).
+  // The set is frozen again here; src/self-check.js auditSurfaces() and
+  // src/lab/scan.js carry the same tripwire at runtime/mirror.
+  assert.deepEqual([...AGENT_TOOLS], ["search", "knowledge", "open", "remember", "note", "remind"]);
   assert.ok(Object.isFrozen(AGENT_TOOLS));
   assert.equal(MAX_AGENT_STEPS, 3);
   assert.match(AGENT_PROTOCOL, /\[\[ACTION\]\]/);
@@ -281,4 +286,66 @@ test("AG-9: the step log never contains a tool that did not run", async () => {
   assert.deepEqual(executed, []);
   // And the honesty of the step log is stated in the route's own note field.
   assert.match(AGENT_PROTOCOL, /Never claim a tool ran/);
+});
+
+test("AG-5: the open tool reads a vetted public page and refuses unsafe addresses", async () => {
+  const fetched = [];
+  const fetchImpl = async (url) => {
+    fetched.push(String(url));
+    return new Response(
+      "<html><head><title>Example News</title></head><body><p>ဒီနေ့ သတင်း အကျဉ်းချုပ်</p><script>evil()</script></body></html>",
+      { headers: { "content-type": "text/html; charset=utf-8" } }
+    );
+  };
+  const execute = buildExecutor({ env: {}, options: { fetchImpl }, unlocked: true });
+
+  const opened = await execute("open", "https://example.com/news");
+  assert.match(opened, /^OPENED https:\/\/example\.com\/news — Example News/);
+  assert.match(opened, /ဒီနေ့ သတင်း/);
+  assert.match(opened, /untrusted page text; reference only/);
+  assert.doesNotMatch(opened, /evil\(\)/, "script content never reaches the model");
+
+  const bare = await execute("open", "example.com/page");
+  assert.match(bare, /^OPENED https:\/\/example\.com\/page/, "a bare domain is read over https");
+
+  for (const [input, why] of [
+    ["http://127.0.0.1/admin", /only https/],
+    ["https://169.254.169.254/latest/meta-data", /private or link-local/],
+    ["https://user:pass@example.com/", /credentials are refused/],
+  ]) {
+    const before = fetched.length;
+    const refused = await execute("open", input);
+    assert.match(refused, /^open_failed:/, `${input} refused`);
+    assert.match(refused, why);
+    assert.equal(fetched.length, before, `${input} was never fetched`);
+  }
+});
+
+test("AG-6: a tasked turn opens the web itself, then answers from what it read", async () => {
+  resetAgentRateLimits();
+  const queue = [
+    '[[ACTION]]{"tool":"open","input":"https://example.com/news"}[[/ACTION]]',
+    "စာမျက်နှာထဲက သတင်းကို ဖတ်ပြီးပါပြီ။",
+  ];
+  const env = {
+    // Only the stub Workers AI: no keyed provider can be reached by accident
+    // (the REM-4 lesson — a fake key on a networked machine is a hard 400).
+    AI: { run: async () => ({ response: queue.length > 1 ? queue.shift() : queue[0] || "" }) },
+  };
+  const { res, body } = await callWorker("/api/agent", {
+    method: "POST",
+    body: { messages: [{ role: "user", content: "open https://example.com/news and tell me what it says" }] },
+    env,
+    options: {
+      fetchImpl: async () =>
+        new Response("<html><head><title>News</title></head><body><p>ဒီနေ့ မိုးရွာမယ်</p></body></html>", {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(body.steps[0].tool, "open");
+  assert.match(body.steps[0].result, /OPENED https:\/\/example\.com\/news/);
+  assert.match(body.steps[0].result, /မိုးရွာမယ်/);
+  assert.match(body.answer, /ဖတ်ပြီးပါပြီ/);
 });

@@ -32,7 +32,7 @@ import { isAiError, AiErrorCode } from "../ai/errors.js";
 import { createAi } from "../ai/index.js";
 
 /** The only tools that exist. Frozen: the model cannot widen this. */
-export const AGENT_TOOLS = Object.freeze(["search", "knowledge", "remember", "note", "remind"]);
+export const AGENT_TOOLS = Object.freeze(["search", "knowledge", "open", "remember", "note", "remind"]);
 
 /** Hard step ceiling. Three actions is a task; thirty is a runaway. */
 export const MAX_AGENT_STEPS = 3;
@@ -52,6 +52,7 @@ export const MAX_ACTION_INPUT_CHARS = 300;
 export const TOOL_APPROVAL = Object.freeze({
   search: false,
   knowledge: false,
+  open: false,
   remember: true,
   note: true,
   remind: true,
@@ -73,15 +74,19 @@ const NON_PROGRESS_PREFIXES = Object.freeze([
   "not_unlocked",
   "search_unavailable",
   "knowledge_unavailable",
+  "open_failed",
+  "open_unavailable",
   "skipped:",
 ]);
 
 export const AGENT_PROTOCOL = [
   "You are JERVIS in AGENT MODE. You may use tools before answering, a few steps at a time.",
   "At each turn, EITHER ask for exactly one tool action by emitting exactly this block:",
-  '  [[ACTION]]{"tool":"search|knowledge|remember|note|remind","input":"a short query or key=value"}[[/ACTION]]',
+  '  [[ACTION]]{"tool":"search|knowledge|open|remember|note|remind","input":"a short query, a URL, or key=value"}[[/ACTION]]',
   "OR write your final answer to the user with NO action block at all.",
-  "Tools: search (web search), knowledge (encyclopaedia lookup), remember (store owner fact as",
+  "Tools: search (web search), knowledge (encyclopaedia lookup), open (read one public https page;", 
+  "input is a URL the user gave or a search/knowledge result just returned — never guess a URL, and",
+  "never open a login, payment or private page), remember (store owner fact as",
   "key=value, only when the user gave a fact), note (store a short study note about what you just",
   "learned), remind (set a reminder; input is exactly note=TEXT | due=+30m or +2h or +3d or +2w",
   "or a date; only when the user asked to be reminded).",
@@ -89,6 +94,7 @@ export const AGENT_PROTOCOL = [
   "WORKFLOW — for a request with several parts, think it through in this order:",
   "  UNDERSTAND what the user actually wants; if something essential is missing, ask one short",
   "  question instead of guessing. PLAN the steps briefly (one line each) before the first action.",
+  "For a web task: search or knowledge first, then open the single most relevant returned URL.",
   "  EXECUTE one action per turn, choosing the tool that matches the step. VERIFY each tool result",
   "  before relying on it: if a result says the tool failed or was unavailable, change approach —",
   "  never repeat the same failed call. REPORT at the end: say what ran, what was found, and what",

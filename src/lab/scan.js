@@ -104,7 +104,7 @@ export async function scanJervis({ env = {}, db = null, options = {}, now = new 
   }
 
   // --- hands: tools, skills, libraries -------------------------------------------------
-  const expectedTools = ["search", "knowledge", "remember", "note", "remind"];
+  const expectedTools = ["search", "knowledge", "open", "remember", "note", "remind"];
   const toolsOk = AGENT_TOOLS.length === expectedTools.length && expectedTools.every((t, i) => AGENT_TOOLS[i] === t);
   add(
     "hands", "hands-tools", toolsOk && MAX_AGENT_STEPS <= 6 ? "pass" : "fail",

@@ -12,6 +12,7 @@ export const ASK = {
   learn: "ရတယ်။ ဘယ်ဘာသာရပ်ကို လေ့လာရမလဲ။",
   build: "ရတယ်။ ဘာလုပ်တတ်တဲ့ စွမ်းရည် ဆောက်ရမလဲ။ ဥပမာ တစ်ခုနဲ့ ပြောပေး။",
   store: "ရတယ်။ ဘာကို သိမ်းရမလဲ၊ ပြောပေး။",
+  agent: "ရတယ်။ ဘာလုပ်ခိုင်းရမလဲ၊ link ပါရင် link နဲ့ ပြောပေး။",
 };
 
 // How a spoken order ends. `PLEASE` needs a word that makes it a request; after a bare verb
@@ -40,6 +41,7 @@ const ROOM = /(?:ငါ့?\s*)?(?:သိုလှောင်(?:ခန်း|�
 const NOTE = /(?:^|\s|လို့\s*)မှတ်စု\s*(?:ထဲ)?\s*(?:မှာ|ကို)?\s*(?=(?:သိမ်း|ထည့်|မှတ်))/u;
 
 const EN = [
+  ["agent", /^(?:please\s+)?(?:open|fetch|read)\s+((?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,})(?:\/\S*)?.*)$/i],
   ["research", /^(?:please\s+)?(?:do\s+(?:some\s+)?)?research\s+(?:on\s+|about\s+|into\s+)?(.+)$/i],
   ["learn", /^(?:please\s+)?(?:(?:learn|study|master)|teach\s+yourself)\s+(?:(?:everything|all|more)\s+)?(?:(?:there\s+is\s+)?(?:to\s+know\s+)?(?:about|on|of)\s+)?(?!(?:hard|well|with|together|from|for|me)\b)(.+)$/i],
   ["build", /^(?:please\s+)?(?:build|make|write)\s+(?:me\s+)?(?:a\s+)?(?:new\s+)?skill\s+(?:that|to|which|for)\s+(.+)$/i],
@@ -50,12 +52,17 @@ const HELLO = /^(?:(?:ဂျာဗစ်|jervis|jarvis|ဟေ့|ဟေး|က�
 const LEFT = /(?:\s*(?:အကြောင်း|နဲ့\s*ပတ်သက်(?:ပြီး|လို့)|နဲ့ပတ်သက်တဲ့|ကို|အတွက်|လို့|ဆိုတာ|သေချာ|၊|,|:|-))+\s*$/u;
 const THIS = /^(?:ဒါ|ဒါလေး|အဲဒါ|အဲ့ဒါ|ဒီဟာ|အဲဒီ|ဒီအဖြေ|ဒီစာ|အဲဒီစာ|ဒီအကြောင်း|ခုန(?:က)?[^၊။]{0,14}|this|that|it)$/iu;
 const ENGLISH_ALL = /^(?:everything|all)$/i;
+// A web task said plainly: a page or the web itself, plus a doing verb. The
+// whole line is the task text — the agent route decides the steps, so unlike
+// the kinds above nothing is cut down to a bare subject here.
+const AGENT_WEB = /(?:https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|\bweb(?:site)?\b|စာမျက်နှာ|အင်တာနက်)/iu;
+const AGENT_VERB = /(ဖွင့်|ဖတ်ပေး|ဖတ်ကြည့်|ဖတ်ပါ|open|fetch|read)/iu;
 const ANY = /^(?:တစ်ခုခု|ဘာမဆို|ဘာပဲဖြစ်ဖြစ်|something|anything)$/iu;
 
 /**
  * @param {string} said
  * @param {{last?: string}} context `last` is what JERVIS said just before: "ဒါကို သိမ်းပေး" means that.
- * @returns {{kind: "research"|"learn"|"build"|"store", text: string} | null} empty text = the subject is missing; ask
+ * @returns {{kind: "research"|"learn"|"build"|"store"|"agent", text: string} | null} empty text = the subject is missing; ask
  */
 export function readOrder(said, { last = "" } = {}) {
   const line = String(said || "").normalize("NFC").replace(/\s+/g, " ").replace(/[\s။.!]+$/u, "").trim().replace(HELLO, "");
@@ -69,6 +76,12 @@ export function readOrder(said, { last = "" } = {}) {
     const m = pattern.exec(line);
     return m && { polite: /မလား$/.test(m[0]), text: (line.slice(0, m.index)).replace(LEFT, "").trim() };
   };
+  // "web ဖွင့်ပြီး ဖတ်ပေး", "ဒီစာမျက်နှာ https://… ဖွင့်ဖတ်ပေး": an agent task,
+  // whole line and all. A polite "ဖွင့်ပေးနိုင်မလား" is a question, not an order.
+  if (AGENT_VERB.test(line) && AGENT_WEB.test(line) && !ROOM.test(line) && !/မလား$/.test(line)) {
+    return { kind: "agent", text: line };
+  }
+
   let kind = "build";
   let found = cut(BUILD);
   if (!found && STORE.test(line) && (ROOM.test(line) || NOTE.test(line) || /^(?:ဒါ|အဲဒါ|အဲ့ဒါ|ဒီ|အဲဒီ|ခုန).*သိမ်း/u.test(line))) {

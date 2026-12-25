@@ -812,7 +812,7 @@ export function htmlPage() {
 
   /* ------------------------------ agent mode ------------------------------
    * The 🤖 toggle sends the turn to /api/agent instead of /api/chat: JERVIS
-   * may then use its bounded tools (search, knowledge, remember, note) and the
+   * may then use its bounded tools (search, knowledge, open, remember, note, remind) and the
    * page shows the STEP TRAIL before the answer — every action visible, as the
    * agent contract requires. The phrase rides along when the session has one,
    * so the remember tool can write; without it the step honestly reports
