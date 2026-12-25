@@ -2,6 +2,7 @@ import { createAi, normalizeRequest } from "../ai/index.js";
 import { AiErrorCode } from "../ai/errors.js";
 import { codeChain, talkChain } from "../companion/models.js";
 import { SKILL_RULES, listSkills, parseDraft, saveSkill, wrongLibrary } from "./skills.js";
+import { DATA, isKnownFact } from "./open.js";
 
 /**
  * What JERVIS makes with an AI, for whoever asks: the owner in the lab (src/routes/lab.js)
@@ -60,6 +61,38 @@ export async function makeSkill(ctx, { prompt, wish, libs = [], previous = null,
   return { skill };
 }
 
+/**
+ * A failed test whose expected answer was only ever a guess should not send the AI
+ * round in circles repeating it (measured live, 2026-12-25: told three times, still
+ * repeated). When the skill uses a hand-checked library, a known-fact test passes,
+ * and EVERY failure is such a guess (never a real-use probe, never a known fact),
+ * the guesses are taken out here in code, with no AI call, and the skill is saved as
+ * the next version with tests_changed set for the owner to see.
+ * @returns {Promise<object|null>} the new skill row, or null when the AI must repair
+ */
+export async function withoutGuesses(ctx, previous, failures = []) {
+  const libs = previous?.libs || [];
+  const isGuess = (f) => f && typeof f.expect === "string" && !isKnownFact(libs, f.input);
+  const list = Array.isArray(failures) ? failures : [];
+  if (!list.length || !list.every(isGuess)) return null;
+  const failed = new Set(list.map((f) => JSON.stringify([f.input, f.expect])));
+  const knownPassed = (previous.tests || []).some((t) => isKnownFact(libs, t.input) && !failed.has(JSON.stringify([t.input, t.expect])));
+  if (!knownPassed) return null;
+  const kept = (previous.tests || []).filter((t) => !failed.has(JSON.stringify([t.input, t.expect])));
+  if (kept.length < 2 || kept.length === (previous.tests || []).length) return null;
+  const dead = Boolean(previous && !previous.passed && !previous.active);
+  return saveSkill(ctx.db, {
+    name: previous.name,
+    title: previous.title,
+    wish: previous.wish,
+    code: previous.code,
+    tests: kept,
+    libs: libs.map(({ id, name, version, licence }) => ({ id, name, version, licence })),
+    replaces: (dead ? previous.replaces : previous.id) ?? null,
+    testsChanged: true,
+  });
+}
+
 /** One sentence saying what to build next. The owner still has the last word on using it. */
 export async function thinkOfSkill(ctx) {
   const have = [...new Set((await listSkills(ctx.db)).map((s) => s.title))].slice(0, 30);
@@ -67,7 +100,9 @@ export async function thinkOfSkill(ctx) {
     system: [
       "You are JERVIS, choosing one small new skill to build for yourself to help a person in Myanmar in daily life.",
       "It must be doable by a short pure function from text to text: calculating, converting, counting, reordering,",
-      "looking something up in a small fixed table you are certain of. No internet, prices, news, weather or files.",
+      "looking something up in a small fixed table you are certain of, or in one of these open-data hosts",
+      `(the fetching is done for the skill, never by it itself): ${Object.keys(DATA).join(", ")}.`,
+      "No private accounts, keys, payments or files. Live values change, so prefer skills whose answer stays right.",
       "Answer with ONE plain Burmese sentence saying what it does, with an example input. Nothing else.",
     ].join("\n"),
     prompt: have.length ? `You already have these, choose something different: ${have.join(", ")}` : "You have no skills yet.",

@@ -5,10 +5,11 @@ import { isAiError } from "../ai/errors.js";
 import { spendGate } from "./companion.js";
 import { changeMain, doorStatus, enter, isInside, leave, setMain, validKey, validSalt } from "../lab/door.js";
 import { deleteSkill, fixRequest, getSkill, listSkills, markPassed, switchSkill } from "../lab/skills.js";
-import { ask, makeSkill, thinkOfSkill } from "../lab/make.js";
+import { ask, makeSkill, thinkOfSkill, withoutGuesses } from "../lab/make.js";
 import { deleteApp, getApp, listApps, makeApp } from "../lab/apps.js";
 import { appTried, listWants, mainGoal, removeWant, setMainGoal, untestedWants, withoutLibrary, workWant } from "../lab/goal.js";
 import { hostsIn, materialNote } from "../lab/open.js";
+import { applyScanFixes, scanJervis } from "../lab/scan.js";
 import {
   MAX_COURSES, getLesson, learnNext, learnedBetween, listCourses, removeCourse, setCourseState, shiftRecord, startCourse, untestedOwn,
 } from "../lab/learn.js";
@@ -123,6 +124,11 @@ export const labFixHandler = inside(
   async (body, ctx) => {
     const previous = rowId(body.id) && (await getSkill(ctx.db, body.id));
     if (!previous) return fail("No such skill.", { status: 404, code: "not_found" });
+    // A failed guess is taken out in code, without spending an AI call repeating it.
+    if (body.fresh !== true) {
+      const trimmed = await withoutGuesses(ctx, previous, body.failures);
+      if (trimmed) return ok({ skill: trimmed });
+    }
     return writeSkill(ctx, {
       prompt: fixRequest(previous, body.failures, body.fresh === true, await materialNote(ctx.db, { libs: previous.libs, hosts: hostsIn(previous.code) })),
       wish: previous.wish,
@@ -138,6 +144,16 @@ export const labFixHandler = inside(
 // --- the main goal: what it cannot do yet, it learns to do ------------------------------------
 
 export const labGoalHandler = inside(async (_, { db }) => ok({ goal: await mainGoal(db), wants: await listWants(db), apps: await listApps(db) }));
+
+/** The engine scan, voice included: brains, ears, mouth, veins, hands, goal, learning. */
+export const labScanHandler = inside(async (_, ctx) =>
+  ok({ report: await scanJervis({ env: ctx.env, db: ctx.db, options: ctx.options, now: new Date(), probeVoice: true }) })
+);
+
+/** Only the mechanical repairs: expired locks, skills past the cap, newer checked libraries. */
+export const labScanFixHandler = inside(async (_, ctx) =>
+  ok({ ...(await applyScanFixes({ db: ctx.db, options: ctx.options })), report: await scanJervis({ env: ctx.env, db: ctx.db, options: ctx.options }) })
+);
 export const labGoalSetHandler = inside(async (body, { db }) => ok({ goal: await setMainGoal(db, words(body.goal, 600)) }));
 
 /** One thing it cannot do, worked on now: a new order in `text`, or a line of the list by `id`. */

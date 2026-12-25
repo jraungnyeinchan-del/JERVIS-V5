@@ -429,6 +429,41 @@ async function loadGoal() {
   )) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။ အဖော်ကို “ဂိမ်းလေး လုပ်ပေး” လို့ ခိုင်းကြည့်ပါ။" })]));
 }
 
+// --- the engine scan ---------------------------------------------------------------------
+
+const ENGINE_LABEL = { brain: "ဦးနှောက်", ears: "နား (အသံဖမ်း)", mouth: "အသံ (Athena)", veins: "သွေးကြော (သိုလှောင်ခန်း)", hands: "လက်တွေ (engine)", goal: "ပန်းတိုင်", learn: "လေ့လာမှု" };
+const SCAN_STATE = { pass: "ကောင်းတယ်", warn: "သတိထားရန်", fail: "ပြင်ရန် လိုတယ်" };
+
+function showScan(report) {
+  $("scans").replaceChildren(...(report.checks.length ? report.checks.map((c) => el(
+    "article",
+    { className: "item" },
+    el("h3", { textContent: `${ENGINE_LABEL[c.engine] || c.engine}: ${SCAN_STATE[c.state] || c.state}` }),
+    el("p", { className: `state${c.state === "pass" ? " on" : ""}`, textContent: c.detail }),
+    c.fix ? el("p", { className: "note", textContent: c.fix }) : ""
+  )) : [el("p", { className: "note", textContent: "စစ်စရာ မရှိသေးဘူး။" })]));
+  $("scanNote").textContent = report.headline;
+  $("scanFixGo").hidden = !report.checks.some((c) => c.state !== "pass");
+}
+
+$("scanGo").onclick = () => busy($("scanGo"), "စစ်နေတယ်", async () => {
+  try {
+    showScan((await api("/scan", { method: "GET" })).report);
+  } catch (error) {
+    $("scanNote").textContent = why(error);
+  }
+});
+
+$("scanFixGo").onclick = () => busy($("scanFixGo"), "ပြင်နေတယ်", async () => {
+  try {
+    const { applied, skipped, note, report } = await api("/scan/fix", { body: {} });
+    showScan(report);
+    $("scanNote").textContent = `${note}${applied.length ? ` ပြင်ခဲ့တာတွေ: ${applied.map((a) => a.action).join("၊ ")}` : ""}${skipped.length ? ` မလုပ်နိုင်ခဲ့တာ: ${skipped.map((s) => s.name).join("၊ ")}` : ""}`;
+  } catch (error) {
+    $("scanNote").textContent = why(error);
+  }
+});
+
 $("goalForm").onsubmit = async (event) => {
   event.preventDefault();
   try {

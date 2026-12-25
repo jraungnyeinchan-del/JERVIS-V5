@@ -219,6 +219,8 @@ function buildRouter() {
   router.get("/api/lab/goal", lab.labGoalHandler);
   router.post("/api/lab/goal", lab.labGoalSetHandler);
   router.post("/api/lab/want", lab.labWantHandler);
+  router.get("/api/lab/scan", lab.labScanHandler);
+  router.post("/api/lab/scan/fix", lab.labScanFixHandler);
   router.delete("/api/lab/want", lab.labWantDeleteHandler);
   router.post("/api/lab/app/fix", lab.labAppFixHandler);
   router.post("/api/lab/app/tried", lab.labAppTriedHandler);

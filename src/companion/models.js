@@ -20,3 +20,11 @@ export function talkChain(env) {
   return [...new Set([first, COMPANION_BACKUP_MODEL])].map((model) => ({ ...env, WORKERS_AI_MODEL: model })).concat(env);
 }
 export const codeChain = (env) => [talkChain(env)[0], env];
+
+/**
+ * The on-device Burmese voice file (Meta MMS-TTS, facebook/mms-tts-mya, q8 ONNX,
+ * CC BY-NC 4.0 — personal use, not commercial). One pinned revision; the page
+ * verifies its SHA-256 before using it. Served same-origin by /api/companion/voice-model.
+ */
+export const VOICE_MODEL_URL =
+  "https://huggingface.co/bernettorlando/mms-tts-mya-ONNX-q8/resolve/faf695e785b9604c265b1ff8f594f27412ac142e/onnx/model_quantized.onnx";

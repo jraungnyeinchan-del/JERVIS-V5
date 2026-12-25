@@ -16,7 +16,8 @@ import { PERSONA, normalizeProfile } from "../../public/companion/persona.js";
 import { readEvents } from "../../public/companion/talk.js";
 import { alternateTurns, buildCompanionPrompt, checkinNote, localClock, storeroomNote, tzOffset, workNote } from "../companion/prompt.js";
 import { createActionFilter } from "../companion/actions.js";
-import { talkChain } from "../companion/models.js";
+import { VOICE_MODEL_URL, talkChain } from "../companion/models.js";
+import { scanJervis } from "../lab/scan.js";
 import { parseSpokenReminder, wantsReminder } from "../companion/spoken-reminder.js";
 import { SKILL_RULES, activeSkills } from "../lab/skills.js";
 import { learnedBetween, learnedNote, noteGap, progress, recallLessons, shiftRecord } from "../lab/learn.js";
@@ -426,6 +427,9 @@ export async function companionSelftestHandler(request, ctx = {}) {
       }
     });
   };
+  // The engine scan: mechanical checks over brains, ears, mouth, storage, hands, goal
+  // and learning. Counts and states only — no waiting-line text, no settings values.
+  if (params.has("scan")) return ok({ report: await scanJervis({ env, db: env.DB, options }), ms: Date.now() - startedAt });
   const want = params.get("want");
   if (Object.hasOwn(WANTS, want)) {
     const lab = { env, db: env.DB, options, signal: request.signal };
@@ -575,8 +579,6 @@ export async function listenHandler(request, ctx = {}) {
  * blocked. One pinned revision, no caller input, so this is not an open proxy.
  * The page verifies the SHA-256 before using it.
  */
-const VOICE_MODEL_URL =
-  "https://huggingface.co/bernettorlando/mms-tts-mya-ONNX-q8/resolve/faf695e785b9604c265b1ff8f594f27412ac142e/onnx/model_quantized.onnx";
 
 export async function voiceModelHandler(request, ctx = {}) {
   const fetchImpl = ctx.options?.fetchImpl || fetch;

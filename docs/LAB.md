@@ -149,3 +149,23 @@ Anyone with the link can open an app. The newest 60 are kept.
 shows the result (`&plan` for the plan only). Measured 2026-12-25: a skill about 12 s, a game 46 s,
 a skill that needs thinking first about 160 s. `ask=weather|rates|news|game|cannot|link|open|picture`
 shows single answers. These use the daily AI allowance.
+
+### Engine scan (`src/lab/scan.js`)
+
+The lab's **ပန်းတိုင်** room (and `GET /api/companion/selftest?scan=1`, counts only) runs one
+mechanical pass over every engine: the brain chain and daily cap, the ears (Workers AI
+binding), the Athena mouth (the pinned voice model answers a HEAD probe), the database
+answering a real query, the agent tools, stored skills (past the cap of 24 switched on, or
+switched on without passing), kept libraries (and any marked wrong), the goal list (lines
+tried 5+ times, locks held), and the learning shifts (fresh, or stale after 36 hours).
+Nothing is asked of a model, and a scan changes nothing.
+
+The **ပြင်လို့ရတာကို ပြင်မယ်** button applies only what is mechanical: expired goal locks are
+cleared, skills beyond the cap are switched off (never deleted), and hand-checked (`PROVEN`)
+libraries are refreshed to their newest published version — hash-checked by `takeLibrary`
+before keeping, old versions kept alongside. Configuration faults are reported, never
+"fixed" from inside.
+
+A repair that fails only on a guessed expected answer no longer loops: when a hand-checked
+library is in use and a known-fact test passes, `withoutGuesses` (`src/lab/make.js`) removes
+the guessed tests in code, flags the new version `tests_changed`, and spends no AI call.

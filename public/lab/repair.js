@@ -35,7 +35,7 @@ const replaceJob = (storage, id, next) =>
 export const dropJob = (storage, id) => replaceJob(storage, id, null);
 
 // Waiting cannot help with these; anything else can come right by itself.
-const HOPELESS = new Set(["signed_out", "not_found", "bad_request", "no_database", "ai_not_configured", "ai_blocked", "stopped"]);
+const HOPELESS = new Set(["signed_out", "not_found", "bad_request", "no_database", "ai_not_configured", "ai_blocked", "stopped", "busy"]);
 const stopped = () => Object.assign(new Error("stopped"), { code: "stopped" });
 
 const pause = (ms, signal) =>
