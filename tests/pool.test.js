@@ -75,6 +75,10 @@ test("pool: the scan names the free pools and what to do when none is configured
   const check = bare.body.report.checks.find((c) => c.id === "brain-free-pool");
   assert.equal(check.state, "warn");
   assert.match(check.detail, /OPENROUTER_API_KEY/);
+  const llm7Only = await callWorker("/api/companion/selftest?scan=1", { env: { AI: { run() {} }, DB: db, DAILY_AI_CAP: "1000", TEACH_LLM7_ENABLED: "true" } });
+  const lastResort = llm7Only.body.report.checks.find((c) => c.id === "brain-free-pool");
+  assert.equal(lastResort.state, "warn", "LLM7 alone is a last resort, not free-first learning");
+  assert.match(lastResort.detail, /last resort/);
   const keyed = await callWorker("/api/companion/selftest?scan=1", { env: { AI: { run() {} }, DB: db, DAILY_AI_CAP: "1000", OPENROUTER_API_KEY: "test-key-not-real" } });
   const on = keyed.body.report.checks.find((c) => c.id === "brain-free-pool");
   assert.equal(on.state, "pass");
