@@ -9,6 +9,7 @@ import { checkReport, cleanKeywords } from "../src/lab/study.js";
 import { resetCompanionRateLimits } from "../src/routes/companion.js";
 import { newSalt, stretch } from "../public/lab/key.js";
 import { addJob, jobList, repairAll } from "../public/lab/repair.js";
+import { session } from "../public/lab/api.js";
 
 const SALT = "0".repeat(32);
 const KEY = "a".repeat(64);
@@ -280,4 +281,40 @@ test("page: ids exist, and the sandbox header matches the script it guards", asy
   const script = /<script>([\s\S]*?)<\/script>/.exec(await file("skill-sandbox.html"))[1];
   const hash = createHash("sha256").update(script).digest("base64");
   assert.ok((await file("_headers")).includes(`'sha256-${hash}'`), `put 'sha256-${hash}' in public/_headers`);
+});
+
+test("door: a session that is still being used slides instead of expiring under the owner", async () => {
+  const it = await lab();
+  const soon = Date.now() + 3_600_000; // one hour left of twelve
+  await it.env.DB.prepare("UPDATE lab_sessions SET expires_at = ?").bind(soon).run();
+  const status = await it.call("GET", "");
+  assert.equal(status.inside, true);
+  const row = await it.env.DB.prepare("SELECT expires_at FROM lab_sessions").first();
+  assert.ok(row.expires_at > soon + 10 * 3_600_000, "renewed for another full session");
+  await it.env.DB.prepare("UPDATE lab_sessions SET expires_at = ?").bind(Date.now() - 1).run();
+  assert.equal((await it.call("GET", "")).inside, false, "an idle expired session still dies");
+});
+
+test("door: the token is remembered on this device until the owner locks", () => {
+  const store = () => {
+    const map = new Map();
+    return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k), map };
+  };
+  const sessionStore = store();
+  const localStore = store();
+  const before = [globalThis.sessionStorage, globalThis.localStorage];
+  globalThis.sessionStorage = sessionStore;
+  globalThis.localStorage = localStore;
+  try {
+    session.keep("tok123");
+    assert.equal(sessionStore.map.get("lab"), "tok123");
+    assert.equal(localStore.map.get("lab"), "tok123");
+    sessionStore.map.delete("lab"); // tab closed: session storage gone
+    assert.equal(session.token, "tok123", "remembered copy still unlocks");
+    session.keep("");
+    assert.equal(session.token, "");
+    assert.equal(localStore.map.has("lab"), false, "locking clears the remembered token too");
+  } finally {
+    [globalThis.sessionStorage, globalThis.localStorage] = before;
+  }
 });

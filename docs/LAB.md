@@ -18,7 +18,10 @@ is the one place the owner asked to lock (2026-12-22).
 
 - **The first visitor sets it.** Set it right after deploying.
 - The phone stretches it (PBKDF2, 600,000 rounds). The server never sees the password and
-  stores only a hash of the result. A session lasts 12 hours, in that browser tab.
+  stores only a hash of the result. The session token is kept on the owner's device
+  until they press the lock button at the top of the lab (🔓), which deletes it on the
+  server too; a session that sits idle for 12 hours still expires on its own (it renews
+  while used, in `isInside`).
 - Five wrong tries lock that network out for 15 minutes.
 - **Forgotten, or a stranger set it first:** Cloudflare dashboard → D1 → the JERVIS database
   → Console, run `DELETE FROM lab_sessions`, then `DELETE FROM lab_main`, then set a new one on
