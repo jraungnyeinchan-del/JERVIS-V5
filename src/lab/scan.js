@@ -165,14 +165,17 @@ export async function scanJervis({ env = {}, db = null, options = {}, now = new 
   // --- the free pool: JERVIS's own provider layer over free tiers -------------------------
   if (db) {
     const pool = await poolStatus(db, env, now).catch(() => []);
-    const readyPool = pool.filter((p) => p.configured);
-    const near = pool.filter((p) => p.configured && p.state === "warn");
+    // Only keyed pools (OpenRouter/Groq) trigger free-first learning. LLM7 alone
+    // is a last resort in the chat chain, so it never counts as "ready" here.
+    const keyed = pool.filter((p) => p.id !== "llm7" && p.configured);
+    const lastResort = pool.find((p) => p.id === "llm7")?.configured;
+    const near = keyed.filter((p) => p.state === "warn");
     add(
-      "brain", "brain-free-pool", readyPool.length && !near.length ? "pass" : "warn",
-      readyPool.length
-        ? `Free pools configured: ${readyPool.map((p) => `${p.label} (${p.requestsToday} request(s) today${p.requestsPerDay ? ` of ${p.requestsPerDay}` : ""})`).join("; ")}. Learning spends these first; Workers AI neurons are the fallback.${near.length ? ` Near a known cap: ${near.map((p) => p.label).join(", ")} — caps are researched, not guaranteed (${pool[0]?.capsNote || ""}).` : ""}`
-        : "No keyed free pool is configured (OpenRouter or Groq), so learning spends Workers AI neurons only. Adding a free OPENROUTER_API_KEY (50 requests/day, no card) or GROQ_API_KEY (1,000/day) in the Cloudflare dashboard turns the free pool on; nothing is sent anywhere until a key exists.",
-      readyPool.length ? "" : "Cloudflare dashboard → jervis-v5new → Settings → Variables and secrets: add OPENROUTER_API_KEY or GROQ_API_KEY (free signup at the provider), then redeploy. Never paste a key into chat."
+      "brain", "brain-free-pool", keyed.length && !near.length ? "pass" : "warn",
+      keyed.length
+        ? `Free pools configured: ${keyed.map((p) => `${p.label} (${p.requestsToday} request(s) today${p.requestsPerDay ? ` of ${p.requestsPerDay}` : ""})`).join("; ")}. Learning spends these first; Workers AI neurons are the fallback.${near.length ? ` Near a known cap: ${near.map((p) => p.label).join(", ")} — caps are researched, not guaranteed (${pool[0]?.capsNote || ""}).` : ""}`
+        : `No keyed free pool is configured (OpenRouter or Groq), so learning spends Workers AI neurons only.${lastResort ? " The LLM7 anonymous gateway is on as a last resort for chat and the teach loop, but it does not trigger free-first learning." : ""} Adding a free OPENROUTER_API_KEY (50 requests/day, no card) or GROQ_API_KEY (1,000/day) in the Cloudflare dashboard turns the free pool on; nothing is sent anywhere until a key exists.`,
+      keyed.length ? "" : "Cloudflare dashboard → jervis-v5new → Settings → Variables and secrets: add OPENROUTER_API_KEY or GROQ_API_KEY (free signup at the provider), then redeploy. Never paste a key into chat."
     );
   }
 
