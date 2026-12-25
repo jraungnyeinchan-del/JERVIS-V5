@@ -142,10 +142,15 @@ test("REM-4: the agent's remind tool writes without a phrase, and reports a miss
   const { resetAgentRateLimits } = await import("../src/routes/agent.js");
   resetAgentRateLimits();
   const db = fakeDb();
+  // No GEMINI_API_KEY here on purpose: the stub Workers AI is the only
+  // provider, so this test is offline-deterministic. Configuring Gemini with
+  // a fake key and no injected fetch would let a real HTTP 400 (invalid key,
+  // failover: false) reach the router on any networked machine — which is
+  // exactly what CI caught: locally the blocked network failed over, in CI
+  // the bad request did not.
   const env = {
     JERVIS_API_TOKEN: AUTH_TOKEN,
     JERVIS_OWNER_PHRASE: PHRASE,
-    GEMINI_API_KEY: FAKE_GEMINI_KEY,
     DB: db,
   };
 
