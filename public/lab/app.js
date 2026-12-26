@@ -200,6 +200,13 @@ for (const tab of tabs) {
   };
 }
 
+// Deep links from the companion (and bookmarks): /lab#backup lands in the goal
+// room at the backup section, once signed in — the secret key stays findable.
+if (location.hash === "#backup" || location.hash === "#goal") {
+  tabs.find((t) => t.dataset.room === "goal")?.click();
+  $("backup")?.scrollIntoView({ block: "start" });
+}
+
 /** Deleting takes two taps on the same button. */
 function deleteButton(remove, label = "ဖျက်မယ်") {
   const button = el("button", { type: "button", className: "quiet", textContent: label });

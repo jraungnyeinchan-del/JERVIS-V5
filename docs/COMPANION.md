@@ -120,3 +120,14 @@ conversation loop, never the quality of the AI.
   each question until it is put away, and is not stored. Drawing uses FLUX on Workers AI.
 - **Links** open YouTube, a map, Google, a call, a message or mail, always with the owner's own tap.
 - **What it cannot do** goes to the main goal, see `docs/LAB.md`.
+
+### What's new (`public/companion/whatsnew.js`)
+
+Updates used to land silently. The settings dialog now carries an **အသစ်ထည့်ထားတာတွေ**
+section listing each shipped change in plain Burmese (newest first), and the
+**ပြင်ဆင်ရန်** button is badged with the count of entries not yet seen. Opening the
+settings shows the badges once and marks the list seen on this device
+(`companion-whatsnew-seen`). Coding sessions add an entry in the same PR that ships
+the feature. The privacy group also links straight to the lab's backup section
+(`/lab#backup`), where the owner's secret-key backup lives — the lab opens that room
+and scrolls to Backup when arriving with the `#backup` hash.
