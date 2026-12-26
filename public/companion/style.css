@@ -114,3 +114,5 @@ button:disabled { opacity: .55; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .fire, .halo { transition: none; animation: none !important; } }
 /* One question at a time: the voice offer replaces the start button. */
 body:has(#voiceOffer:not([hidden])) #toggle { display: none; }
+.doors { margin-top: 10px; }
+.doors a { background: var(--raise); }
