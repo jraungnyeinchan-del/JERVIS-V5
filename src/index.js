@@ -223,6 +223,10 @@ function buildRouter() {
   router.post("/api/lab/project", lab.labProjectHandler);
   router.post("/api/lab/project/approve", lab.labProjectApproveHandler);
   router.post("/api/lab/project/pack", lab.labProjectPackHandler);
+  router.post("/api/lab/backup", lab.labBackupHandler);
+  router.post("/api/lab/backup/store", lab.labBackupStoreHandler);
+  router.post("/api/lab/backup/latest", lab.labBackupLatestHandler);
+  router.post("/api/lab/backup/import", lab.labBackupImportHandler);
   router.get("/api/lab/scan", lab.labScanHandler);
   router.post("/api/lab/scan/fix", lab.labScanFixHandler);
   router.delete("/api/lab/want", lab.labWantDeleteHandler);
