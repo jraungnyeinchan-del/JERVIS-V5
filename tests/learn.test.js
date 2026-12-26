@@ -4,6 +4,7 @@ import { workLine } from "../public/lab/alive.js";
 import worker from "../src/index.js";
 import { callWorker } from "./helpers.js";
 import { memoryD1 } from "../scripts/memory-d1.mjs";
+import { recordPoolUse } from "../src/ai/pool.js";
 import { resetCompanionRateLimits } from "../src/routes/companion.js";
 import {
   getLesson, learnNext, learnedBetween, learnedNote, listCourses, noteGap, parsePlan, progress, recallLessons, removeCourse,
@@ -207,7 +208,7 @@ test("learn: with no subject named it begins by itself, once, within what one ru
   assert.equal((await shiftRecord(ctx.db)).last.note, "nothing");
 });
 
-test("learn: it rests after learning, but tries again within the hour after learning nothing", async () => {
+test("learn: every hourly tick learns again — no rest after learning, and a failed hour tries the next", async () => {
   let down = true;
   const ctx = school(fakeAi({ notes: () => { if (down) throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); return NOTES; } }));
   const env = { ...ctx.env, DB: ctx.db };
@@ -219,9 +220,8 @@ test("learn: it rests after learning, but tries again within the hour after lear
   assert.equal((await shift(1)).lessons.length, 2);
   assert.match(workLine(await shiftRecord(ctx.db), later(1.5)), /လွန်ခဲ့တဲ့ 30 မိနစ်က သင်ခန်းစာ 2 ခု/);
   const asked = ctx.ai.asked.length;
-  assert.equal((await shift(2)).lessons.length, 0);
-  assert.equal(ctx.ai.asked.length, asked, "resting costs no AI");
-  assert.match(workLine(await shiftRecord(ctx.db), later(2)), /နားနေတယ်/);
+  assert.equal((await shift(2)).lessons.length, 2, "the next hour learns again, no three-hour rest");
+  assert.ok(ctx.ai.asked.length > asked, "working hours spend AI");
   assert.equal((await shift(4)).lessons.length, 2);
   assert.match(workLine(await shiftRecord(ctx.db), later(9)), /ရပ်နေပုံရတယ်/);
 
@@ -231,6 +231,31 @@ test("learn: it rests after learning, but tries again within the hour after lear
   const { body } = await callWorker("/api/companion/learned", { env });
   assert.equal(body.work.last.ended, null);
   assert.equal(body.work.learned.lessons, 2);
+});
+
+test("learn: the timetable rests once the free pools are spent, and works again after the reset", async () => {
+  const ctx = school();
+  const env = { ...ctx.env, DB: ctx.db, OPENROUTER_API_KEY: "test-key" };
+  const options = { fetchImpl: async (url) => (String(url).includes("openrouter.ai") ? new Response("{}", { status: 503 }) : fetchImpl(url)) };
+  const shift = (now) => runLearnShift({ env, now, options });
+  // Today's whole OpenRouter allowance (50/day) already spent in the ledger.
+  for (let i = 0; i < 50; i += 1) await recordPoolUse(ctx.db, "openrouter", { totalTokens: 10 }, NOW);
+  const rested = await shift(NOW);
+  assert.deepEqual([rested.stopped, rested.lessons.length], ["pools_spent", 0]);
+  assert.equal(ctx.ai.asked.length, 0, "resting spends no AI at all");
+  assert.equal((await shiftRecord(ctx.db)).last.note, "pools_spent");
+  assert.match(workLine(await shiftRecord(ctx.db), NOW), /free pool/);
+  // One pool spent but another configured with room: no rest.
+  const other = school();
+  const env2 = { ...other.env, DB: other.db, OPENROUTER_API_KEY: "test-key", GROQ_API_KEY: "test-key" };
+  for (let i = 0; i < 50; i += 1) await recordPoolUse(other.db, "openrouter", { totalTokens: 10 }, NOW);
+  const working = await runLearnShift({ env: env2, now: NOW, options });
+  assert.notEqual(working.stopped, "pools_spent");
+  assert.equal(working.lessons.length, 2);
+  // The next UTC day the allowance is back: the timetable works again.
+  const again = await shift(later(24));
+  assert.notEqual(again.stopped, "pools_spent");
+  assert.equal(again.lessons.length, 2);
 });
 
 test("learn: two Workers on one database do not do the same hour twice", async () => {

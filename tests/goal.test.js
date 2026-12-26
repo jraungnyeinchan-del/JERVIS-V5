@@ -200,7 +200,7 @@ test("goal: what no page can do is said, not promised; a plan that cannot be rea
   assert.deepEqual(parseWantPlan("**KIND:** App\nDATA: api.open-meteo.com, evil.example").hosts, ["api.open-meteo.com"]);
 });
 
-test("goal: the hourly shift works on it by itself, also while it rests; a subject becomes a course", async () => {
+test("goal: the hourly shift works on it by itself; a subject becomes a course", async () => {
   const ctx = workshop();
   await noteWant(ctx.db, "လရက် တွက်ပေး", { now: NOW });
   await runLearnShift({ ...ctx, now: NOW });

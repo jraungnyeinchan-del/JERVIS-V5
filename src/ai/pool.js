@@ -68,6 +68,29 @@ export const FREE_POOL = [
 /** Is there any keyed free pool configured? (LLM7 alone does not count: see learnChain.) */
 export const keyedPoolConfigured = (env = {}) => Boolean(env.OPENROUTER_API_KEY || env.GROQ_API_KEY);
 
+/** Has one pool row reached a known cap today? A pool with no known cap is never "spent". */
+export const freePoolSpent = (pool) =>
+  Boolean(
+    pool &&
+      ((pool.requestsPerDay && pool.requestsToday >= pool.requestsPerDay) ||
+        (pool.tokensPerDay && pool.tokensToday >= pool.tokensPerDay))
+  );
+
+/**
+ * The learning timetable's rest rule (owner, 2026-12-26): work until the free
+ * pools are used up, then rest. `rest` is true only when at least one keyed
+ * pool (OpenRouter/Groq) is configured AND every configured keyed pool is
+ * spent for today, per the ledger. With no keyed pool configured there is no
+ * free quota to exhaust, so learning keeps its Workers AI fallback instead of
+ * resting forever. The ledger is per UTC day, so rest ends at the 00:00 UTC
+ * reset by itself. LLM7 never gates: it has no published cap and learning
+ * already treats it as a last resort for chat, never a trigger.
+ */
+export async function freePoolGate(db, env = {}, now = new Date()) {
+  const pools = (await poolStatus(db, env, now)).filter((p) => p.id !== "llm7" && p.configured);
+  return { rest: pools.length > 0 && pools.every(freePoolSpent), pools };
+}
+
 const dayOf = (now) => now.toISOString().slice(0, 10);
 
 /** Writes one counted call down. Never throws. */

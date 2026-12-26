@@ -68,8 +68,10 @@ It reads abstracts, not whole papers.
 ## The learning room
 
 "Learn everything about X" becomes a plan of eight short lessons. The page studies three at once;
-after that the cron goes on by itself (`wrangler.jsonc`: every hour except 02 UTC; two small jobs,
-then about three hours of rest, or another try an hour later if nothing was learned) and plans a deeper stage when one runs out, up to about 64 lessons per subject. Each lesson
+after that the cron goes on by itself (`wrangler.jsonc`: every hour except 02 UTC; two small jobs
+every hour until the free pools are spent for the day, then resting — spending nothing — until
+the 00:00 UTC reset, `freePoolGate` in `src/ai/pool.js`; with no keyed pool configured the
+Workers AI fallback carries the shifts instead) and plans a deeper stage when one runs out, up to about 64 lessons per subject. Each lesson
 reads the whole start of its Wikipedia article plus abstracts, and is kept only if it cites a source.
 
 - **"Learning" is notes and skills. The AI model underneath does not change.**
