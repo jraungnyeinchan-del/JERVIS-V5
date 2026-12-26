@@ -133,3 +133,23 @@ test("backup page: the lab offers backup and restore by secret key", async () =>
   assert.match(app, /decryptBackup\(secret, envelope\)/, "the envelope is opened on the device with the typed key");
   assert.match(app, /\/backup\/import/, "only the opened bundle goes back to be written");
 });
+
+test("backup page: secret keys take Burmese typing, and pages never serve stale from the phone's cache", async () => {
+  const html = await readFile(new URL("../public/lab.html", import.meta.url), "utf8");
+  const css = await readFile(new URL("../public/lab/lab.css", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/lab/app.js", import.meta.url), "utf8");
+  // Password inputs keep the Burmese IME out on the owner's Android keyboard,
+  // so the fields are text masked by CSS dots, with a show tick like the door's.
+  for (const id of ["backupKey", "backupKey2", "restoreKey"]) {
+    assert.match(html, new RegExp(`id="${id}" type="text" class="masked"`), `#${id} is a masked text field, so Burmese IME works`);
+  }
+  assert.ok(!/id="(backupKey|backupKey2|restoreKey)" type="password"/.test(html), "no secret-key field is a password input");
+  assert.ok(html.includes('id="showKeys"') && html.includes('id="showRestoreKey"'), "each field has its show tick");
+  assert.match(css, /\.masked \{ -webkit-text-security: disc; \}/, "the dots come from CSS, not the input type");
+  assert.match(app, /\$\("showKeys"\)\.onchange/, "the tick drops the dots");
+
+  const headers = await readFile(new URL("../public/_headers", import.meta.url), "utf8");
+  assert.equal((headers.match(/Cache-Control: no-cache/g) || []).length >= 3, true, "pages revalidate on every open (etag 304 when unchanged)");
+  assert.match(headers, /Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'/, "the companion CSP survives the cache rule");
+  assert.match(headers, /Cross-Origin-Embedder-Policy: require-corp/, "the COOP/COEP rules survive too");
+});
