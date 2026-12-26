@@ -22,6 +22,7 @@ import {
   voiceStatusText,
   voiceTestLine,
 } from "./settings.js";
+import { WHATS_NEW, markWhatsNewSeen, readSeenWhatsNew, unseenWhatsNew } from "./whatsnew.js";
 
 /**
  * One loop: listen -> think -> speak -> listen, until the person rests.
@@ -705,8 +706,37 @@ $("lang").onclick = () => {
   }
 };
 
+// What's new: unseen entries badge the settings button until he opens it.
+// Opening the settings shows the badges once, then marks everything seen.
+function renderWhatsNew(seenIds) {
+  const seen = new Set(seenIds);
+  $("whatsNew").replaceChildren(
+    ...WHATS_NEW.map((entry) => {
+      const wrap = document.createElement("div");
+      const head = document.createElement("p");
+      head.textContent = `${entry.date} — ${entry.title}${seen.has(entry.id) ? "" : " ✨ အသစ်"}`;
+      const list = document.createElement("ul");
+      for (const line of entry.lines) {
+        const item = document.createElement("li");
+        item.textContent = line;
+        list.append(item);
+      }
+      wrap.append(head, list);
+      return wrap;
+    })
+  );
+}
+try {
+  renderWhatsNew(readSeenWhatsNew(localStorage));
+  const unseen = unseenWhatsNew(readSeenWhatsNew(localStorage));
+  if (unseen.length) $("openSettings").textContent = `ပြင်ဆင်ရန် (အသစ် ${unseen.length})`;
+} catch { /* no storage: no badge, the list still renders when settings open */ }
+
 const form = $("settings").querySelector("form");
 $("openSettings").onclick = () => {
+  renderWhatsNew(readSeenWhatsNew(localStorage));
+  markWhatsNewSeen(localStorage);
+  $("openSettings").textContent = "ပြင်ဆင်ရန်";
   for (const key of ["name", "callMe", "tone", "checkin", "rate", "voiceProfile"]) if (form.elements[key]) form.elements[key].value = String(me[key] ?? (key === "voiceProfile" ? "balanced" : ""));
   $("rateValue").textContent = rateValueText(me.rate);
   $("voiceStatus").textContent = "မြန်မာအသံ အခြေအနေ စစ်နေတယ်…";
