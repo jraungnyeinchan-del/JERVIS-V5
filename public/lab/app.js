@@ -6,6 +6,7 @@ import { newSalt, stretch } from "./key.js";
 import { checkApp } from "./app-check.js";
 import { addJob, dropJob, insist, jobList, repairAll } from "./repair.js";
 import { setUpStoreroom } from "./storeroom.js";
+import { decryptBackup, encryptBackup } from "./backup-crypto.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -503,8 +504,115 @@ $("projectForm").onsubmit = (event) => {
   });
 };
 
+// --- backup & restore: seal everything with the owner's own secret key -------------------
+
+function downloadText(name, text, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = el("a", { href: url, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+$("backupForm").onsubmit = (event) => {
+  event.preventDefault();
+  const secret = $("backupKey").value;
+  const note = $("backupMeta");
+  if (secret.length < 8) return (note.textContent = "Secret key က စာလုံး ၈ လုံး အနည်းဆုံး ဖြစ်ရမယ်။"), $("backupKey").focus();
+  if (secret !== $("backupKey2").value) return (note.textContent = "Secret key နှစ်ခု မတူဘူး။"), $("backupKey2").focus();
+  busy($("backupGo"), "သိမ်းနေတယ်", async () => {
+    try {
+      note.textContent = "မှတ်ဉာဏ်အားလုံး စုနေတယ်…";
+      const { bundle } = await api("/backup", { body: {} });
+      note.textContent = "Secret key နဲ့ သော့ခတ်နေတယ်…";
+      const envelope = await encryptBackup(secret, JSON.stringify(bundle));
+      await api("/backup/store", { body: { envelope } });
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      downloadText(`jervis-backup-${stamp}.json`, JSON.stringify(envelope));
+      $("backupKey").value = "";
+      $("backupKey2").value = "";
+      note.textContent = "Backup သိမ်းပြီးပြီ။ Server မှာရော ဖိုင်အဖြစ်ပါ ရှိတယ် — key နဲ့ ဘယ် Chrome ကမဆို ပြန်ယူလို့ရတယ်။";
+      await loadGoal();
+    } catch (error) {
+      note.textContent = why(error);
+    }
+  });
+};
+
+let restoreArmed = null;
+async function restoreFrom(envelope, secret) {
+  const text = await decryptBackup(secret, envelope); // wrong key throws here, on this device
+  const { counts } = await api("/backup/import", { body: { bundle: JSON.parse(text) } });
+  const total = Object.values(counts || {}).reduce((a, n) => a + n, 0);
+  return total;
+}
+
+$("restoreGo").onclick = () => {
+  const button = $("restoreGo");
+  const note = $("restoreNote");
+  if (!restoreArmed) {
+    if ($("restoreKey").value.length < 8) return (note.textContent = "Secret key ရိုက်ထည့်ပါ။"), $("restoreKey").focus();
+    button.textContent = "သေချာလား — လက်ရှိ ဒေတာတွေ အစားထိုးမယ်၊ ထပ်နှိပ်ပါ";
+    restoreArmed = setTimeout(() => {
+      restoreArmed = null;
+      button.textContent = "Key နဲ့ ပြန်ယူမယ်";
+    }, 5_000);
+    return;
+  }
+  clearTimeout(restoreArmed);
+  restoreArmed = null;
+  busy(button, "ပြန်ယူနေတယ်", async () => {
+    const secret = $("restoreKey").value;
+    try {
+      note.textContent = "သိမ်းထားတဲ့ backup ကို ယူနေတယ်…";
+      const { envelope } = await api("/backup/latest", { body: {} });
+      note.textContent = "Key နဲ့ ဖွင့်နေတယ်…";
+      const total = await restoreFrom(envelope, secret);
+      $("restoreKey").value = "";
+      note.textContent = `ပြန်ရပြီ — မှတ်တမ်း ${total} ခု ပြန်ရေးပြီးပြီ။ စာမျက်နှာကို ပြန်ဖွင့်ကြည့်ပါ။`;
+      await Promise.all([loadSkills(), loadGoal()]);
+    } catch (error) {
+      note.textContent =
+        error.code === "no_backup"
+          ? "Server မှာ backup မသိမ်းရသေးဘူး။ Backup ဖိုင်ကနေ ပြန်ယူပါ။"
+          : error.name === "OperationError"
+            ? "Secret key မမှန်ဘူး — backup ကို ဖွင့်လို့ မရဘူး။ တစ်ခုမှ မပြောင်းလဲသေးဘူး။"
+            : error instanceof SyntaxError || /JERVIS backup/.test(error.message || "")
+              ? "Backup ဖိုင် မမှန်ဘူး။"
+              : why(error);
+    }
+  }).finally(() => setTimeout(() => (button.textContent = "Key နဲ့ ပြန်ယူမယ်"), 0));
+};
+
+$("restoreFile").onchange = async () => {
+  const file = $("restoreFile").files?.[0];
+  const note = $("restoreNote");
+  if (!file) return;
+  const secret = $("restoreKey").value;
+  if (secret.length < 8) {
+    note.textContent = "အရင် Secret key ရိုက်ထည့်ပါ။";
+    return $("restoreKey").focus();
+  }
+  try {
+    note.textContent = "Backup ဖိုင်ကို ဖွင့်နေတယ်…";
+    const envelope = JSON.parse(await file.text());
+    const total = await restoreFrom(envelope, secret);
+    $("restoreKey").value = "";
+    note.textContent = `ဖိုင်ကနေ ပြန်ရပြီ — မှတ်တမ်း ${total} ခု ပြန်ရေးပြီးပြီ။`;
+    await Promise.all([loadSkills(), loadGoal()]);
+  } catch (error) {
+    note.textContent =
+      error.name === "OperationError"
+        ? "Secret key မမှန်ဘူး — backup ကို ဖွင့်လို့ မရဘူး။ တစ်ခုမှ မပြောင်းလဲသေးဘူး။"
+        : "Backup ဖိုင် မမှန်ဘူး။";
+  }
+  $("restoreFile").value = "";
+};
+
 async function loadGoal() {
-  const { goal, wants, apps, projects = [] } = await api("/goal", { method: "GET" });
+  const { goal, wants, apps, projects = [], backup = null } = await api("/goal", { method: "GET" });
+  if ($("backupMeta")) $("backupMeta").textContent = backup ? `နောက်ဆုံး backup: ${backup.createdAt.replace("T", " ").slice(0, 16)} UTC — secret key နဲ့ ဘယ် Chrome ကမဆို ပြန်ယူလို့ရတယ်။` : "Backup မသိမ်းရသေးဘူး — အပေါ်မှာ secret key သတ်မှတ်ပြီး သိမ်းပါ။";
   if (document.activeElement !== $("goalText")) $("goalText").value = goal;
   $("wants").replaceChildren(...(wants.length ? wants.map(wantCard) : [el("p", { className: "note", textContent: "မရှိသေးဘူး။" })]));
   $("projects")?.replaceChildren(...(projects.length ? projects.map(projectCard) : [el("p", { className: "note", textContent: "စီမံကိန်းကြီး မရှိသေးဘူး။ “AI brain တစ်ခု ဆောက်မယ်” လို့ ရိုက်ကြည့်ပါ။" })]));

@@ -75,6 +75,26 @@
       </form>
       <p id="projectNote" role="status"></p>
       <div id="projects"></div>
+      <h2>Backup — မင်းရဲ့ JERVIS ကို ကိုယ်တိုင် သိမ်းမယ်</h2>
+      <p class="note">Secret key တစ်ခုကို မင်းကိုယ်တိုင် သတ်မှတ်ပါ။ Backup ယူတဲ့အခါ အကုန်လုံးကို အဲ့ key နဲ့ သော့ခတ်သိမ်းမယ် (key က ဒီဖုန်းထဲကပဲ သုံးတယ်၊ server က မမြင်ဘူး)။ နောက် ဘယ် Chrome ကဖြစ်ဖြစ် ဝင်ပြီး key ရိုက်လိုက်တာနဲ့ အားလုံး ပြန်ရမယ်။ Key ပျောက်ရင် backup ဖွင့်လို့ မရဘူး — key ကို လုံခြုံတဲ့နေရာမှာ မှတ်ထားပါ။ Backup ဖိုင်ပါ ဒေါင်းလုန်းကျလာမယ်၊ ဖိုင်ကို သိမ်းထားရင်လည်း key ရှိမှ ဖွင့်လို့ရတယ်။</p>
+      <p id="backupMeta" class="note" role="status"></p>
+      <form id="backupForm">
+        <label for="backupKey">Secret key (စာလုံး ၈ လုံး အနည်းဆုံး)</label>
+        <input id="backupKey" type="password" autocomplete="new-password" maxlength="120">
+        <label for="backupKey2">Secret key ထပ်ရိုက်ပါ</label>
+        <input id="backupKey2" type="password" autocomplete="new-password" maxlength="120">
+        <button type="submit" class="main" id="backupGo">Backup သိမ်းမယ်</button>
+      </form>
+      <h3>ပြန်ယူမယ် (Restore)</h3>
+      <p class="note">Server မှာ သိမ်းထားတဲ့ backup ကို key နဲ့ ဖွင့်ပြီး အကုန်လုံး ပြန်ရေးမယ် — လက်ရှိ ဒေတာတွေ အစားထိုးခံရမယ်။ Backup ဖိုင်ကနေလည်း ဖွင့်လို့ရတယ်။</p>
+      <label for="restoreKey">Secret key</label>
+      <input id="restoreKey" type="password" autocomplete="current-password" maxlength="120">
+      <div class="row">
+        <button type="button" class="main" id="restoreGo">Key နဲ့ ပြန်ယူမယ်</button>
+        <label class="quiet" for="restoreFile" id="restoreFileLabel">Backup ဖိုင်ရွေးမယ်</label>
+        <input id="restoreFile" type="file" accept="application/json,.json" hidden>
+      </div>
+      <p id="restoreNote" role="status"></p>
       <h2>စက်ကို စစ်ဆေးရန်</h2>
       <p class="note">ဦးနှောက် (brain)၊ နား (ears)၊ အသံ (Athena)၊ သွေးကြော (database)၊ လက် (engine)၊ ပန်းတိုင်စာရင်းနဲ့ လေ့လာမှု (learning) ကို တစ်ခုချင်း စစ်မယ်။ မှားတာကို စာနဲ့ ပြမယ်။ ပြင်လို့ရတာကို ခလုတ်နှိပ်မှ ပြင်မယ် — ဖျက်တာ ဘာမှ မလုပ်ဘူး။</p>
       <div class="row">

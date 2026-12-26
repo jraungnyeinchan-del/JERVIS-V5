@@ -9,6 +9,7 @@ import { ask, makeSkill, thinkOfSkill, withoutGuesses } from "../lab/make.js";
 import { deleteApp, getApp, listApps, makeApp } from "../lab/apps.js";
 import { appTried, listWants, mainGoal, removeWant, setMainGoal, untestedWants, withoutLibrary, workWant } from "../lab/goal.js";
 import { approveProject, getProject, listProjects, renderProjectPack, workProject } from "../lab/project.js";
+import { collectBackup, latestBackupMeta, latestStoredBackup, restoreBackup, saveStoredBackup } from "../lab/backup.js";
 import { hostsIn, materialNote } from "../lab/open.js";
 import { applyScanFixes, scanJervis } from "../lab/scan.js";
 import {
@@ -35,7 +36,7 @@ const REFUSED = {
   unset: () => fail("No password has been set.", { status: 409, code: "not_set" }),
 };
 
-const read = (request) => readJsonBody(request, { maxBytes: 32_000 }).catch(() => ({}));
+const read = (request, maxBytes = 32_000) => readJsonBody(request, { maxBytes }).catch(() => ({}));
 const rowId = (value) => (Number.isInteger(value) && value > 0 ? value : null);
 const words = (value, max) => String(typeof value === "string" ? value : "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -43,7 +44,7 @@ const words = (value, max) => String(typeof value === "string" ? value : "").rep
  * Wraps a handler: signed in, body parsed, and (for AI work) budget charged. `slow` work
  * keeps the line open while it goes on (src/http/slow.js).
  */
-function inside(handler, { ai = false, slow = false } = {}) {
+function inside(handler, { ai = false, slow = false, bodyBytes = 32_000 } = {}) {
   return async (request, ctx = {}) => {
     const { env = {} } = ctx;
     if (!env.DB) return NO_DB();
@@ -52,7 +53,7 @@ function inside(handler, { ai = false, slow = false } = {}) {
       const blocked = await spendGate(request, env);
       if (blocked) return blocked;
     }
-    const body = request.method === "GET" ? {} : await read(request);
+    const body = request.method === "GET" ? {} : await read(request, bodyBytes);
     const run = async (signal) => {
       try {
         return await handler(body, { env, db: env.DB, options: ctx.options || {}, signal });
@@ -144,7 +145,7 @@ export const labFixHandler = inside(
 
 // --- the main goal: what it cannot do yet, it learns to do ------------------------------------
 
-export const labGoalHandler = inside(async (_, { db }) => ok({ goal: await mainGoal(db), wants: await listWants(db), apps: await listApps(db), projects: await listProjects(db) }));
+export const labGoalHandler = inside(async (_, { db }) => ok({ goal: await mainGoal(db), wants: await listWants(db), apps: await listApps(db), projects: await listProjects(db), backup: await latestBackupMeta(db) }));
 
 /** The engine scan, voice included: brains, ears, mouth, veins, hands, goal, learning. */
 export const labScanHandler = inside(async (_, ctx) =>
@@ -205,6 +206,37 @@ export const labProjectPackHandler = inside(async (body, { db }) => {
   const project = await getProject(db, id);
   return project ? ok({ pack: renderProjectPack(project), project }) : fail("No such project.", { status: 404, code: "not_found" });
 });
+
+// --- backup & restore: the owner's own copy of everything (src/lab/backup.js) -----------
+
+const BIG_BODY = 24_000_000; // a sealed bundle is bigger than a sentence; the door still gates it
+
+/** The whole memory as one plaintext bundle — for the phone to seal with the owner's secret key. */
+export const labBackupHandler = inside(async (_, { db }) => ok({ bundle: await collectBackup(db) }));
+
+/** Stores one sealed envelope (ciphertext only; the key never reaches this Worker). */
+export const labBackupStoreHandler = inside(
+  async (body, { db }) => {
+    const { backup, problem } = await saveStoredBackup(db, body.envelope);
+    return backup ? ok({ backup }) : BAD(problem || "That backup could not be read.");
+  },
+  { bodyBytes: BIG_BODY }
+);
+
+/** The newest sealed envelope, for the phone to open with the typed secret key. */
+export const labBackupLatestHandler = inside(async (_, { db }) => {
+  const latest = await latestStoredBackup(db);
+  return latest ? ok(latest) : fail("No backup is stored yet.", { status: 404, code: "no_backup" });
+});
+
+/** Writes an opened bundle back, table by table. The page confirms twice first. */
+export const labBackupImportHandler = inside(
+  async (body, { db }) => {
+    const { counts, problem } = await restoreBackup(db, body.bundle);
+    return counts ? ok({ counts }) : BAD(problem || "That backup could not be read.");
+  },
+  { bodyBytes: BIG_BODY }
+);
 
 export const labAppFixHandler = inside(
   async (body, ctx) => {

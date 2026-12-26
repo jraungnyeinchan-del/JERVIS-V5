@@ -201,3 +201,26 @@ The honest boundary, written in the pack itself: JERVIS runs in a Worker with no
 git or filesystem, and must never push or deploy code by itself. So a project is planned,
 decided and packed by JERVIS, and the last step — opening the pack in VS Code and landing
 the changes — is the owner's (or a coding session's). No secret belongs in a pack.
+
+### Backup & restore: the owner's own copy (`src/lab/backup.js`)
+
+In the goal room, **Backup** seals everything JERVIS remembers — facts, style, study notes,
+chat turns, lessons and courses, skills, apps, wants, projects, reports, libraries kept, the
+pool ledger, agent tasks, reminders — under a **secret key the owner sets at backup time**.
+The sealing happens on the phone (`public/lab/backup-crypto.js`: PBKDF2-SHA256, 210k rounds,
+AES-GCM), so the key is never sent to or stored by the Worker; only the ciphertext envelope
+is kept (`lab_backups`, newest three) and the same envelope downloads as a file. Both need
+the lab password first (every lab route stands behind the door) and then the secret key.
+
+**Restore** in any browser: sign in, type the secret key (or pick the backup file), and the
+envelope opens on that device; only the opened bundle is sent back and written table by
+table, replacing each table it carries. The whole bundle is validated before anything is
+written, unknown tables are refused, and the lab door's own tables (password verifier,
+sessions) are never in a backup and never touched by a restore — so a restore can never
+lock the owner out of the lab they restored into. A wrong key fails on the device and sends
+nothing.
+
+Honest limits: the secret key cannot be reset by anyone — lose it and that backup stays
+sealed forever (keep the file and the key in different safe places). Phone-local things
+(the companion storeroom on the device) never reach this database and so are not in a
+backup. The newest stored backup's date shows in the goal room whenever the owner signs in.
