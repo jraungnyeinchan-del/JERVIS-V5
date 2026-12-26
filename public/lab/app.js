@@ -151,6 +151,12 @@ $("doorForm").onsubmit = async (event) => {
 $("showPass").onchange = () => {
   $("pass").type = $("again").type = $("showPass").checked ? "text" : "password";
 };
+// Secret keys are text inputs masked by CSS dots (lab.css), so the Burmese IME
+// works in them; the tick simply drops the dots.
+$("showKeys").onchange = () => {
+  for (const id of ["backupKey", "backupKey2"]) $(id).classList.toggle("shown", $("showKeys").checked);
+};
+$("showRestoreKey").onchange = () => $("restoreKey").classList.toggle("shown", $("showRestoreKey").checked);
 
 $("lockForm").onsubmit = async (event) => {
   event.preventDefault();

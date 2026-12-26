@@ -57,3 +57,8 @@ pre { padding: 14px; overflow-x: auto; background: var(--raise); border-radius: 
 .report { white-space: pre-line; max-width: 62ch; }
 .sources { padding-left: 1.6em; }
 .sources li { padding: 4px 0; }
+/* Secret-key fields: plain text inputs masked by CSS dots, so Android's
+   Burmese IME works in them (password inputs keep it out on many keyboards).
+   The "ပြပါ" tick drops the dots. */
+.masked { -webkit-text-security: disc; }
+.masked.shown { -webkit-text-security: none; }

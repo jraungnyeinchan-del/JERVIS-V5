@@ -223,4 +223,8 @@ nothing.
 Honest limits: the secret key cannot be reset by anyone — lose it and that backup stays
 sealed forever (keep the file and the key in different safe places). Phone-local things
 (the companion storeroom on the device) never reach this database and so are not in a
-backup. The newest stored backup's date shows in the goal room whenever the owner signs in.
+backup.
+The secret-key fields are plain text inputs masked with CSS dots (with a show tick),
+so the owner's Burmese IME works in them — password inputs keep it out on his keyboard.
+Static pages carry `Cache-Control: no-cache` in `public/_headers` (etag revalidation),
+so the installed companion app always opens the newest build instead of a cached page. The newest stored backup's date shows in the goal room whenever the owner signs in.

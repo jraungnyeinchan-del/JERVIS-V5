@@ -18,6 +18,15 @@ export const WHATS_NEW_KEY = "companion-whatsnew-seen";
 
 export const WHATS_NEW = [
   {
+    id: "secret-key-burmese",
+    date: "2026-12-27",
+    title: "Secret key ကို မြန်မာစာလုံးနဲ့ ရိုက်လို့ရပြီ",
+    lines: [
+      "Backup ရဲ့ Secret key နေရာမှာ မြန်မာ keyboard နဲ့ ရိုက်လို့ရပြီ — အစက်လေးတွေနဲ့ ဖုံးထားပြီး “ပြပါ” ကို နှိပ်ရင် မြင်ရတယ်။",
+      "အဖော် app ကိုဖွင့်တိုင်း အသစ်ဆုံးပဲ ရတော့မယ် — update ရောက်ရင် cache ရှင်းစရာ မလိုတော့ဘူး။",
+    ],
+  },
+  {
     id: "whatsnew-here",
     date: "2026-12-27",
     title: "အသစ်ထည့်ထားတာတွေ ဒီနေရာမှာ ကြည့်လို့ရပြီ",

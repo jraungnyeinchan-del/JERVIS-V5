@@ -1,4 +1,11 @@
+# The companion is an installed app on the owner's phone. A browser-cached
+# page there once hid a whole shipped update from him (2026-12-27, seen in
+# his screenshot: the new backup section simply was not in his copy), so the
+# pages below revalidate on every open — unchanged files answer 304 by etag
+# and cost one round trip, changed ones arrive fresh. That keeps "open the
+# app, see the newest JERVIS" true without cache-clearing on his phone.
 /companion*
+  Cache-Control: no-cache
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -6,11 +13,13 @@
   Referrer-Policy: no-referrer
 
 /lab*
+  Cache-Control: no-cache
   Content-Security-Policy: default-src 'none'; script-src 'self'; frame-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
 
 /skill-sandbox*
+  Cache-Control: no-cache
   Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'sha256-BNkfOFEun04fN/GKCUrCisCoZPUCc8CZkMBSpnmS8b8=' blob:; worker-src blob:
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: cross-origin
