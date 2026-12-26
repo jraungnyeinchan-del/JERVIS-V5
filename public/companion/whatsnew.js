@@ -18,6 +18,15 @@ export const WHATS_NEW_KEY = "companion-whatsnew-seen";
 
 export const WHATS_NEW = [
   {
+    id: "pages-connected",
+    date: "2026-12-27",
+    title: "စာမျက်နှာတွေ ချိတ်ဆက်ပြီးပြီ — တံခါးခလုတ်တွေနဲ့ တန်းသွား",
+    lines: [
+      "အဖော်ရဲ့ အပေါ်မှာ ဓာတ်ခွဲခန်း၊ Backup၊ စစ်ဆေးရန်နဲ့ JERVIS စာမျက်နှာ ခလုတ်တွေ ပေါ်လာပြီ — settings ဖွင့်စရာ မလိုတော့ဘူး။",
+      "ဓာတ်ခွဲခန်းကလည်း “အဖော်ဆီ ပြန်သွားမယ်” ခလုတ်နဲ့ ပြန်လာလို့ရပြီ။",
+    ],
+  },
+  {
     id: "secret-key-burmese",
     date: "2026-12-27",
     title: "Secret key ကို မြန်မာစာလုံးနဲ့ ရိုက်လို့ရပြီ",

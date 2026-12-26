@@ -1038,10 +1038,18 @@ test("MIDSTREAM-1: a mid-answer failure keeps the text that arrived", async () =
 test("MIDSTREAM-2: the Worker never sends a done frame after a failure", async () => {
   // A `done` frame after an error would tell the page the answer was complete.
   const enc = new TextEncoder();
+  // Pull-based, not setTimeout: a timer races the reader (and loses in CI,
+  // 2026-12-27), so the first chunk is enqueued on the first pull and the
+  // stream errors only when the reader asks for more — delta, then failure.
+  let sent = false;
   const body = new ReadableStream({
-    start(c) {
-      c.enqueue(enc.encode('data: {"candidates":[{"content":{"parts":[{"text":"မင်္ဂလာ"}]}}]}\n\n'));
-      setTimeout(() => c.error(new Error("socket hang up")), 10);
+    pull(c) {
+      if (!sent) {
+        sent = true;
+        c.enqueue(enc.encode('data: {"candidates":[{"content":{"parts":[{"text":"မင်္ဂလာ"}]}}]}\n\n'));
+        return;
+      }
+      c.error(new Error("socket hang up"));
     },
   });
 

@@ -48,3 +48,17 @@ test("what's new surfaces: the companion shows the list and badges the button; t
   assert.match(labHtml, /Secret key/, "the heading names the secret key the owner could not find");
   assert.match(labApp, /location\.hash === "#backup"/, "arriving with #backup opens the goal room at the backup section");
 });
+
+test("pages connected: the companion's own screen doors to the lab, backup, check and home — and back", async () => {
+  const html = await readFile(new URL("../public/companion.html", import.meta.url), "utf8");
+  const doors = html.slice(html.indexOf('class="row doors"'), html.indexOf("</nav>"));
+  assert.ok(doors.length > 0, "the door row is on the companion's main screen, above the flame");
+  for (const href of ['href="/lab"', 'href="/lab#backup"', 'href="/companion/check"', 'href="/"']) {
+    assert.ok(doors.includes(href), `the door row links ${href} without opening settings`);
+  }
+  const labHtml = await readFile(new URL("../public/lab.html", import.meta.url), "utf8");
+  assert.match(labHtml, /href="\/companion">← အဖော်ဆီ ပြန်သွားမယ်/, "the lab's top door goes back to the companion");
+  const page = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
+  assert.match(page, /id="talkBtn"[^>]*>🗣 အဖော်</, "the home page's companion button says what it is");
+  assert.match(page, /id="labBtn"[^>]*>🧪 ဓာတ်ခွဲခန်း</, "the home page's lab button says what it is");
+});
