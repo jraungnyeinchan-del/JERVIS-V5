@@ -21,10 +21,10 @@ import { MAX_ACTIVE, ensureSchema as ensureSkills, listSkills, switchSkill } fro
 import { PROVEN, takeLibrary } from "./open.js";
 import { listWants } from "./goal.js";
 import { shiftRecord } from "./learn.js";
-import { poolStatus } from "../ai/pool.js";
+import { freePoolSpent, poolStatus } from "../ai/pool.js";
 
 const HOUR = 3_600_000;
-/** A shift runs hourly outside 02 UTC and rests only about three hours after learning. */
+/** A shift runs hourly outside 02 UTC, resting only once the free pools are spent for the day. */
 const STALE_SHIFT_MS = 36 * HOUR;
 /** Five tries is where the waiting time between attempts reaches days; worth saying out loud. */
 const STUCK_TRIES = 5;
@@ -154,9 +154,10 @@ export async function scanJervis({ env = {}, db = null, options = {}, now = new 
       add("learn", "learn-shifts", "warn", "No learning shift has been recorded yet, so there is no proof the hourly learning is running.", "Check the cron triggers in wrangler.jsonc, then read /api/companion/learned after the next hour.");
     } else {
       const hours = now.getTime() - Date.parse(last.at);
+      const resting = last.note === "pools_spent";
       add(
         "learn", "learn-shifts", hours > STALE_SHIFT_MS ? "warn" : "pass",
-        `Last learning shift ${age(hours)} ago${last.ended ? `, ended ${age(now.getTime() - Date.parse(last.ended))} ago` : ", still marked as not ended"}${learned ? `; last lesson ${age(now.getTime() - Date.parse(learned.at))} ago` : "; no lesson recorded yet"}.`,
+        `Last learning shift ${age(hours)} ago${last.ended ? `, ended ${age(now.getTime() - Date.parse(last.ended))} ago` : ", still marked as not ended"}${learned ? `; last lesson ${age(now.getTime() - Date.parse(learned.at))} ago` : "; no lesson recorded yet"}${resting ? ". Resting on purpose: today's free pools are spent, so the timetable works again at the 00:00 UTC reset" : ""}.`,
         hours > STALE_SHIFT_MS ? "Learning looks stale: check the cron triggers and the two Workers sharing this database." : ""
       );
     }
@@ -170,10 +171,11 @@ export async function scanJervis({ env = {}, db = null, options = {}, now = new 
     const keyed = pool.filter((p) => p.id !== "llm7" && p.configured);
     const lastResort = pool.find((p) => p.id === "llm7")?.configured;
     const near = keyed.filter((p) => p.state === "warn");
+    const spent = keyed.length > 0 && keyed.every(freePoolSpent);
     add(
       "brain", "brain-free-pool", keyed.length && !near.length ? "pass" : "warn",
       keyed.length
-        ? `Free pools configured: ${keyed.map((p) => `${p.label} (${p.requestsToday} request(s) today${p.requestsPerDay ? ` of ${p.requestsPerDay}` : ""})`).join("; ")}. Learning spends these first; Workers AI neurons are the fallback.${near.length ? ` Near a known cap: ${near.map((p) => p.label).join(", ")} — caps are researched, not guaranteed (${pool[0]?.capsNote || ""}).` : ""}`
+        ? `Free pools configured: ${keyed.map((p) => `${p.label} (${p.requestsToday} request(s) today${p.requestsPerDay ? ` of ${p.requestsPerDay}` : ""})`).join("; ")}. Learning spends these first; Workers AI neurons are the fallback.${near.length ? ` Near a known cap: ${near.map((p) => p.label).join(", ")} — caps are researched, not guaranteed (${pool[0]?.capsNote || ""}).` : ""}${spent ? " Every configured pool is spent today, so the learning timetable is resting until the 00:00 UTC reset." : ""}`
         : `No keyed free pool is configured (OpenRouter or Groq), so learning spends Workers AI neurons only.${lastResort ? " The LLM7 anonymous gateway is on as a last resort for chat and the teach loop, but it does not trigger free-first learning." : ""} Adding a free OPENROUTER_API_KEY (50 requests/day, no card) or GROQ_API_KEY (1,000/day) in the Cloudflare dashboard turns the free pool on; nothing is sent anywhere until a key exists.`,
       keyed.length ? "" : "Cloudflare dashboard → jervis-v5new → Settings → Variables and secrets: add OPENROUTER_API_KEY or GROQ_API_KEY (free signup at the provider), then redeploy. Never paste a key into chat."
     );

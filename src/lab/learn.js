@@ -5,6 +5,7 @@ import { createShield } from "../security/shield.js";
 import { MAX_ACTIVE, activeSkills, getSkill } from "./skills.js";
 import { ask, makeSkill, thinkOfSkill } from "./make.js";
 import { retryWant, wantDue, workWant } from "./goal.js";
+import { freePoolGate } from "../ai/pool.js";
 import { KEYWORD_RULES, checkReport, cleanKeywords, gatherSources, reportRequest } from "./study.js";
 
 /**
@@ -27,10 +28,11 @@ const MAX_LESSONS = 64;
 const MAX_GAPS = 20;
 const MAX_TRIES = 3;
 const BUSY_MS = 5 * 60_000;
-// The clock ticks every hour. Once a shift has learned something the next ones rest this
-// long, which leaves most of the day's AI for talking; a shift that got nothing tries again
-// an hour later. A little under three hours, because a tick is never exactly on time.
-const REST_MS = 170 * 60_000;
+// The timetable (owner, 2026-12-26): the clock ticks every hour and every tick
+// learns, until the free pools are used up — then the timetable rests, spending
+// nothing, until the pools reset at 00:00 UTC (freePoolGate, src/ai/pool.js).
+// With no keyed free pool configured there is no quota to exhaust, so shifts
+// keep the Workers AI fallback instead of resting forever.
 const TAKEN_MS = 50 * 60_000;
 /** What it begins with if nobody has named a subject. The owner asked for this one (2026-12-22). */
 const FIRST_SUBJECT = "programming";
@@ -401,14 +403,14 @@ export async function shiftRecord(db) {
 }
 
 /**
- * One scheduled shift: two lessons, or one lesson and one new skill. Small on purpose, so
- * the day's shared AI allowance is left for the owner.
+ * One scheduled shift: two lessons, or one lesson and one new skill. Every hour
+ * while the free pools have room; resting (spending nothing) once they are spent.
  */
 export async function runLearnShift({ env, now = new Date(), build = false, options = {} }) {
   const ctx = { env, db: env.DB, options };
   const { db } = ctx;
   const did = { lessons: [], skill: null, stopped: null };
-  const { last, learned } = await shiftRecord(db);
+  const { last } = await shiftRecord(db);
   const begun = Boolean((await db.prepare("SELECT begun FROM learn_shifts ORDER BY id DESC LIMIT 1").first())?.begun);
   // Two Workers share this database and wake at the same hour: whoever writes first has the shift.
   const { meta } = await db
@@ -424,15 +426,19 @@ export async function runLearnShift({ env, now = new Date(), build = false, opti
     if (last) await db.prepare("DELETE FROM learn_shifts WHERE id < ?").bind(meta.last_row_id - 200).run();
     return did;
   };
-  // Something it was asked for and could not do comes before its own subjects, even in a rest.
+  // Free pools spent? The timetable rests and spends nothing until the 00:00 UTC
+  // reset. The shift row above still proves the clock is alive while it rests.
+  if ((await freePoolGate(db, env, now)).rest) {
+    did.stopped = "pools_spent";
+    return end("pools_spent");
+  }
+  // Something it was asked for and could not do comes before its own subjects.
   const wanted = await wantDue(db, now);
-  const resting = !build && learned && now - Date.parse(learned.at) < REST_MS;
-  if (resting && !wanted) return end("rest");
 
   const shield = createShield(env);
   const lesson = () => learnNext(ctx, { now });
   const second = wanted ? () => reach(ctx, now) : build ? () => buildOwn(ctx, now) : lesson;
-  const jobs = resting ? [second] : [lesson, second];
+  const jobs = [lesson, second];
   if (!begun) jobs.unshift(() => begin(ctx, meta.last_row_id, now));
   let tried = 0;
   for (const job of jobs) {

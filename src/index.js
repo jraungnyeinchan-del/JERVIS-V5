@@ -288,8 +288,9 @@ export default {
    * lessons -- never instructions, never executed. See src/tools/builder.js.
    *
    * THE OTHER HOURS LEARN: the owner's own subjects go on by themselves, two small
-   * steps at a time (src/lab/learn.js). They have their own hours because all of it in
-   * one run would pass the platform's limit on outgoing requests.
+   * steps at a time (src/lab/learn.js), every hour until the free pools are spent for
+   * the day, then resting until the 00:00 UTC reset. They have their own hours because
+   * all of it in one run would pass the platform's limit on outgoing requests.
    *
    * FAILURE IS QUIET ON PURPOSE: a cron that throws just retries on the next
    * schedule, and there is nobody to show an error to. Each topic's failure is

@@ -4,7 +4,7 @@ import { memoryD1 } from "../scripts/memory-d1.mjs";
 import { buildOpenRouterBody, createOpenRouterProvider, OPENROUTER_DEFAULT_MODEL } from "../src/ai/providers/openrouter.js";
 import { GROQ_DEFAULT_MODEL } from "../src/ai/providers/groq.js";
 import { createAi } from "../src/ai/index.js";
-import { FREE_POOL, poolStatus, recordPoolUse } from "../src/ai/pool.js";
+import { FREE_POOL, freePoolGate, poolStatus, recordPoolUse } from "../src/ai/pool.js";
 import { learnChain, codeChain } from "../src/companion/models.js";
 import { ask } from "../src/lab/make.js";
 
@@ -100,6 +100,23 @@ test("pool: learning with a Groq key answers from Groq and never touches Workers
   };
   assert.equal(await ask(ctx, { system: "s", prompt: "p", maxTokens: 50, learning: true }), "free answer");
   assert.deepEqual(seen, ["qwen/qwen3.8-27b"]);
-  const groq = (await poolStatus(db, ctx.env, NOW)).find((p) => p.id === "groq");
+  // ask() stamps the ledger with the real day, so read today back — a fixed
+  // NOW here broke the day after 2026-12-25 (caught 2026-12-26).
+  const groq = (await poolStatus(db, ctx.env, new Date())).find((p) => p.id === "groq");
   assert.deepEqual([groq.requestsToday, groq.tokensToday], [1, 15]);
+});
+
+test("pool: the gate rests only when every configured keyed pool is spent today", async () => {
+  const db = memoryD1();
+  assert.equal((await freePoolGate(db, {}, NOW)).rest, false, "no key: Workers fallback, never rest forever");
+  const env = { OPENROUTER_API_KEY: "o", GROQ_API_KEY: "g" };
+  assert.equal((await freePoolGate(db, env, NOW)).rest, false);
+  for (let i = 0; i < 50; i += 1) await recordPoolUse(db, "openrouter", { totalTokens: 1 }, NOW);
+  assert.equal((await freePoolGate(db, env, NOW)).rest, false, "Groq still has room");
+  const day = NOW.toISOString().slice(0, 10);
+  await db.prepare("INSERT INTO ai_pool_usage (day, provider, requests, tokens) VALUES (?, 'groq', 1000, 9000)").bind(day).run();
+  const gate = await freePoolGate(db, env, NOW);
+  assert.deepEqual([gate.rest, gate.pools.map((p) => p.id)], [true, ["openrouter", "groq"]]);
+  assert.equal((await freePoolGate(db, env, new Date("2026-12-26T00:30:00Z"))).rest, false, "the new UTC day resets the allowance");
+  assert.equal((await freePoolGate(db, { OPENROUTER_API_KEY: "o" }, NOW)).rest, true, "Groq unconfigured does not hold the gate open");
 });
