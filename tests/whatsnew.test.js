@@ -59,6 +59,6 @@ test("pages connected: the companion's own screen doors to the lab, backup, chec
   const labHtml = await readFile(new URL("../public/lab.html", import.meta.url), "utf8");
   assert.match(labHtml, /href="\/companion">← အဖော်ဆီ ပြန်သွားမယ်/, "the lab's top door goes back to the companion");
   const page = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
-  assert.match(page, /id="talkBtn"[^>]*>🗣 အဖော်</, "the home page's companion button says what it is");
-  assert.match(page, /id="labBtn"[^>]*>🧪 ဓာတ်ခွဲခန်း</, "the home page's lab button says what it is");
+  assert.match(page, /href="\/companion">အဖော်</, "the clean chat page doors to the companion in words");
+  assert.match(page, /href="\/lab">ဓာတ်ခွဲခန်း</, "the clean chat page doors to the lab in words");
 });

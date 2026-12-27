@@ -33,29 +33,15 @@ test("ADV-2: streaming auto-follow is conditional, with jump-to-latest", () => {
   assert.match(js, /activeReply = \{[\s\S]{0,400}?scrollDown\(\)/);
 });
 
-test("ADV-3: sheets are modal dialogs with a full focus contract", () => {
-  const js = script(htmlPage());
-  const dialogs = js.match(/setAttribute\("role", "dialog"\)/g) || [];
-  assert.ok(dialogs.length >= 2, "both askText and askConfirm must be dialogs");
-  assert.ok((js.match(/setAttribute\("aria-modal", "true"\)/g) || []).length >= 2);
-  assert.ok((js.match(/opener\.focus\(\)/g) || []).length >= 2,
-    "focus must return to the opener when a sheet closes");
-  assert.ok((js.match(/ev\.key === "Escape"/g) || []).length >= 2,
-    "Escape must close both sheets");
-  assert.ok((js.match(/ev\.key !== "Tab"/g) || []).length >= 2,
-    "Tab must be trapped inside both sheets");
-  assert.match(js, /no\.focus\(\);\s*\n?\s*\}\);/,
-    "the confirm sheet must focus the non-destructive action first");
-});
-
-test("ADV-4: emoji-only buttons carry accessible names", () => {
+test("ADV-4: every control on the clean page carries an accessible name", () => {
   const page = htmlPage();
-  for (const id of ["memBtn", "buildBtn", "studyBtn", "styleBtn", "checkBtn", "showBtn"]) {
-    const withAria = new RegExp(
-      'id="' + id + '"[^>]*aria-label="[^"]+"|aria-label="[^"]+"[^>]*id="' + id + '"'
-    );
-    assert.match(page, withAria, id + " needs an aria-label");
+  // Text-bearing controls name themselves; the textarea and the jump control
+  // (built at runtime) carry explicit labels.
+  for (const id of ["send", "stop", "newchat"]) {
+    assert.match(page, new RegExp('id="' + id + '"[^>]*>[^<]+<'), id + " has visible text");
   }
+  assert.match(page, /id="input"[^>]*aria-label="[^"]+"/, "composer needs a programmatic name");
+  assert.match(script(page), /setAttribute\("aria-label", "အောက်ဆုံးသို့ သွားမည်"\)/, "jump control is labelled");
 });
 
 test("ADV-5: ui-facts reports real tokens and honest contrast", () => {

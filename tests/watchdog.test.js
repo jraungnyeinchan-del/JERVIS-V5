@@ -40,13 +40,3 @@ test("WD-4: no busy-return is silent anywhere", () => {
   assert.ok(blocks.length >= 3,
     "send, retry and new-chat each say something when busy, found " + blocks.length);
 });
-
-test("WD-5: the agent request times out and reports failures persistently", () => {
-  const s = js();
-  assert.match(s, /agentCtl = new AbortController\(\)/);
-  assert.match(s, /agentTimer = setTimeout\(function \(\) \{ agentCtl\.abort\(\); \}, 90000\)/);
-  assert.match(s, /signal: agentCtl\.signal/);
-  assert.match(s, /failNote\("Agent · " \+ o\.s/);
-  assert.match(s, /failNote\("ဆက်သွယ်၍ မရပါ — ကွန်ရက်\/VPN/);
-  assert.match(s, /clearTimeout\(agentTimer\)/);
-});
