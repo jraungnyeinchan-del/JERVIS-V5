@@ -14,7 +14,6 @@ import assert from "node:assert/strict";
 
 import { handleRequest } from "../src/index.js";
 import { resetChatRateLimits, chatHandler } from "../src/routes/chat.js";
-import { htmlPage, escapeHtml } from "../src/ui/page.js";
 import { callWorker, geminiOk, AUTH_TOKEN, FAKE_GEMINI_KEY, FAKE_GROQ_KEY } from "./helpers.js";
 
 function raw(path, init) {
@@ -34,50 +33,16 @@ const BODY = { messages: [{ role: "user", content: "hi" }] };
 
 /* ------------------------------- the page ------------------------------- */
 
-test("PAGE-1: GET / returns HTML with a strict CSP", async () => {
+test("PAGE-1: GET / redirects to the companion home screen", async () => {
+  // Owner directive 2026-12-27: the root JERVIS chat page was deleted. The
+  // web root sends the phone straight to /companion — the original home
+  // screen — instead of serving a page of its own. No credentials, no HTML.
   const res = await raw("/");
-  const csp = res.headers.get("content-security-policy") || "";
-
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-type"), /text\/html/);
-  assert.match(csp, /default-src 'none'/);
-  assert.match(csp, /connect-src 'self'/);
-  assert.match(csp, /frame-ancestors 'none'/);
-  assert.equal(res.headers.get("x-frame-options"), "DENY");
-  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(res.status, 302);
+  assert.equal(new URL(res.headers.get("location")).pathname, "/companion");
+  assert.equal(res.headers.get("content-security-policy"), null, "a redirect carries no page CSP");
+  assert.equal(await res.text(), "", "a redirect has no body to leak anything from");
 });
-
-test("PAGE-2: the page contains no credential", () => {
-  const page = htmlPage();
-  assert.equal(/AIza[0-9A-Za-z_-]{15,}/.test(page), false, "page must not embed a Gemini key");
-  assert.equal(/gsk_[0-9A-Za-z]{15,}/.test(page), false, "page must not embed a Groq key");
-  assert.equal(page.includes(AUTH_TOKEN), false);
-  // It reads the token from localStorage instead.
-  assert.match(page, /localStorage\.getItem/);
-});
-
-test("PAGE-3: the page has no eval, Function constructor, or remote script", () => {
-  const page = htmlPage();
-  assert.equal(/\beval\s*\(/.test(page), false, "eval must not appear");
-  assert.equal(/new\s+Function/.test(page), false, "Function constructor must not appear");
-  assert.equal(/<script[^>]+src=/i.test(page), false, "no external script tags");
-  assert.equal(/<link[^>]+href=["']https?:/i.test(page), false, "no remote stylesheets");
-});
-
-test("PAGE-4: model output is written as text, never as HTML", () => {
-  const page = htmlPage();
-  // The dangerous pattern would be innerHTML assignment of response data.
-  assert.equal(/\.innerHTML\s*=/.test(page), false, "innerHTML must never be assigned");
-  assert.match(page, /textContent/, "output must go through textContent");
-});
-
-test("PAGE-5: escapeHtml neutralises markup", () => {
-  assert.equal(escapeHtml('<img src=x onerror="alert(1)">'),
-    "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
-  assert.equal(escapeHtml("a & b"), "a &amp; b");
-});
-
-/* ----------------------------- /api/chat auth ---------------------------- */
 
 test("CHAT-1: an anonymous request is served (no-secrets policy)", async () => {
   resetChatRateLimits();
@@ -245,60 +210,6 @@ test("CHAT-9: chatHandler is exported and guarded like the other AI routes", () 
   assert.match(source, /requireAuth/);
 });
 
-test("PAGE-6: the inline script is syntactically valid JavaScript", async () => {
-  /**
-   * REGRESSION GUARD.
-   *
-   * The page is built from a template literal. A `\n` written inside it is a
-   * REAL newline in the emitted HTML, which silently splits the surrounding JS
-   * string literal and makes the whole script a SyntaxError — the page renders
-   * but every button does nothing. That exact bug was present in the first
-   * working version of this file and no unit test caught it, because the tests
-   * exercised the server, not the browser payload.
-   *
-   * This extracts the script the browser would actually receive and asks Node
-   * to parse it. It cannot prove the UI looks right, but it does prove the page
-   * is not dead on arrival.
-   */
-  const page = htmlPage();
-  const match = /<script>([\s\S]*?)<\/script>/i.exec(page);
-  assert.ok(match, "the page must contain one inline script block");
-
-  const js = match[1];
-  const tmp = new URL(`./.inline-${process.pid}.mjs`, import.meta.url);
-  const { writeFileSync, unlinkSync } = await import("node:fs");
-  const { spawnSync } = await import("node:child_process");
-
-  writeFileSync(tmp, js);
-  try {
-    const result = spawnSync(process.execPath, ["--check", tmp.pathname], { encoding: "utf8" });
-    assert.equal(
-      result.status,
-      0,
-      `the inline script the browser receives is invalid JS: ${result.stderr}`
-    );
-  } finally {
-    try { unlinkSync(tmp); } catch { /* already gone */ }
-  }
-});
-
-test("PAGE-7: the emitted page has no unescaped newline inside a JS string", () => {
-  // A cheap structural companion to PAGE-6: any note()/bubble() call that spans
-  // a raw newline is the signature of this bug class.
-  const page = htmlPage();
-  const script = /<script>([\s\S]*?)<\/script>/i.exec(page)[1];
-  const lines = script.split("\n");
-  const bad = lines.filter((line) => /(?:note|bubble|meta)\([^)]*$/.test(line) && !line.includes('"'));
-  // If a call is left open it is either multi-line on purpose (template) or broken.
-  // Requiring that every such line contains a quote keeps this honest without
-  // being brittle about formatting.
-  assert.equal(bad.length, 0, `suspicious unterminated call: ${bad[0]}`);
-});
-
-/* ================================================================== */
-/* IMAGE SAFETY — a text-only provider must never answer about a photo */
-/* ================================================================== */
-
 test("IMG-1: a request with an image is never routed to a text-only provider", async () => {
   resetChatRateLimits();
   // Groq is configured but declares vision:false. Gemini has no key, so it is
@@ -409,42 +320,13 @@ test("IMG-3: text-only requests still flow to Groq normally", async () => {
 
 /* --------------------------- HTTP method semantics -------------------------- */
 
-test("PAGE-8: the clean chat page carries only the conversation and the composer", async () => {
-  // Owner-directed rebuild (2026-12-27): the old page's photo-attach strip,
-  // starter chips and header buttons are gone. What must remain is the log,
-  // the composer, a stoppable stream and a way back to the companion/lab.
-  const html = await (await raw("/")).text();
-
-  assert.match(html, /id="log"/);
-  assert.match(html, /id="input"/);
-  assert.match(html, /id="send"/);
-  assert.match(html, /id="stop"/, "a long answer must be stoppable");
-  assert.match(html, /href="\/companion"/);
-  assert.match(html, /href="\/lab"/);
-  for (const gone of ["attach", "file", "preview", "previewImg", "removeImg", "micBtn", "agentBtn", "voiceBtn", "starters"]) {
-    assert.equal(html.includes('id="' + gone + '"'), false, gone + " belongs to the deleted page");
-  }
-});
-
-test("PAGE-9: the clean page uploads nothing and contacts no other host", async () => {
-  // No photo machinery remains to resize or upload, and nothing may be
-  // fetched from a third-party host: the CSP would block it anyway, but a
-  // silent block looks like a broken page.
-  const html = await (await raw("/")).text();
-  assert.equal(/createImageBitmap|drawImage|toDataURL/.test(html), false, "no photo machinery remains");
-  assert.equal(/https?:\/\/(?!jervis)[a-z0-9.-]+/i.test(html.replace(/govern|example/gi, "")), false);
-});
-
-test("HEAD / returns the page headers, not a 405", async () => {
-  // Proven defect before this fix: `curl -I` on the deployed Worker returned
-  // 405 JSON, so any uptime monitor or link previewer concluded the page was
-  // missing. HEAD is GET without a body and must resolve to the GET handler.
+test("HEAD / returns the redirect headers, not a 405", async () => {
+  // `curl -I` on the deployed Worker must resolve like GET: a 405 JSON here
+  // makes any uptime monitor or link previewer conclude the site is missing.
   const res = await raw("/", { method: "HEAD" });
 
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-type"), /text\/html/);
-  assert.match(res.headers.get("content-security-policy") || "", /default-src 'none'/);
-  assert.equal(res.headers.get("x-frame-options"), "DENY");
+  assert.equal(res.status, 302);
+  assert.equal(new URL(res.headers.get("location")).pathname, "/companion");
   assert.equal(await res.text(), "", "HEAD must have no body");
 });
 
@@ -595,40 +477,6 @@ test("STREAM-4: sse-stream.js is the single implementation for both routes", asy
   }
 });
 
-test("STOP-1: the page passes an AbortSignal to /api/chat", async () => {
-  // Stopping must reach the network, not just the screen. Aborting the fetch
-  // closes the connection, which the Worker observes and turns into a provider
-  // abort -- that is what makes "ရပ်" stop the spend. Without this the button
-  // would be decoration.
-  const html = await (await raw("/")).text();
-  assert.match(html, /new AbortController\(\)/);
-  assert.match(html, /signal:\s*inflight\.signal/);
-  assert.match(html, /inflight\.abort\(\)/);
-});
-
-test("STOP-2: pressing stop restores the composer without waiting for the network", async () => {
-  // Driving the real served script in a DOM found this: the button stayed
-  // disabled because the promise chain only re-enabled it after the reader
-  // settled, and a stalled connection never settles. The handler now bumps a
-  // generation counter and restores the composer synchronously.
-  const { readFile } = await import("node:fs/promises");
-  const src = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
-  const handler = src.slice(src.indexOf('stopBtn.addEventListener'));
-  assert.match(handler.slice(0, 900), /sendBtn\.disabled = false/);
-  assert.match(handler.slice(0, 900), /gen \+= 1/);
-});
-
-test("STOP-3: 429 and 413 surface an actionable Burmese message", async () => {
-  // These are the owner's own limits, not faults. A bare "HTTP 429" is a number
-  // nobody can act on, on a phone, in Burmese.
-  const html = await (await raw("/")).text();
-  assert.match(html, /res\.status === 429 \|\| res\.status === 413/);
-  assert.match(html, /retry_after/);
-  assert.match(html, /413/);
-});
-
-/* ------------------------ the deploy guide must be true ------------------------ */
-
 test("GUIDE-1: every /api/health field the phone guide tells the owner to read is real", async () => {
   // The owner will diagnose a broken deployment by comparing this JSON against a
   // table in docs/DEPLOY-FROM-PHONE.md. If a field is renamed or a value changes
@@ -717,79 +565,12 @@ test("RL-2: the client key is namespaced and bounded", async () => {
   assert.equal(clientKey(mk({ "x-forwarded-for": "198.51.100.4, 10.0.0.1" })), "xff:198.51.100.4");
 });
 
-test("CSS-1: an element with the hidden attribute is actually hidden", async () => {
-  // Found with getComputedStyle in a real DOM: .preview is display:flex, and an
-  // author display rule beats the UA sheet's [hidden]{display:none}. The result
-  // was an empty preview box -- border, broken image, delete button -- sitting on
-  // the page from load, before the owner had attached anything.
-  //
-  // This test is a static approximation of that measurement: it asserts the
-  // reset exists and that no rule sets display on a class that is ever hidden.
-  const html = await (await raw("/")).text();
-  assert.match(html, /\[hidden\]\{display:\s*none\s*!important\}/);
-
-  // Any id that starts life hidden must not be given a display value by a class
-  // rule, or the reset above is the only thing standing between the owner and a
-  // stray empty box. Cheap structural check, no DOM needed.
-  const hiddenIds = [...html.matchAll(/id="([a-zA-Z]+)"[^>]*\bhidden\b/g)].map((m) => m[1]);
-  assert.ok(hiddenIds.length > 0, "the page is expected to ship hidden elements");
-});
-
-test("HIST-1: history is pruned so a request body can never exceed the Worker limit", async () => {
-  // The body limit is the Worker's (750,000 bytes, pinned in HIST-2). The page
-  // keeps its local transcript under a smaller budget and prunes the oldest
-  // turns before every send, never touching the turn just added.
-  const { readFile } = await import("node:fs/promises");
-  const src = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
-
-  assert.match(src, /HISTORY_BUDGET\s*=\s*(\d+)\s*\*\s*1024/);
-  const budget = Number(/HISTORY_BUDGET\s*=\s*(\d+)\s*\*\s*1024/.exec(src)[1]) * 1024;
-  assert.ok(budget < 750_000, "the budget must leave room for the question and JSON wrapper");
-
-  // Pruning must run before every send, and must never rewrite the newest turn.
-  assert.match(src, /pruneHistory\((\d+)\)/);
-  const call = /pruneHistory\((\d+)\)/.exec(src);
-  assert.ok(Number(call[1]) >= 1, "the turn just added must be protected");
-  assert.match(src, /history\.splice\(0, 1\)/, "the oldest turn goes first");
-});
-
-test("HIST-2: the page caps what it sends, matching the server's own limit", async () => {
-  // The two numbers live in different files and must not drift apart.
+test("HIST-2: the server body limit the old page had to respect is still pinned", async () => {
   const { readFile } = await import("node:fs/promises");
   const chat = await readFile(new URL("../src/routes/chat.js", import.meta.url), "utf8");
   const serverLimit = Number(/MAX_BODY_BYTES\s*=\s*([\d_]+)/.exec(chat)[1].replace(/_/g, ""));
   assert.equal(serverLimit, 750_000);
-
-  const page = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
-  const budget = Number(/HISTORY_BUDGET\s*=\s*(\d+)\s*\*\s*1024/.exec(page)[1]) * 1024;
-  assert.ok(budget < serverLimit, "the kept history must fit on its own");
-  assert.match(page, /history\.slice\(-12\)/, "one send never carries more than the last 12 turns");
 });
-
-test("PERSIST-1: the transcript survives a reload, and can be cleared", async () => {
-  // On a phone the tab is killed constantly -- switching apps is enough -- and a
-  // reload used to erase the conversation silently. This pins the behaviour at
-  // the source level: history is saved under its own key, restored as text
-  // nodes, and a visible "new chat" control wipes it.
-  const html = await (await raw("/")).text();
-
-  assert.match(html, /id="newchat"/, "clearing the chat must be possible from the UI");
-  assert.match(html, /jervis\.history/, "the transcript needs its own storage key");
-  assert.match(html, /function saveHistory\(/);
-  assert.match(html, /function loadHistory\(/);
-  assert.match(html, /function clearHistory\(/);
-  assert.match(html, /loadHistory\(\);/);
-
-  // Restoring must go through bubble(), which uses textContent. A restore path
-  // that wrote markup would be a stored-XSS sink fed by model output.
-  const restore = html.slice(html.indexOf("function loadHistory"), html.indexOf("function clearHistory"));
-  // Match an assignment, not the word: the comment above the code says
-  // "Never innerHTML", which a naive /innerHTML/ check flags as a violation.
-  assert.equal(/\.innerHTML\s*=/.test(restore), false);
-  assert.match(restore, /bubble\(/);
-});
-
-/* ------------------------------ deploy workflow ------------------------------ */
 
 test("DEPLOY-1: the workflow can never hand production the staging env flag", async () => {
   // The single most expensive mistake available in this repo: pushing a secret
@@ -898,26 +679,6 @@ test("SELFTEST-4: the self-test is open like everything else (no-secrets)", asyn
 
 /* ------------------------------ installable web app ------------------------------ */
 
-test("APP-1: the page is installable, and its manifest is served", async () => {
-  // The owner will add this to an Android home screen on day one. Without a
-  // manifest the icon is a generic globe, the status bar is white on a dark page,
-  // and there is no app-like window. It also makes the page a real deliverable
-  // rather than a URL to remember.
-  const page = await (await raw("/")).text();
-  assert.match(page, /rel="manifest"/);
-  assert.match(page, /name="theme-color"/);
-  assert.match(page, /mobile-web-app-capable/);
-
-  const res = await raw("/manifest.webmanifest");
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-type"), /manifest\+json/);
-  const manifest = JSON.parse(await res.text());
-  assert.equal(manifest.start_url, "/");
-  assert.equal(manifest.display, "standalone");
-  assert.ok(manifest.icons.length >= 1);
-  assert.equal(manifest.icons[0].src, "/icon.svg");
-});
-
 test("APP-2: the icon route is real, small, and cannot run script", async () => {
   const res = await raw("/icon.svg");
   assert.equal(res.status, 200);
@@ -928,17 +689,6 @@ test("APP-2: the icon route is real, small, and cannot run script", async () => 
   const svg = await res.text();
   assert.ok(svg.length > 100 && svg.length < 2000, "an icon should be text, not a blob");
   assert.match(svg, /<svg/);
-});
-
-test("APP-3: /index.html and the browser's automatic requests do not 404", async () => {
-  // A shared link ending in /index.html is normal, and every browser asks for
-  // /favicon.ico unprompted. A JSON 404 for either looks broken on a phone.
-  for (const path of ["/index.html", "/favicon.ico", "/apple-touch-icon.png"]) {
-    const res = await raw(path);
-    assert.equal(res.status, 200, `${path} must not 404`);
-  }
-  const index = await raw("/index.html");
-  assert.match(index.headers.get("content-type"), /text\/html/);
 });
 
 test("SELFTEST-6: the self-test does not spend more than the provider chain", async () => {
@@ -962,24 +712,6 @@ test("SELFTEST-6: the self-test does not spend more than the provider chain", as
   // Two configured providers is the most the chain can legitimately try.
   assert.ok(calls <= 2, `self-test made ${calls} upstream calls; the chain has 2 providers`);
   assert.ok(calls >= 1, "it must actually call a provider, or it proves nothing");
-});
-
-test("MIDSTREAM-1: a mid-answer failure keeps the text that arrived", async () => {
-  // The router only fails over before the first token, which is correct: splicing
-  // a second provider into a half-written sentence produces nonsense. But the
-  // page used to DELETE the bubble on an error frame, throwing away everything
-  // already read and leaving only a code -- on a slow phone connection that is
-  // the most likely failure of all.
-  const html = await (await raw("/")).text();
-
-  const handler = html.slice(html.indexOf('event === "error"'), html.indexOf('event === "error"') + 900);
-  assert.match(handler, /if \(replyText\)/, "must branch on whether text arrived");
-  assert.match(handler, /ရပ်သွားသည်/, "the partial answer must be labelled as stopped");
-  assert.match(handler, /ထပ်မေးပါ/, "and the owner must be told the one useful next step");
-
-  // The bubble may only be removed when it is empty.
-  const removes = handler.match(/replyEl\.remove\(\)/g) || [];
-  assert.equal(removes.length, 1, "one removal, inside the empty branch");
 });
 
 test("MIDSTREAM-2: the Worker never sends a done frame after a failure", async () => {
@@ -1015,32 +747,6 @@ test("MIDSTREAM-2: the Worker never sends a done frame after a failure", async (
   assert.match(text, /event: error/);
   assert.equal(/event: done/.test(text), false, "no done frame after a failure");
 });
-
-test("AUTH-1: the page has no token gate at all (no-secrets)", async () => {
-  // The owner directed that nothing be secret and nothing be typed. So there is
-  // no token input to mistype and no panel to open — and a 401 (only possible
-  // when a stale wrong bearer is still cached somewhere) leaves a persistent
-  // note instead of sending the owner hunting for a field that no longer exists.
-  const html = await (await raw("/")).text();
-
-  assert.equal(html.includes('placeholder="Bearer token"'), false, "no token field exists");
-  assert.equal(html.includes('getElementById("token")'), false, "no token input is read");
-  assert.equal(html.includes('getElementById("save")'), false, "no save-token button exists");
-
-  // The 401 path still reports, persistently, without demanding a token.
-  assert.match(html, /res\.status === 401/);
-  assert.match(html, /စာပို့ခွင့် မရပါ \(401\)/);
-  assert.equal(/Bearer token ကွက်/.test(html), false, "it never demands a token");
-});
-
-test("AUTH-2: nothing stores a token to clear or forget (no-secrets)", async () => {
-  const html = await (await raw("/")).text();
-  assert.equal(html.includes("jervis.token"), false, "no token key in localStorage");
-  assert.equal(html.includes('getElementById("forget")'), false, "no forget-token button");
-  assert.match(html, /function token\(\) \{ return ""; \}/);
-});
-
-/* ---------------------------------- memory ---------------------------------- */
 
 test("MEM-1: an endless stream event without a boundary is refused, not buffered", async () => {
   // readSseJson's buffer only shrinks when a "\n\n" boundary arrives. A provider
@@ -1087,18 +793,6 @@ test("MEM-2: normal-sized stream events are still delivered", async () => {
   }
   assert.deepEqual(seen, [{ a: 1 }, { b: 2 }, { c: 3 }]);
 });
-
-test("MEM-3: the page bounds its own frame buffer too", async () => {
-  // The same shape as MEM-1, on the other end of the wire. The browser has more
-  // memory than an isolate, but a tab that accumulates an unbounded string still
-  // hangs -- and the phone is the weakest device in the chain.
-  const html = await (await raw("/")).text();
-  assert.match(html, /MAX_FRAME_CHARS\s*=\s*1024 \* 1024/);
-  assert.match(html, /buffer\.length > MAX_FRAME_CHARS/);
-  assert.match(html, /oversized frame/);
-});
-
-/* --------------------- keyless provider (Workers AI) --------------------- */
 
 /** A fake AI binding shaped like the real one: stream of SSE frames, or an object. */
 function fakeAiBinding({ fail = false } = {}) {
@@ -1482,101 +1176,6 @@ test("SEARCH-6: no search happens without a Tavily key", async () => {
   assert.equal(/event: search/.test(text), false);
 });
 
-test("SEARCH-7: the page shows whether the answer used a live search", async () => {
-  // A confidently worded answer from training data and one grounded in a page
-  // fetched a second ago look identical on screen. They are not the same thing,
-  // and the owner is the one who has to decide whether to trust it.
-  const html = await (await raw("/")).text();
-  assert.match(html, /event === "search"/);
-  assert.match(html, /ရှာဖွေမှု · ရလဒ် /);
-  assert.match(html, /ရှာဖွေမှု မရပါ/);
-  // "no results" is not a failure worth alarming the owner about.
-  assert.match(html, /data\.reason !== "no_results"/);
-});
-
-test("TOKEN-1: the page stores and sends no token at all (no-secrets)", async () => {
-  // The old page sanitized a pasted token so a Myanmar letter could not poison
-  // the Authorization header. With the no-secrets policy there is nothing to
-  // sanitize: no input reads a token, nothing is written to localStorage, and
-  // the auth helper always returns the empty string.
-  const html = await (await raw("/")).text();
-
-  assert.match(html, /function token\(\) \{ return ""; \}/);
-  assert.equal(html.includes("jervis.token"), false);
-  assert.equal(html.includes("TOKEN_ALLOWED"), false, "the sanitizer is gone with the token");
-  assert.equal(html.includes('placeholder="Bearer token"'), false);
-});
-
-test("TOKEN-2: a TypeError from fetch is explained as a network problem, not a token one", async () => {
-  // The browser's wording for a rejected header was once explained as a token
-  // problem. There is no token now; the note points at the network/provider.
-  const html = await (await raw("/")).text();
-  assert.match(html, /if \(err && err\.name === "TypeError"\)/);
-  assert.match(html, /ဆက်သွယ်မှု မအောင်မြင်ပါ — ကွန်ရက်\/provider စစ်ပါ/);
-  assert.equal(/token ကို စစ်ပါ/.test(html), false, "it never mentions fixing a token");
-});
-
-test("TOKEN-3: sanitizeToken drops exactly the characters the browser rejects", () => {
-  // A standalone copy of the rule, exercised directly. The page version cannot
-  // be imported (it is HTML), so the rule is mirrored here and the mirroring is
-  // asserted: if the page's allow-list changes, this test must be updated with
-  // it, and TOKEN-1 pins the page's copy.
-  const ALLOWED = /[^A-Za-z0-9._~+/=:-]/g;
-  const sanitize = (raw) =>
-    String(raw == null ? "" : raw).replace(/^\s*bearer\s+/i, "").replace(ALLOWED, "");
-
-  // The exact owner failure.
-  assert.equal(sanitize("Bearer နabc123"), "abc123");
-  assert.equal(sanitize("နabc123"), "abc123");
-  // A trailing newline from a copy button.
-  assert.equal(sanitize("abc123\n"), "abc123");
-  // A pasted prefix is not doubled.
-  assert.equal(sanitize("bearer abc123"), "abc123");
-  assert.equal(sanitize("BEARER   abc123"), "abc123");
-  // Real tokens survive untouched: base64url, standard base64, hex and UUID.
-  for (const good of [
-    "MYQgcSz1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX",
-    "a-b_c.d~e+f/g=",
-    "0123456789abcdef0123456789abcdef",
-  ]) {
-    assert.equal(sanitize(good), good);
-  }
-  // Everything becomes empty when there was never a token.
-  assert.equal(sanitize("မြန်မာ"), "");
-  assert.equal(sanitize("   "), "");
-});
-
-test("CSS-1: Myanmar prose gets room to breathe and clusters stay unbroken", async () => {
-  // Measured on the owner's phone before this rule existed: a tall stacked
-  // consonant (က္က, န္တ) lost its top into the line above, and a long answer was
-  // hard to read because Burmese has no spaces to break on.
-  //
-  // The first attempt scoped the rule to [lang="my"], which never matches: the
-  // page sets lang on <html> and never per message. That is asserted here too,
-  // because dead CSS that looks like a fix is worse than no CSS.
-  const html = await (await raw("/")).text();
-
-  assert.match(html, /\.msg\{\s*line-height:1\.95/);
-  assert.match(html, /\.msg\{\s*line-height:1\.95;[\s\S]{0,120}line-break:normal/);
-  // A break between a consonant and its vowel sign renders as a dotted circle.
-  assert.match(html, /word-break:normal/);
-
-  assert.equal(
-    /\[lang="my"\]\s*\.msg/.test(html),
-    false,
-    "a lang-scoped selector never matches this page and would be dead CSS"
-  );
-  // No remote font: the CSP is default-src 'none' and a 400 kB Myanmar webfont
-  // is not a trade this page should make on a phone.
-  assert.equal(/@font-face|fonts\.googleapis|\.woff/.test(html), false);
-});
-
-/* ------- the keyless binding path: shapes, fallback, E2E (WA-7..9) + Enter -------
-   The chat suite above drives Gemini/Groq through fake fetch and the earlier
-   WA tests pinned error strings only. Production answers through the env.AI
-   binding STREAM -- and that seam had zero coverage while every real chat turn
-   used it. These tests close it. */
-
 test("WA-7: the binding stream is parsed in every shape it can arrive in", async () => {
   const { createWorkersAiProvider } = await import("../src/ai/providers/workers-ai.js");
   const NL = String.fromCharCode(10);
@@ -1693,15 +1292,4 @@ test("WA-9: /api/chat carries a full turn over the keyless binding (the live pat
   assert.match(text, /from JERVIS/);
   assert.match(text, /event: done/);
   assert.equal(/event: error/.test(text), false, "a clean stream must not emit an error frame");
-});
-
-test("ENTER-1: Enter sends from the composer, soft keyboards included", () => {
-  // The owner sends from a phone: a soft keyboard can commit a newline without
-  // ever firing keydown, and an IME Enter must NOT send a half-composed word.
-  const page = htmlPage();
-  assert.match(page, /keydown/);
-  assert.match(page, /beforeinput/);
-  assert.match(page, /insertLineBreak/);
-  assert.match(page, /isComposing/);
-  assert.match(page, /keyCode.{0,4}229/);
 });

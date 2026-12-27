@@ -312,13 +312,17 @@ test("FACT-14: a locked conversation is told nothing about the owner's life", as
   assert.equal(seen.join("").includes("ရန်ကုန်"), false, "a locked phone was told the owner's city");
 });
 
-test("FACT-15: the clean chat page carries no memory panel and stores no phrase", async () => {
-  // The memory panel belonged to the deleted page. Facts are still managed
-  // server-side by the routes above (and by the lab); the chat page neither
-  // shows them nor persists any phrase.
-  const html = await (await handleRequest(new Request("https://jervis.example/"), {}, {})).text();
-  assert.equal(html.includes('id="memBtn"'), false, "no memory button on the clean page");
-  assert.equal(html.includes('"x-jervis-owner-phrase"'), false, "no phrase is sent from the chat page");
+test("FACT-15: the web root carries no memory panel and stores no phrase", async () => {
+  // The root JERVIS page (with its memory panel) was deleted 2026-12-27:
+  // `/` now redirects to the companion, so there is no panel HTML at the
+  // root to leak a phrase through. Facts stay managed by the routes above
+  // (and by the lab).
+  const res = await handleRequest(new Request("https://jervis.example/"), {}, {});
+  assert.equal(res.status, 302);
+  assert.equal(new URL(res.headers.get("location")).pathname, "/companion");
+  const html = await res.text();
+  assert.equal(html.includes('id="memBtn"'), false, "no memory button exists at the root");
+  assert.equal(html.includes('"x-jervis-owner-phrase"'), false, "no phrase is sent from the root");
   assert.equal(/localStorage\.setItem\([^)]*phrase/i.test(html), false, "no phrase is persisted");
 });
 

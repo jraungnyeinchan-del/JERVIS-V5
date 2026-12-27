@@ -58,7 +58,10 @@ test("pages connected: the companion's own screen doors to the lab, backup, chec
   }
   const labHtml = await readFile(new URL("../public/lab.html", import.meta.url), "utf8");
   assert.match(labHtml, /href="\/companion">← အဖော်ဆီ ပြန်သွားမယ်/, "the lab's top door goes back to the companion");
-  const page = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
-  assert.match(page, /href="\/companion">အဖော်</, "the clean chat page doors to the companion in words");
-  assert.match(page, /href="\/lab">ဓာတ်ခွဲခန်း</, "the clean chat page doors to the lab in words");
+  // The root JERVIS page was deleted (2026-12-27): the companion is the
+  // home screen now, so `/` redirects straight to it — the door row's home
+  // link lands on the companion itself.
+  const system = await readFile(new URL("../src/routes/system.js", import.meta.url), "utf8");
+  assert.match(system, /const HOME_PATH = "\/companion"/, "home is the companion");
+  assert.match(system, /homeRedirectHandler/, "the root redirects instead of serving a page");
 });

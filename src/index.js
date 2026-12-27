@@ -4,7 +4,7 @@ import { getConfig, getCapabilities } from "./config/app.js";
 import {
   rootHandler,
   healthHandler,
-  pageHandler,
+  homeRedirectHandler,
   manifestHandler,
   iconHandler,
 } from "./routes/system.js";
@@ -97,12 +97,12 @@ const BUILD_HOUR = 17;
 function buildRouter() {
   const router = createRouter();
 
-  // The page is the primary surface for the owner's phone. The JSON landing
-  // payload moved to /api (same shape as before, so nothing is lost).
-  router.get("/", pageHandler);
-  // A shared link ending in /index.html is a normal thing for a person to type
-  // or for an old bookmark to contain; serving the page is friendlier than JSON.
-  router.get("/index.html", pageHandler);
+  // The companion is the home screen. The root JERVIS chat page was deleted
+  // at the owner's request (2026-12-27): `/` — and the /index.html spelling
+  // people type or old bookmarks contain — now redirects straight there. The
+  // JSON landing payload still lives at /api.
+  router.get("/", homeRedirectHandler);
+  router.get("/index.html", homeRedirectHandler);
   router.get("/manifest.webmanifest", manifestHandler);
   router.get("/icon.svg", iconHandler);
   // Browsers ask for these unprompted. Answering with a redirect to the SVG

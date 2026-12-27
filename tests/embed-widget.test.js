@@ -1,16 +1,16 @@
 // EM-* : embed widget improvements driven by Design Arena round da-2026-11-27-002
 // (accepted findings: Burmese typography parity, partial-reply preservation +
 // manual retry, IME-safe Enter, conditional auto-follow, responsive composer,
-// accessible names).
+// accessible names). EM-3/EM-6 used to loop over the root page too; that page
+// was deleted 2026-12-27, so both now pin the embed alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { htmlPage } from "../src/ui/page.js";
 import { htmlEmbed } from "../src/ui/embed.js";
 
 function script(page) {
   const match = /<script>([\s\S]*?)<\/script>/i.exec(page);
-  assert.ok(match, "the page must contain one inline script block");
+  assert.ok(match, "the embed must contain one inline script block");
   return match[1];
 }
 
@@ -31,17 +31,15 @@ test("EM-2: a failed stream keeps the partial reply and offers manual retry", ()
     "both the HTTP-error and catch paths must preserve partial content");
 });
 
-test("EM-3: Enter never sends mid-IME on either page", () => {
-  for (const [label, page] of [["page", htmlPage()], ["embed", htmlEmbed()]]) {
-    const js = script(page);
-    // The invariant, not one spelling: an in-flight input method must stop
-    // Enter on both surfaces. Both accepted forms guard isComposing and the
-    // Android IME keyCode 229 before any send.
-    const guarded =
-      /[!]e[.]isComposing && e[.]keyCode !== 229/.test(js) ||
-      /e[.]isComposing [|][|] e[.]keyCode === 229/.test(js);
-    assert.ok(guarded, label + ": Enter must not send while an input method is composing");
-  }
+test("EM-3: Enter never sends mid-IME on the embed", () => {
+  const js = script(htmlEmbed());
+  // The invariant, not one spelling: an in-flight input method must stop
+  // Enter. Both accepted forms guard isComposing and the Android IME
+  // keyCode 229 before any send.
+  const guarded =
+    /[!]e[.]isComposing && e[.]keyCode !== 229/.test(js) ||
+    /e[.]isComposing [|][|] e[.]keyCode === 229/.test(js);
+  assert.ok(guarded, "embed: Enter must not send while an input method is composing");
 });
 
 test("EM-4: embed streaming uses conditional auto-follow", () => {
@@ -60,9 +58,8 @@ test("EM-5: embed composer adapts to narrow frames and is named", () => {
   assert.match(page, /id="input"[^>]*aria-label="/, "the textarea needs a programmatic name");
 });
 
-test("EM-6: main page inputs carry accessible names", () => {
-  const page = htmlPage();
+test("EM-6: embed inputs carry accessible names", () => {
+  const page = htmlEmbed();
   assert.match(page, /id="input"[^>]*aria-label="/, "chat composer");
-  assert.equal(page.includes('id="phrase"'), false, "the secret phrase field is gone (no-secrets)");
-  // The clean page has no sheet dialogs; the composer label above is the contract.
+  assert.equal(page.includes('id="phrase"'), false, "the secret phrase field does not exist (no-secrets)");
 });

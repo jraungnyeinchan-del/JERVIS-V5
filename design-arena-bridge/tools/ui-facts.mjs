@@ -39,13 +39,17 @@ export function contrast(a, b) {
 }
 
 export function analyze() {
-  const page = readFileSync(join(ROOT, "src/ui/page.js"), "utf8");
+  // The root page was deleted 2026-12-27 (owner: leave the companion home
+  // screen as the original). page.js may not exist any more; tokens then come
+  // from the embed widget, the remaining Worker-served UI.
+  let page = "";
+  try { page = readFileSync(join(ROOT, "src/ui/page.js"), "utf8"); } catch (e) { page = ""; }
   const embed = readFileSync(join(ROOT, "src/ui/embed.js"), "utf8");
   const rich = readFileSync(join(ROOT, "src/ui/rich.js"), "utf8");
 
-  // Design tokens from the :root block.
+  // Design tokens from the :root block (page first, embed as fallback).
   const tokens = {};
-  const rootBlock = /:root\{([\s\S]*?)\}/.exec(page);
+  const rootBlock = /:root\{([\s\S]*?)\}/.exec(page) || /:root\{([\s\S]*?)\}/.exec(embed);
   if (rootBlock) {
     for (const m of rootBlock[1].matchAll(/--([\w-]+)\s*:\s*(#[0-9a-fA-F]{6})/g)) {
       tokens[m[1]] = m[2].toLowerCase();
@@ -91,7 +95,7 @@ export function analyze() {
 
   return {
     generated_by: "design-arena-bridge/tools/ui-facts.mjs",
-    source: "JERVIS-V5 src/ui (page.js, embed.js, rich.js)",
+    source: "JERVIS-V5 src/ui (embed.js, rich.js; root page deleted 2026-12-27)",
     note: "Machine-extracted facts. Attach to Design Arena briefs instead of prose guesses.",
     dark_anchor: tokens.bg || null,
     tokens,
