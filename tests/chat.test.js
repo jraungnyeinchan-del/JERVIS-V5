@@ -409,42 +409,29 @@ test("IMG-3: text-only requests still flow to Groq normally", async () => {
 
 /* --------------------------- HTTP method semantics -------------------------- */
 
-test("PAGE-8: the served page carries the photo-attach controls", async () => {
-  // The attach flow lives entirely in the inline script: a hidden file input, a
-  // trigger button, a preview strip and a remove button. If any of those is
-  // renamed or dropped, the UI silently loses the feature with no server-side
-  // symptom, so assert the whole set exists in what the browser actually gets.
+test("PAGE-8: the clean chat page carries only the conversation and the composer", async () => {
+  // Owner-directed rebuild (2026-12-27): the old page's photo-attach strip,
+  // starter chips and header buttons are gone. What must remain is the log,
+  // the composer, a stoppable stream and a way back to the companion/lab.
   const html = await (await raw("/")).text();
 
-  assert.match(html, /id="attach"/, "the + button must exist");
-  assert.match(html, /id="file"/, "the hidden file input must exist");
-  assert.match(html, /accept="image\/png,image\/jpeg,image\/webp"/, "only the mimes the server accepts");
-  assert.match(html, /id="preview"/, "the preview strip must exist");
-  assert.match(html, /id="previewImg"/);
-  assert.match(html, /id="removeImg"/);
-  assert.match(html, /function downscale\(/, "resizing must happen before upload");
-  assert.match(html, /MAX_EDGE\s*=\s*1280/);
-  assert.match(html, /MAX_BYTES\s*=\s*600\s*\*\s*1024/);
+  assert.match(html, /id="log"/);
+  assert.match(html, /id="input"/);
+  assert.match(html, /id="send"/);
   assert.match(html, /id="stop"/, "a long answer must be stoppable");
-
-  // The 600 kB budget is not arbitrary: base64 inflates by ~4/3, and the Worker
-  // rejects bodies over 750,000 bytes. Guard the relationship, not the number.
-  const budget = Number(/MAX_BYTES\s*=\s*(\d+)\s*\*\s*1024/.exec(html)?.[1]);
-  assert.ok(budget * (4 / 3) < 750_000, "resized image must fit the Worker body limit once base64-encoded");
+  assert.match(html, /href="\/companion"/);
+  assert.match(html, /href="\/lab"/);
+  for (const gone of ["attach", "file", "preview", "previewImg", "removeImg", "micBtn", "agentBtn", "voiceBtn", "starters"]) {
+    assert.equal(html.includes('id="' + gone + '"'), false, gone + " belongs to the deleted page");
+  }
 });
 
-test("PAGE-9: the page never uploads a photo without resizing it first", async () => {
+test("PAGE-9: the clean page uploads nothing and contacts no other host", async () => {
+  // No photo machinery remains to resize or upload, and nothing may be
+  // fetched from a third-party host: the CSP would block it anyway, but a
+  // silent block looks like a broken page.
   const html = await (await raw("/")).text();
-
-  // A raw File read straight to base64 would blow the body limit on any modern
-  // phone camera. The only FileReader use must be inside downscale(), and the
-  // canvas path must be present.
-  assert.match(html, /createImageBitmap|new Image\(\)/);
-  assert.match(html, /drawImage\(/);
-  assert.match(html, /toDataURL\("image\/jpeg"/);
-
-  // No external host may be contacted to render or resize the image: the CSP
-  // would block it anyway, but a silent block looks like a broken upload.
+  assert.equal(/createImageBitmap|drawImage|toDataURL/.test(html), false, "no photo machinery remains");
   assert.equal(/https?:\/\/(?!jervis)[a-z0-9.-]+/i.test(html.replace(/govern|example/gi, "")), false);
 });
 
@@ -749,10 +736,9 @@ test("CSS-1: an element with the hidden attribute is actually hidden", async () 
 });
 
 test("HIST-1: history is pruned so a request body can never exceed the Worker limit", async () => {
-  // Measured defect: two photos in one conversation produced a 1,229,038-byte
-  // request body against a 750,000-byte limit, so EVERY later message failed
-  // with 413 -- including plain text questions -- and the error blamed an image
-  // the owner had not sent. The chat stayed broken until the page was reloaded.
+  // The body limit is the Worker's (750,000 bytes, pinned in HIST-2). The page
+  // keeps its local transcript under a smaller budget and prunes the oldest
+  // turns before every send, never touching the turn just added.
   const { readFile } = await import("node:fs/promises");
   const src = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
 
@@ -761,13 +747,10 @@ test("HIST-1: history is pruned so a request body can never exceed the Worker li
   assert.ok(budget < 750_000, "the budget must leave room for the question and JSON wrapper");
 
   // Pruning must run before every send, and must never rewrite the newest turn.
-  assert.match(src, /pruneHistory\(\d\)/);
+  assert.match(src, /pruneHistory\((\d+)\)/);
   const call = /pruneHistory\((\d+)\)/.exec(src);
   assert.ok(Number(call[1]) >= 1, "the turn just added must be protected");
-
-  // Old images become text placeholders, not silent deletions: the model should
-  // still know a picture was sent and what was asked about it.
-  assert.match(src, /နေရာလွတ်ရန် ဖျက်လိုက်သည်/);
+  assert.match(src, /history\.splice\(0, 1\)/, "the oldest turn goes first");
 });
 
 test("HIST-2: the page caps what it sends, matching the server's own limit", async () => {
@@ -778,28 +761,9 @@ test("HIST-2: the page caps what it sends, matching the server's own limit", asy
   assert.equal(serverLimit, 750_000);
 
   const page = await readFile(new URL("../src/ui/page.js", import.meta.url), "utf8");
-  const imageBudget = Number(/MAX_BYTES\s*=\s*(\d+)\s*\*\s*1024/.exec(page)[1]) * 1024;
-  assert.ok(imageBudget < serverLimit, "one photo must fit on its own");
-});
-
-test("CHIP-1: missing AI keys do not open the token box", async () => {
-  // Found by driving the page against a real Worker with no provider keys: the
-  // chip correctly said "AI key မရှိ" but the setup panel opened too, telling the
-  // owner to enter an API token that was already set. They would type it again,
-  // see nothing change, and conclude the app is broken. A provider key can only
-  // be fixed in Cloudflare, so the panel must stay shut.
-  const html = await (await raw("/")).text();
-  const health = html.slice(html.indexOf("function checkHealth"), html.indexOf("function parseFrames"));
-
-  assert.match(health, /AI key မရှိ/);
-  assert.equal(
-    /!p\.configured && !f\.configured[\s\S]{0,400}setupEl\.hidden = false/.test(health),
-    false,
-    "the token box must not open for a provider-key problem"
-  );
-  // It must say where the real fix is, once.
-  assert.match(health, /GEMINI_API_KEY/);
-  assert.match(health, /aiKeyNoticed/);
+  const budget = Number(/HISTORY_BUDGET\s*=\s*(\d+)\s*\*\s*1024/.exec(page)[1]) * 1024;
+  assert.ok(budget < serverLimit, "the kept history must fit on its own");
+  assert.match(page, /history\.slice\(-12\)/, "one send never carries more than the last 12 turns");
 });
 
 test("PERSIST-1: the transcript survives a reload, and can be cleared", async () => {
@@ -930,23 +894,6 @@ test("SELFTEST-4: the self-test is open like everything else (no-secrets)", asyn
     options: { fetchImpl: async () => geminiOk("ok"), sleep: async () => {} },
   });
   assert.equal(res.status, 200, "anonymous self-test runs");
-});
-
-test("SELFTEST-5: the phone page has a one-tap AI check", async () => {
-  // /api/health can only report whether a key is present. A key pasted with a
-  // trailing space looks healthy there and fails on the first real question,
-  // which is the worst moment to discover it. The page needs a button that
-  // makes a real call and says yes or no in Burmese.
-  const html = await (await raw("/")).text();
-  assert.match(html, /id="selftest"/);
-  assert.match(html, /\/api\/ai\/selftest/);
-  assert.match(html, /AI အလုပ်လုပ်သည်/);
-  assert.match(html, /AI မအလုပ်လုပ်/);
-  assert.match(html, /no_provider_configured/);
-
-  // It must send the bearer token, and must not fall back to an unauthenticated
-  // probe if the token is missing.
-  assert.match(html, /authorization: "Bearer " \+ t/);
 });
 
 /* ------------------------------ installable web app ------------------------------ */

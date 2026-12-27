@@ -18,10 +18,8 @@ function script(page) {
 
 test("POL-1: no browser chrome dialogs remain on the page", () => {
   const js = script(htmlPage());
-  assert.ok(!/window\.prompt/.test(js), "window.prompt must be gone — use the in-page sheet");
-  assert.ok(!/window\.confirm/.test(js), "window.confirm must be gone — use askConfirm");
-  assert.match(js, /function askText\(/, "the sheet dialog must exist");
-  assert.match(js, /function askConfirm\(/);
+  assert.ok(!/window\.prompt/.test(js), "browser prompt dialogs must stay gone");
+  assert.ok(!/window\.confirm/.test(js), "browser confirm dialogs must stay gone");
 });
 
 test("POL-2: the page shows a typing indicator and toasts", () => {

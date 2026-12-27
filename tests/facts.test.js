@@ -312,16 +312,14 @@ test("FACT-14: a locked conversation is told nothing about the owner's life", as
   assert.equal(seen.join("").includes("ရန်ကုန်"), false, "a locked phone was told the owner's city");
 });
 
-test("FACT-15: the page shows, adds and deletes facts, and stores no phrase", async () => {
+test("FACT-15: the clean chat page carries no memory panel and stores no phrase", async () => {
+  // The memory panel belonged to the deleted page. Facts are still managed
+  // server-side by the routes above (and by the lab); the chat page neither
+  // shows them nor persists any phrase.
   const html = await (await handleRequest(new Request("https://jervis.example/"), {}, {})).text();
-  assert.match(html, /id="memBtn"/);
-  assert.match(html, /fetch\("\/api\/facts"/);
-  assert.match(html, /"x-jervis-owner-phrase": p/);
-  // textContent, never innerHTML -- a stored fact is text the owner typed once.
-  assert.match(html, /v\.textContent = f\.value/);
-  // The phrase is held for one request in a variable and never persisted.
-  assert.match(html, /var memPhrase = null;/);
-  assert.equal(/localStorage\.setItem\([^)]*phrase/i.test(html), false);
+  assert.equal(html.includes('id="memBtn"'), false, "no memory button on the clean page");
+  assert.equal(html.includes('"x-jervis-owner-phrase"'), false, "no phrase is sent from the chat page");
+  assert.equal(/localStorage\.setItem\([^)]*phrase/i.test(html), false, "no phrase is persisted");
 });
 
 /* ------------------------------ auto-learning ----------------------------- */

@@ -64,5 +64,5 @@ test("EM-6: main page inputs carry accessible names", () => {
   const page = htmlPage();
   assert.match(page, /id="input"[^>]*aria-label="/, "chat composer");
   assert.equal(page.includes('id="phrase"'), false, "the secret phrase field is gone (no-secrets)");
-  assert.match(script(page), /input\.setAttribute\("aria-label", title\)/, "sheet input");
+  // The clean page has no sheet dialogs; the composer label above is the contract.
 });
