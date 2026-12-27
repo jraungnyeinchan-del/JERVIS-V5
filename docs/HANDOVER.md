@@ -57,7 +57,7 @@ src/
   brain/              brain.js (durable scope)
   security/           shield.js (Durable Object rate limit: 30/min, 1000/day)
   self-check.js       error sieve (per-isolate)
-  ui/page.js          the ENTIRE frontend in one module (single-file HTML)
+  ui/embed.js         the frameable chat widget at /embed (root page deleted 2026-12-27; `/` redirects to /companion)
 tests/                40 test files, 584 tests
 docs/                 this handover + blueprints + stage reports
 wrangler.jsonc        worker name + D1 + DO bindings
@@ -86,7 +86,7 @@ dry-run ≈ 478.44 KiB / gzip ≈ 117.43 KiB**.
   The owner does deployments; do not deploy to production on request without
   the owner saying so.
 - Live build identity: `GET /api/health` → `build.ui_hash` (FNV-1a 8-hex of
-  `src/ui/page.js`). To verify a UI change went live, compute the same hash and
+  the manifest+icon+redirect target in `src/routes/system.js`). To verify a change went live, compute the same hash and
   compare. Route changes are visible in `/api/health` → `routes[]`.
 - An external probe checks every push (probe reports on branch `probe-report`).
 

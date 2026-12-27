@@ -1,40 +1,8 @@
-// PF-* : explicit right/wrong verdicts (owner requirement: "Key word က မှန်ရင်
-// မှန်တယ်၊ မှားရင် မှားတယ် ပြ"). Every confirmable action — phrase unlock,
-// token save, AI self-test — leaves a persistent, colour-coded verdict in the
-// log. Nothing important lives in a six-second toast anymore.
+// PF-* : the probe compares bundle-vs-bundle hashes across both workers.
+// (PF-1..5 pinned verdicts on the root page, deleted 2026-12-27.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-
-import { htmlPage } from "../src/ui/page.js";
-
-function js() {
-  return /<script>([\s\S]*?)<\/script>/i.exec(htmlPage())[1];
-}
-
-test("PF-1: failures are persistent notes in the log, not vanishing toasts", () => {
-  const page = htmlPage();
-  assert.match(page, /\.msg\.note\{/, "failure notes keep their own styling");
-  assert.match(js(), /function failNote\(/, "failures go through the persistent note");
-});
-
-test("PF-2: there is no phrase verdict left to show (no-secrets)", () => {
-  const s = js();
-  assert.equal(s.includes("သော့စကား မှန်ပါသည်"), false);
-  assert.equal(s.includes("သော့စကား မှားပါသည်"), false);
-});
-
-test("PF-3: there is no unlock panel to keep open (no-secrets)", () => {
-  const s = js();
-  assert.equal(s.includes("doUnlock"), false);
-  assert.equal(s.includes("unlockPanel"), false);
-});
-
-test("PF-4: nothing claims to save or forget a token (no-secrets)", () => {
-  const s = js();
-  assert.equal(s.includes("✅ token သိမ်းပြီးပါပြီ"), false);
-  assert.equal(s.includes("token ဖျက်ပြီးပါပြီ"), false);
-});
 
 test("PF-6: the probe compares bundle-vs-bundle hashes across both workers", () => {
   const yml = readFileSync(".github/workflows/probe.yml", "utf8");

@@ -21,19 +21,16 @@ async function callRaw(path) {
   return { res, text: await res.text() };
 }
 
-test("GET / serves the chat page, not JSON", async () => {
-  // CHANGED in Stage 6.5: `/` used to return the JSON landing payload. It now
-  // serves the owner's chat UI so the phone has something usable, and the JSON
-  // payload moved to /api (asserted in the next test) rather than being lost.
+test("GET / redirects to the companion home screen, not JSON and not a page", async () => {
+  // CHANGED 2026-12-27: the root JERVIS chat page was deleted at the owner's
+  // request. `/` now sends the phone straight to /companion — the original
+  // home screen, whose installed app keeps its own manifest and icon — and
+  // the JSON landing payload still lives at /api (asserted next).
   const { res, text } = await callRaw("/");
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-type"), /text\/html/);
-  assert.match(text, /<!doctype html>/i);
-  assert.match(text, /JERVIS/);
-  // The page must never carry a credential.
-  assert.equal(/bearer\s+[A-Za-z0-9._-]{10,}/i.test(text.replace(/Bearer " \+ t/g, "")), false);
+  assert.equal(res.status, 302);
+  assert.equal(new URL(res.headers.get("location")).pathname, "/companion");
+  assert.equal(/<!doctype html>/i.test(text), false, "no chat page is served at the root any more");
 });
-
 test("GET /api returns the original JSON landing payload", async () => {
   const { res, body } = await call("/api");
   assert.equal(res.status, 200);

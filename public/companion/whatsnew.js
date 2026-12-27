@@ -18,6 +18,15 @@ export const WHATS_NEW_KEY = "companion-whatsnew-seen";
 
 export const WHATS_NEW = [
   {
+    id: "root-page-deleted",
+    date: "2026-12-27",
+    title: "JERVIS စာမျက်နှာ ဖျက်ပြီးပြီ — အဖော်ပဲ home screen",
+    lines: [
+      "အရင်က root မှာ ဖွင့်တဲ့ JERVIS စာမျက်နှာကို လုံးဝ ဖျက်လိုက်ပြီ — ဖွင့်ရင် အဖော်ကိုပဲ တန်းရောက်မယ်။",
+      "ဖုန်း home screen မှာရှိတဲ့ အဖော် app ကိုတော့ မူလအတိုင်း ထားပေးထားတယ်၊ ဘာမှ မပြောင်းဘူး။",
+    ],
+  },
+  {
     id: "clean-chat-page",
     date: "2026-12-27",
     title: "JERVIS စာမျက်နှာအသစ် — Chat ရှင်းရှင်းသန့်သန့်",

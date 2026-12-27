@@ -3,7 +3,6 @@ import { authStatus } from "../http/auth.js";
 import { ownerStatus } from "../config/owner.js";
 import { createShield } from "../security/shield.js";
 import { createBrain } from "../brain/brain.js";
-import { htmlPage, webManifest, appIcon } from "../ui/page.js";
 import { sieveSnapshot } from "../observability/sieve.js";
 
 /**
@@ -21,51 +20,43 @@ export function rootHandler(request, { config }) {
 }
 
 /**
- * GET /
- * The chat interface. Served by this same Worker so the page and the API share
- * one origin: no CORS preflight, no second deployment, no build step.
- *
- * The token is NEVER embedded here. It is entered on the device and kept in
- * localStorage, so serving this page to anyone reveals nothing.
- *
- * CSP is strict on purpose. 'unsafe-inline' is required for the single inline
- * <style>/<script> block; everything else is locked to this origin, so even a
- * mistake in the page could not load or connect to a third-party host.
+ * The companion is the home screen (owner directive, 2026-12-27): the root
+ * JERVIS chat page was deleted at the owner's request — he did not want to
+ * see it any more, and asked for the original home screen to be left as it
+ * was. So the web root no longer serves a page of its own: `/` (and the
+ * `/index.html` spelling people type) redirects straight to /companion,
+ * whose installed home-screen app keeps its own manifest, icon and scope,
+ * untouched by this. The chat backend (/api/chat) is unaffected; the embed
+ * widget at /embed is a separate surface and also stays.
  */
-export function pageHandler() {
-  return new Response(htmlPage(), {
-    status: 200,
+const HOME_PATH = "/companion";
+
+export function homeRedirectHandler(request) {
+  const base = (request && request.url) || "https://jervis.example/";
+  return new Response(null, {
+    status: 302,
     headers: {
-      "content-type": "text/html; charset=utf-8",
+      location: new URL(HOME_PATH, base).toString(),
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
-      "x-frame-options": "DENY",
-      "content-security-policy":
-        "default-src 'none'; " +
-        "style-src 'unsafe-inline'; " +
-        "script-src 'unsafe-inline'; " +
-        "connect-src 'self'; " +
-        "img-src 'self' data:; " +
-        "base-uri 'none'; " +
-        "form-action 'none'; " +
-        "frame-ancestors 'none'",
     },
   });
 }
 
 /**
- * BUILD STAMP — a short content hash of the served UI page.
+ * BUILD STAMP — a short content hash of what this Worker serves at the root.
  *
  * WHY THIS EXISTS
  * Two deploys can both answer "5.0.0" while serving different code, which made
  * the old-worker confusion undecidable from the outside. With this hash in
- * /api/health, anyone holding the repo can hash the same file locally and know
- * whether the live page is the code they are reading, or a stale build.
+ * /api/health, the live build can be told apart from a stale one. It used to
+ * hash the served page HTML; since the root page was deleted (2026-12-27) it
+ * hashes the manifest, the icon and the redirect target instead.
  */
 function uiHash() {
   if (uiHash.cache) return uiHash.cache;
-  const source = htmlPage();
+  const source = JSON.stringify(webManifest()) + appIcon() + HOME_PATH;
   let h = 0x811c9dc5;
   for (let i = 0; i < source.length; i += 1) {
     h ^= source.charCodeAt(i);
@@ -135,6 +126,35 @@ export function healthHandler(request, { config, capabilities, routes, startedAt
     owner: ownerStatus(env),
     routes,
   });
+}
+
+/** Home-screen install manifest for the web root. start_url is the
+ *  companion: the root has no page of its own any more (2026-12-27). */
+function webManifest() {
+  return {
+    name: "JERVIS",
+    short_name: "JERVIS",
+    description: "JERVIS V5 — ကိုယ်ပိုင် AI",
+    start_url: HOME_PATH,
+    scope: "/",
+    display: "standalone",
+    background_color: "#0a0a0a",
+    theme_color: "#0a0a0a",
+    lang: "my",
+    icons: [
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+    ],
+  };
+}
+
+/** App icon, inline as SVG — editable text instead of a binary blob nobody
+ *  can re-cut, and crisp at every density. */
+function appIcon() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+<rect width="192" height="192" rx="40" fill="#0a0a0a"/>
+<rect x="24" y="24" width="144" height="144" rx="28" fill="#151515" stroke="#343434" stroke-width="2"/>
+<text x="96" y="132" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="96" font-weight="700" fill="#ffffff" text-anchor="middle">J</text>
+</svg>`;
 }
 
 /**
